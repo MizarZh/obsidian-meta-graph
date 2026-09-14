@@ -294,6 +294,7 @@ export class SigmaRenderer {
 			() => this.getCurrentLabelOpacity(),
 			this.textWidthCache,
 			() => this.labelMaxWidth,
+			(baseSize) => this.getRenderedLabelSize(baseSize),
 		);
 		this.groupOverlayLayer = new GroupOverlayLayer(
 			this.instance,

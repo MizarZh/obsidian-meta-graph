@@ -22,6 +22,7 @@ import {
 	createParallelCanvasRouteFromPolyline,
 	distanceToPolyline,
 	getEdgeFocusPriority,
+	getRouteLabelAnchor,
 	orderNativeEdgeSegments,
 } from '@/graph/renderers/sigma/sigma-parallel-edge-layer';
 import { isCanvasParallelEdge } from '@/graph/renderers/sigma/sigma-parallel-edge-policy';
@@ -911,3 +912,44 @@ function isAxisAlignedSegment(
 		Math.abs(point.x - next.x) < 0.001 || Math.abs(point.y - next.y) < 0.001
 	);
 }
+
+describe('parallel route label anchors', () => {
+	it('uses path distance instead of the longest segment, including segment zero', () => {
+		const anchor = getRouteLabelAnchor([
+			{ x: 0, y: 0 },
+			{ x: 80, y: 0 },
+			{ x: 80, y: 20 },
+		]);
+		expect(anchor).toEqual({ position: { x: 50, y: 0 }, rotation: 0 });
+	});
+	it('keeps the same location across zoom, subdivision and nearly tied segments', () => {
+		for (const zoom of [0.25, 0.99, 1, 1.01, 4]) {
+			for (const split of [49.999999999, 50, 50.000000001]) {
+				const points = [0, split, 100].map((t) => ({
+					x: t * zoom,
+					y: t * zoom,
+				}));
+				const anchor = getRouteLabelAnchor(points)!;
+				expect(anchor.position.x / zoom).toBeCloseTo(50);
+				expect(anchor.position.y / zoom).toBeCloseTo(50);
+				expect(anchor.rotation).toBeCloseTo(Math.PI / 4);
+			}
+		}
+	});
+	it('ignores zero-length segments and handles empty paths', () => {
+		expect(getRouteLabelAnchor([])).toBeUndefined();
+		expect(
+			getRouteLabelAnchor([
+				{ x: 1, y: 1 },
+				{ x: 1, y: 1 },
+			]),
+		).toBeUndefined();
+		expect(
+			getRouteLabelAnchor([
+				{ x: 0, y: 0 },
+				{ x: 0, y: 0 },
+				{ x: 10, y: 0 },
+			])?.position,
+		).toEqual({ x: 5, y: 0 });
+	});
+});

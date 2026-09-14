@@ -4,6 +4,12 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Unified Sigma parallel and ordinary edge labels, including zoom-scaled fonts, colors, truncation, and placement beside the stroke.
+
+- Stabilized Sigma Canvas edge labels during zoom by anchoring them at the path midpoint instead of switching between nearly equal-length segments.
+
 ## [1.9.1] - 2026-09-15
 
 ### Added

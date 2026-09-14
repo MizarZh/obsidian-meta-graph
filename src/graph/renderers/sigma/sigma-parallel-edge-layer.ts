@@ -1,4 +1,4 @@
-import { truncateLabel } from '@/graph/label-text';
+import { createEdgeLabelDrawer } from './sigma-label-rendering';
 import Sigma from 'sigma';
 import type { FlowDirection } from '@/core/types';
 import type {
@@ -79,9 +79,6 @@ interface VisibleRoute {
 }
 
 interface ParallelEdgeLabelStyle {
-	fontSize: number;
-	fontFamily: string;
-	fontWeight: string | number;
 	background: string;
 }
 
@@ -120,6 +117,8 @@ export class SigmaParallelEdgeLayer {
 	private animationFrame?: number;
 	private readonly updateBound = () => this.update();
 
+	private readonly drawEdgeLabel: ReturnType<typeof createEdgeLabelDrawer>;
+
 	constructor(
 		private readonly sigma: Sigma<
 			RuntimeNodeAttributes,
@@ -127,10 +126,17 @@ export class SigmaParallelEdgeLayer {
 		>,
 		private readonly getGraph: () => RuntimeGraph,
 		private readonly getState: () => ParallelEdgeLayerState,
-		private readonly getLabelOpacity: () => number,
-		private readonly textWidthCache: CanvasTextWidthCache,
-		private readonly getLabelMaxWidth: () => number = () => 0,
+		getLabelOpacity: () => number,
+		textWidthCache: CanvasTextWidthCache,
+		getLabelMaxWidth: () => number = () => 0,
+		getRenderedLabelSize: (size: number) => number = (size) => size,
 	) {
+		this.drawEdgeLabel = createEdgeLabelDrawer(
+			getRenderedLabelSize,
+			getLabelOpacity,
+			textWidthCache,
+			getLabelMaxWidth,
+		);
 		sigma.createCanvasContext(LAYER_ID, {
 			style: { pointerEvents: 'none' },
 		});
@@ -260,7 +266,7 @@ export class SigmaParallelEdgeLayer {
 			}
 		}
 		this.visibleRoutes = visibleRoutes;
-		this.drawVisibleRoutes(visibleRoutes, labelStyle, focusBackground);
+		this.drawVisibleRoutes(visibleRoutes, focusBackground);
 		this.canvas.hidden = this.visibleRoutes.length === 0;
 	}
 
@@ -667,7 +673,6 @@ export class SigmaParallelEdgeLayer {
 
 	private drawVisibleRoutes(
 		visibleRoutes: readonly VisibleRoute[],
-		labelStyle: ParallelEdgeLabelStyle,
 		focusBackground?: string,
 	): void {
 		const state = this.getState();
@@ -705,7 +710,6 @@ export class SigmaParallelEdgeLayer {
 				this.drawActualRoute(
 					visible,
 					visible.visual.kind === 'canvas',
-					labelStyle,
 					hoveredEdgeId,
 				);
 			}
@@ -715,7 +719,6 @@ export class SigmaParallelEdgeLayer {
 	private drawActualRoute(
 		visible: VisibleRoute,
 		drawLabel: boolean,
-		labelStyle: ParallelEdgeLabelStyle,
 		hoveredEdgeId?: string,
 	): void {
 		const { visual } = visible;
@@ -748,7 +751,7 @@ export class SigmaParallelEdgeLayer {
 			this.drawArrow(visible);
 		}
 		if (drawLabel && attributes.label) {
-			this.drawLabel(visible, labelStyle);
+			this.drawLabel(visible);
 		}
 		this.context.restore();
 	}
@@ -855,63 +858,47 @@ export class SigmaParallelEdgeLayer {
 		this.context.fill();
 	}
 
-	private drawLabel(
-		visible: VisibleRoute,
-		labelStyle: ParallelEdgeLabelStyle,
-	): void {
+	private drawLabel(visible: VisibleRoute): void {
 		const points = visible.route.points;
-		const labelSegment = findLongestSegment(points);
-		const start = labelSegment ? points[labelSegment] : points[0];
-		const end = labelSegment ? points[labelSegment + 1] : points.at(-1);
-		if (!start || !end) return;
-		const attributes = visible.visual.attributes;
-		const position = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-		let rotation = Math.atan2(end.y - start.y, end.x - start.x);
-		if (rotation > Math.PI / 2 || rotation < -Math.PI / 2) {
-			rotation += Math.PI;
-		}
-		const { fontSize, fontFamily, fontWeight, background } = labelStyle;
-		this.context.save();
-		this.context.translate(position.x, position.y);
-		this.context.rotate(rotation);
-		this.context.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-		this.context.textAlign = 'center';
-		this.context.textBaseline = 'middle';
-		const label = truncateLabel(
-			attributes.label,
-			this.getLabelMaxWidth(),
-			(text) =>
-				this.textWidthCache.measure(this.context, text, {
-					family: fontFamily,
-					weight: fontWeight,
-					size: fontSize,
-				}),
+		const anchor = getRouteLabelAnchor(points);
+		if (!anchor) return;
+		const length = points
+			.slice(1)
+			.reduce(
+				(sum, point, i) =>
+					sum + distanceBetweenViewport(points[i]!, point),
+				0,
+			);
+		const dx = (Math.cos(anchor.rotation) * length) / 2;
+		const dy = (Math.sin(anchor.rotation) * length) / 2;
+		const graph = this.getGraph();
+		// The shared drawer uses a straight baseline. Center that baseline on the
+		// routed arc-length midpoint and align it with the local path tangent.
+		this.drawEdgeLabel(
+			this.context,
+			{
+				...visible.visual.attributes,
+				size: visible.metrics.nominalLineWidth,
+			},
+			{
+				...graph.getNodeAttributes(visible.visual.source),
+				x: anchor.position.x - dx,
+				y: anchor.position.y - dy,
+				size: 0,
+			},
+			{
+				...graph.getNodeAttributes(visible.visual.target),
+				x: anchor.position.x + dx,
+				y: anchor.position.y + dy,
+				size: 0,
+			},
+			this.sigma.getSettings(),
 		);
-		const width =
-			this.textWidthCache.measure(this.context, label, {
-				family: fontFamily,
-				weight: fontWeight,
-				size: fontSize,
-			}) + 8;
-		this.context.globalAlpha *= this.getLabelOpacity();
-		this.context.fillStyle = background;
-		this.context.fillRect(
-			-width / 2,
-			-fontSize / 2 - 2,
-			width,
-			fontSize + 4,
-		);
-		this.context.fillStyle = attributes.color;
-		this.context.fillText(label, 0, 0);
-		this.context.restore();
 	}
 
 	private readLabelStyle(): ParallelEdgeLabelStyle {
 		const containerStyle = getComputedStyle(this.sigma.getContainer());
 		return {
-			fontSize: this.sigma.getSetting('edgeLabelSize'),
-			fontFamily: this.sigma.getSetting('edgeLabelFont'),
-			fontWeight: this.sigma.getSetting('edgeLabelWeight'),
 			background:
 				containerStyle
 					.getPropertyValue('--background-primary')
@@ -1696,22 +1683,30 @@ function distanceSquared(
 	return dx * dx + dy * dy;
 }
 
-function findLongestSegment(
+/** Arc-length midpoint stays independent of how a curve is subdivided. */
+export function getRouteLabelAnchor(
 	points: readonly ViewportPoint[],
-): number | undefined {
-	let longestIndex: number | undefined;
-	let longestLength = 0;
-	for (let index = 0; index < points.length - 1; index += 1) {
-		const start = points[index];
-		const end = points[index + 1];
-		if (!start || !end) continue;
-		const length = distanceBetweenViewport(start, end);
-		if (length > longestLength) {
-			longestLength = length;
-			longestIndex = index;
+): { position: ViewportPoint; rotation: number } | undefined {
+	const lengths = points
+		.slice(1)
+		.map((point, i) => distanceBetweenViewport(points[i]!, point));
+	const total = lengths.reduce((sum, length) => sum + length, 0);
+	if (total <= 0) return undefined;
+	let remaining = total / 2;
+	for (let i = 0; i < lengths.length; i++) {
+		const length = lengths[i]!;
+		if (length <= 0) continue;
+		if (remaining <= length) {
+			const start = points[i]!;
+			const end = points[i + 1]!;
+			return {
+				position: interpolateViewport(start, end, remaining / length),
+				rotation: Math.atan2(end.y - start.y, end.x - start.x),
+			};
 		}
+		remaining -= length;
 	}
-	return longestIndex;
+	return undefined;
 }
 
 export function distanceToPolyline(
