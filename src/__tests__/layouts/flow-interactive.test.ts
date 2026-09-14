@@ -165,7 +165,7 @@ describe('fully interactive Flow', () => {
 		prepareInteractiveFlowGraph(reversed, history);
 		expect(reversed.edges![0]!.sections).toBeUndefined();
 	});
-	it.each(['orthogonal', 'curve'] as const)(
+	it.each(['orthogonal', 'curve', 'spline'] as const)(
 		'keeps repeated unchanged %s refreshes exact, including Group bounds and routes',
 		async (style) => {
 			const options = {
@@ -387,7 +387,7 @@ describe('fully interactive Flow', () => {
 			).toBe(true);
 		},
 	);
-	it.each(['straight', 'curve', 'bundled'] as FlowEdgeStyle[])(
+	it.each(['straight', 'curve', 'spline', 'bundled'] as FlowEdgeStyle[])(
 		'keeps logical %s routes after edge-only edits and undo',
 		async (style) => {
 			const options = {

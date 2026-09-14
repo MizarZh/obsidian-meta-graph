@@ -117,6 +117,7 @@ export function normalizeLayout(
 		edgeStyle:
 			record.edgeStyle === 'straight' ||
 			record.edgeStyle === 'curve' ||
+			record.edgeStyle === 'spline' ||
 			record.edgeStyle === 'orthogonal' ||
 			record.edgeStyle === 'bundled'
 				? record.edgeStyle

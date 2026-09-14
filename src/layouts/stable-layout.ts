@@ -20,6 +20,7 @@ import { ArcLayout } from '@/layouts/arc-layout';
 import {
 	applyBundledFlowEdges,
 	applyCurvedFlowEdges,
+	applySplineFlowEdges,
 	applyOrthogonalFlowEdges,
 	createFlowGroupGeometriesFromGraph,
 	createBundledFlowRoutes,
@@ -276,7 +277,10 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 		if (options.flowEdgeStyle === 'orthogonal') {
 			snapshot.orthogonalRoutes = baseRoutes;
 			snapshot.edgeRoutes = layout.getEdgeRoutes();
-		} else if (options.flowEdgeStyle === 'curve') {
+		} else if (
+			options.flowEdgeStyle === 'curve' ||
+			options.flowEdgeStyle === 'spline'
+		) {
 			snapshot.orthogonalRoutes = baseRoutes;
 			snapshot.edgeRoutes = layout.getEdgeRoutes();
 		} else if (options.flowEdgeStyle === 'bundled') {
@@ -306,6 +310,12 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 				graph,
 				snapshot.orthogonalRoutes,
 				options.flowCornerRadius ?? 0,
+				options.flowDirection,
+			);
+		} else if (options.flowEdgeStyle === 'spline') {
+			snapshot.edgeRoutes = applySplineFlowEdges(
+				graph,
+				snapshot.orthogonalRoutes,
 				options.flowDirection,
 			);
 		} else if (options.flowEdgeStyle === 'curve') {

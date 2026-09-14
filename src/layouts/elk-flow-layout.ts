@@ -1,3 +1,5 @@
+import { sampleElkSpline } from './elk-spline';
+import { getCanonicalParallelLane } from '@/graph/model/parallel-edges';
 import {
 	captureFlowGeometry,
 	flowLayoutInputKey,
@@ -28,7 +30,10 @@ import {
 	type FlowGroupGeometry,
 } from '@/layouts/group-geometry';
 import type { LayoutEngine } from '@/layouts/layout-engine';
-import { offsetParallelFlowRoute } from '@/layouts/parallel-routes';
+import {
+	offsetParallelFlowRoute,
+	offsetParallelPolyline,
+} from '@/layouts/parallel-routes';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import type { FlowNodeFootprint } from '@/layouts/flow-node-footprints';
 
@@ -195,9 +200,13 @@ export class ElkFlowLayout implements LayoutEngine {
 		if (
 			this.edgeStyle === 'orthogonal' ||
 			this.edgeStyle === 'curve' ||
+			this.edgeStyle === 'spline' ||
 			this.edgeStyle === 'bundled'
 		) {
-			this.orthogonalRoutes = extractElkLayoutOrthogonalRoutes(result);
+			this.orthogonalRoutes = extractElkLayoutOrthogonalRoutes(
+				result,
+				this.edgeStyle === 'spline',
+			);
 			for (const edgeId of plan.reversedEdgeIds) {
 				const route = this.orthogonalRoutes.get(edgeId);
 				if (route) {
@@ -209,6 +218,12 @@ export class ElkFlowLayout implements LayoutEngine {
 					graph,
 					this.orthogonalRoutes,
 					this.cornerRadius,
+					this.direction,
+				);
+			} else if (this.edgeStyle === 'spline') {
+				this.edgeRoutes = applySplineFlowEdges(
+					graph,
+					this.orthogonalRoutes,
 					this.direction,
 				);
 			} else if (this.edgeStyle === 'curve') {
@@ -352,10 +367,15 @@ function createFlowElkLayoutOptions(
 		'elk.direction': toElkDirection(direction),
 		'elk.spacing.nodeNode': String(60 * laneSpacing),
 		'elk.layered.spacing.nodeNodeBetweenLayers': String(100 * layerSpacing),
+		...(edgeStyle === 'spline'
+			? { 'elk.layered.edgeRouting.splines.mode': 'CONSERVATIVE' }
+			: {}),
 		'elk.edgeRouting':
-			edgeStyle === 'orthogonal' || edgeStyle === 'bundled'
-				? 'ORTHOGONAL'
-				: 'POLYLINE',
+			edgeStyle === 'spline'
+				? 'SPLINES'
+				: edgeStyle === 'orthogonal' || edgeStyle === 'bundled'
+					? 'ORTHOGONAL'
+					: 'POLYLINE',
 	};
 }
 
@@ -560,6 +580,7 @@ export function extractElkOrthogonalRoutes(
 
 export function extractElkLayoutOrthogonalRoutes(
 	root: ElkNode,
+	spline = false,
 ): OrthogonalRouteMap {
 	const boundsById = collectElkNodeBounds(root);
 	const routes: OrthogonalRouteMap = new Map();
@@ -568,10 +589,14 @@ export function extractElkLayoutOrthogonalRoutes(
 			const container = boundsById.get(edge.container ?? node.id);
 			routes.set(
 				edge.id,
-				extractElkEdgePoints(edge, {
-					x: container?.x ?? 0,
-					y: container?.y ?? 0,
-				}),
+				extractElkEdgePoints(
+					edge,
+					{
+						x: container?.x ?? 0,
+						y: container?.y ?? 0,
+					},
+					spline,
+				),
 			);
 		}
 		for (const child of node.children ?? []) {
@@ -585,18 +610,21 @@ export function extractElkLayoutOrthogonalRoutes(
 function extractElkEdgePoints(
 	edge: ElkExtendedEdge,
 	offset: ElkPoint,
+	spline = false,
 ): ElkPoint[] {
 	return (
-		edge.sections?.flatMap((section) =>
-			[
+		edge.sections?.flatMap((section) => {
+			const controls = [
 				section.startPoint,
 				...(section.bendPoints ?? []),
 				section.endPoint,
-			].map((point) => ({
+			];
+			const points = spline ? sampleElkSpline(controls) : controls;
+			return points.map((point) => ({
 				x: point.x + offset.x,
 				y: point.y + offset.y,
-			})),
-		) ?? []
+			}));
+		}) ?? []
 	);
 }
 
@@ -876,6 +904,24 @@ export function applyCurvedFlowEdges(
 	);
 }
 
+export function applySplineFlowEdges(
+	graph: RuntimeGraph,
+	routes: ReadonlyMap<string, ElkPoint[]> = new Map(),
+	direction: FlowDirection = 'LR',
+): Map<string, PlanarEdgeRoute> {
+	return applyRoutedFlowEdges(
+		graph,
+		routes,
+		'middle',
+		(route) => route,
+		direction,
+		false,
+		(route) => route,
+		'curve',
+		true,
+	);
+}
+
 export function applyBundledFlowEdges(
 	graph: RuntimeGraph,
 	routes: ReadonlyMap<string, ElkPoint[]> = new Map(),
@@ -917,6 +963,7 @@ function applyRoutedFlowEdges(
 	storeOrthogonalRoute = false,
 	flowRouteTransform?: RouteTransform,
 	flowRouteKind?: FlowRouteKind,
+	sampledSpline = false,
 ): Map<string, PlanarEdgeRoute> {
 	const edgeRoutes = new Map<string, PlanarEdgeRoute>();
 	const logicalEdges = graph
@@ -937,14 +984,17 @@ function applyRoutedFlowEdges(
 		const baseRoute =
 			route && route.length > 0
 				? route
-				: createFallbackRoute(
-						sourceAttributes,
-						targetAttributes,
-						direction,
-					);
+				: createFallbackRoute(sourcePoint, targetPoint, direction);
+		// Edges excluded by relation constraints have no ELK route even after
+		// recalculation. Interpret the fallback's two middle points as cubic
+		// controls for Spline, rather than drawing its orthogonal control polygon.
+		const basePoints =
+			sampledSpline && !route?.length
+				? sampleElkSpline(baseRoute)
+				: baseRoute;
 		const rawBasePoints = deduplicatePoints([
 			sourcePoint,
-			...baseRoute,
+			...basePoints,
 			targetPoint,
 		]);
 		const normalizedBasePoints =
@@ -968,12 +1018,17 @@ function applyRoutedFlowEdges(
 				])
 			: undefined;
 		const routedPoints = transformRoute(
-			offsetParallelFlowRoute(
-				normalizedBasePoints,
-				sourcePoint,
-				targetPoint,
-				attributes,
-			),
+			sampledSpline
+				? offsetParallelPolyline(
+						normalizedBasePoints,
+						getCanonicalParallelLane(attributes) * 3,
+					)
+				: offsetParallelFlowRoute(
+						normalizedBasePoints,
+						sourcePoint,
+						targetPoint,
+						attributes,
+					),
 			sourcePoint,
 			targetPoint,
 			edge,

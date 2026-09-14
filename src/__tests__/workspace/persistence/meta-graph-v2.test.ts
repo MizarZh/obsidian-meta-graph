@@ -22,6 +22,19 @@ import {
 } from '@/workspace/workspace-session';
 
 describe('Meta Graph v2 persistence', () => {
+	it('round-trips experimental spline routing', () => {
+		const document = createDefaultMetaGraphDocument(200, 1.5);
+		document.charts[0]!.type = 'flow';
+		document.charts[0]!.layout.edgeStyle = 'spline';
+		const saved = serializeWorkspaceStateV2(
+			createWorkspaceState(200, 1.5, document),
+			createPersistenceContextFromV1(document),
+		);
+		expect(
+			parsePersistedMetaGraphDocumentV2(saved, 200, 1.5).document
+				.charts[0]!.layout.edgeStyle,
+		).toBe('spline');
+	});
 	it('persists the Flow choice only in extensions and defaults unknown algorithms', () => {
 		const document = createDefaultMetaGraphDocument(200, 1.5);
 		document.charts[0]!.type = 'flow';

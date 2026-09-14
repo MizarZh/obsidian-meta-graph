@@ -289,6 +289,7 @@
 	}> = [
 		{ value: 'straight', label: 'Straight' },
 		{ value: 'curve', label: 'Curve' },
+		{ value: 'spline', label: 'Spline (experimental)' },
 		{ value: 'orthogonal', label: 'Orthogonal' },
 		{ value: 'bundled', label: 'Bundled' },
 	];

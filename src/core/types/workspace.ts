@@ -48,7 +48,8 @@ export type SettingsPanelMode =
 	| 'text-style'
 	| 'note-style'
 	| 'link-style';
-export type FlowEdgeStyle = 'straight' | 'curve' | 'orthogonal' | 'bundled';
+export type FlowEdgeStyle =
+	'straight' | 'curve' | 'spline' | 'orthogonal' | 'bundled';
 export type FlowDirection = 'LR' | 'RL' | 'TD' | 'DT';
 export type FlowRelationPlacement = 'default' | 'before' | 'after' | 'parallel';
 export interface FlowRelationRule {
