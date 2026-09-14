@@ -10,6 +10,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Fixed
 
+- Reduced Sigma hover overhead for nodes with many routed edges by reusing cached path geometry before reconstruction and skipping segment sorting when layout paths are already ordered. Geometry caches still invalidate on node motion, zoom, and arrow changes.
+
 - Spline edges without an ELK route now use a smooth cubic fallback, including edges excluded by conflicting Flow relation rules that previously retained right-angle bends after recalculation. Fallback routes do not provide node avoidance.
 
 - Reduced Spline routing overhead by removing redundant straight-span samples while preserving the curve approximation tolerance.

@@ -407,6 +407,60 @@ export class SigmaParallelEdgeLayer {
 			0,
 			sizeScaler.scaleSize(targetAttributes.size),
 		);
+		const viewportPointByNode = new Map<string, ViewportPoint>();
+		const readNodePoint = (nodeId: string): ViewportPoint | undefined => {
+			const cached = viewportPointByNode.get(nodeId);
+			if (cached) return cached;
+			if (!graph.hasNode(nodeId)) return undefined;
+			const point = this.sigma.graphToViewport(
+				graph.getNodeAttributes(nodeId),
+			);
+			viewportPointByNode.set(nodeId, point);
+			return point;
+		};
+		// Check geometry before ordering, clipping, and constructing the hover path.
+		// Appearance changes reuse it; node motion, zoom and arrow changes do not.
+		const signatureParts: unknown[] = [
+			'native',
+			visual.edgeId,
+			visual.source,
+			visual.target,
+			source.x,
+			source.y,
+			target.x,
+			target.y,
+			sourceRadius,
+			targetRadius,
+		];
+		for (const segment of visual.segments) {
+			const start = readNodePoint(segment.source);
+			const end = readNodePoint(segment.target);
+			if (!start || !end) {
+				return this.getDirectNativeRoute(
+					visual,
+					source,
+					target,
+					sourceRadius,
+					targetRadius,
+				);
+			}
+			signatureParts.push(
+				segment.runtimeEdgeId,
+				segment.source,
+				segment.target,
+				start.x,
+				start.y,
+				end.x,
+				end.y,
+				segment.directed,
+				segment.attributes.flowArrowSegment,
+				isArrowEdgeType(segment.attributes.type),
+			);
+		}
+		const signature = JSON.stringify(signatureParts);
+		const cacheKey = `native:${visual.edgeId}`;
+		const existing = this.routeCache.get(cacheKey);
+		if (existing?.signature === signature) return existing;
 		const orderedDescriptors = orderNativeEdgeSegments(
 			visual.segments,
 			visual.source,
@@ -456,17 +510,6 @@ export class SigmaParallelEdgeLayer {
 			);
 		}
 		const rawPoints: ViewportPoint[] = [];
-		const viewportPointByNode = new Map<string, ViewportPoint>();
-		const readNodePoint = (nodeId: string): ViewportPoint | undefined => {
-			const cached = viewportPointByNode.get(nodeId);
-			if (cached) return cached;
-			if (!graph.hasNode(nodeId)) return undefined;
-			const point = this.sigma.graphToViewport(
-				graph.getNodeAttributes(nodeId),
-			);
-			viewportPointByNode.set(nodeId, point);
-			return point;
-		};
 		for (const { segment, reversed } of orderedSegments) {
 			const startNode = reversed ? segment.target : segment.source;
 			const endNode = reversed ? segment.source : segment.target;
@@ -537,28 +580,6 @@ export class SigmaParallelEdgeLayer {
 			if (direction) arrowDirection = direction;
 			if (endNode === visual.target) arrowTip = routePoints.at(-1);
 			else arrowTip = arrowEnd ?? arrowTip;
-		}
-		const signature = [
-			'native',
-			visual.edgeId,
-			source.x,
-			source.y,
-			target.x,
-			target.y,
-			sourceRadius,
-			targetRadius,
-			...orderedDescriptors.flatMap((descriptor) => [
-				descriptor.runtimeEdgeId,
-				descriptor.source,
-				descriptor.target,
-				descriptor.reversed ? 1 : 0,
-			]),
-			...rawPoints.flatMap((point) => [point.x, point.y]),
-		].join('|');
-		const cacheKey = `native:${visual.edgeId}`;
-		const existing = this.routeCache.get(cacheKey);
-		if (existing?.signature === signature) {
-			return existing;
 		}
 		const route: ParallelCanvasRoute = {
 			points: routePoints,
@@ -1601,23 +1622,50 @@ export function orderNativeEdgeSegments(
 	source: string,
 	target: string,
 ): OrderedNativeEdgeSegmentDescriptor[] {
-	const remaining = [...segments].sort((left, right) =>
-		left.runtimeEdgeId.localeCompare(right.runtimeEdgeId),
-	);
+	// Layout producers normally insert segments in path order. Avoid building
+	// adjacency maps or sorting for this common hover path.
+	let cursor = source;
+	const inOrder = segments.every((segment, index) => {
+		if (segment.source !== cursor) return false;
+		cursor = segment.target;
+		return cursor !== target || index === segments.length - 1;
+	});
+	if (inOrder && cursor === target) {
+		return segments.map((segment) => ({ ...segment, reversed: false }));
+	}
+	const outgoing = new Map<string, NativeEdgeSegmentDescriptor[]>();
+	const incoming = new Map<string, NativeEdgeSegmentDescriptor[]>();
+	// Pop the smallest ID first, preserving deterministic forward-first traversal.
+	for (const segment of [...segments]
+		.sort((a, b) => a.runtimeEdgeId.localeCompare(b.runtimeEdgeId))
+		.reverse()) {
+		const forward = outgoing.get(segment.source) ?? [];
+		forward.push(segment);
+		outgoing.set(segment.source, forward);
+		const backward = incoming.get(segment.target) ?? [];
+		backward.push(segment);
+		incoming.set(segment.target, backward);
+	}
+	const used = new Set<NativeEdgeSegmentDescriptor>();
+	const take = (
+		index: Map<string, NativeEdgeSegmentDescriptor[]>,
+		node: string,
+	) => {
+		const candidates = index.get(node);
+		while (candidates?.length) {
+			const candidate = candidates.pop()!;
+			if (!used.has(candidate)) return candidate;
+		}
+		return undefined;
+	};
 	const ordered: OrderedNativeEdgeSegmentDescriptor[] = [];
 	let current = source;
-	while (remaining.length > 0) {
-		const forwardIndex = remaining.findIndex(
-			(segment) => segment.source === current,
-		);
-		const reverseIndex =
-			forwardIndex >= 0
-				? -1
-				: remaining.findIndex((segment) => segment.target === current);
-		const selectedIndex = forwardIndex >= 0 ? forwardIndex : reverseIndex;
-		if (selectedIndex < 0) break;
-		const selected = remaining.splice(selectedIndex, 1)[0]!;
-		const reversed = selectedIndex === reverseIndex;
+	while (used.size < segments.length) {
+		const forward = take(outgoing, current);
+		const selected = forward ?? take(incoming, current);
+		if (!selected) break;
+		const reversed = !forward;
+		used.add(selected);
 		ordered.push({ ...selected, reversed });
 		current = reversed ? selected.source : selected.target;
 		if (current === target) break;

@@ -816,6 +816,41 @@ describe('parallel route geometry', () => {
 		expect(ordered.every((segment) => !segment.reversed)).toBe(true);
 	});
 
+	it('orders long paths consistently for ordered and shuffled input', () => {
+		const segments = Array.from({ length: 512 }, (_, index) => ({
+			runtimeEdgeId: `edge__segment_${index + 1}`,
+			source: `node-${index}`,
+			target: `node-${index + 1}`,
+		}));
+		const expected = segments.map((segment) => ({
+			...segment,
+			reversed: false,
+		}));
+		expect(orderNativeEdgeSegments(segments, 'node-0', 'node-512')).toEqual(
+			expected,
+		);
+		expect(
+			orderNativeEdgeSegments(
+				[...segments].reverse(),
+				'node-0',
+				'node-512',
+			),
+		).toEqual(expected);
+		expect(segments[0]!.source).toBe('node-0');
+	});
+
+	it('preserves forward-first branch selection and stops at the logical target', () => {
+		const segments = [
+			{ runtimeEdgeId: '0', source: 'other', target: 'a' },
+			{ runtimeEdgeId: '2', source: 'a', target: 'dead-end' },
+			{ runtimeEdgeId: '1', source: 'a', target: 'b' },
+			{ runtimeEdgeId: '3', source: 'b', target: 'other' },
+		];
+		expect(orderNativeEdgeSegments(segments, 'a', 'b')).toEqual([
+			{ ...segments[2], reversed: false },
+		]);
+	});
+
 	it('reverses undirected segment orientation when needed to join the route', () => {
 		const ordered = orderNativeEdgeSegments(
 			[
