@@ -6,6 +6,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Fixed
 
+- Pin and hover focus now exclude neighbors connected only by hidden relationships, including when visibility changes while focus remains active.
+
 - Unified Sigma parallel and ordinary edge labels, including zoom-scaled fonts, colors, truncation, and placement beside the stroke.
 
 - Stabilized Sigma Canvas edge labels during zoom by anchoring them at the path midpoint instead of switching between nearly equal-length segments.

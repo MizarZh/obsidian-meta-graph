@@ -469,6 +469,7 @@ export class SigmaRenderer {
 	}
 
 	refreshGraphStyles(): void {
+		this.updateHoveredNeighborhood();
 		this.refresh();
 	}
 
@@ -476,9 +477,18 @@ export class SigmaRenderer {
 		nodeIds: readonly string[];
 		edgeIds: readonly string[];
 	}): void {
+		const previous = this.hoveredNeighborhood;
+		this.updateHoveredNeighborhood();
+		this.hoverRefreshCoordinator.synchronize(this.readHoverRefreshState());
 		this.instance.refresh({
 			partialGraph: {
-				nodes: [...changes.nodeIds],
+				nodes: [
+					...new Set([
+						...changes.nodeIds,
+						...previous,
+						...this.hoveredNeighborhood,
+					]),
+				].filter((id) => this.graph.hasNode(id)),
 				edges: [...changes.edgeIds],
 			},
 			skipIndexation: true,

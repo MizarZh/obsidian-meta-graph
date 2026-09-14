@@ -308,6 +308,7 @@ export class Force3DRenderer {
 		if (!this.initialized || this.killed) {
 			return;
 		}
+		this.updateHoveredNeighborhood();
 		const result = syncForce3DDataStyles(
 			this.graph,
 			this.instance.graphData(),

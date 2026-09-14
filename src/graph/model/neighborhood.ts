@@ -1,4 +1,7 @@
-import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
+import type {
+	RuntimeGraph,
+	RuntimeEdgeAttributes,
+} from '@/graph/model/graphology-adapter';
 
 export function immediateNeighborhood(
 	graph: RuntimeGraph,
@@ -15,6 +18,8 @@ export function immediateNeighborhood(
 			_sourceAttributes,
 			_targetAttributes,
 		) => {
+			if (!isVisibleNeighborhoodEdge(graph, attributes, source, target))
+				return;
 			if (
 				attributes.logicalSource === nodeId &&
 				attributes.logicalTarget
@@ -31,4 +36,18 @@ export function immediateNeighborhood(
 		},
 	);
 	return neighbors;
+}
+
+/** Use logical endpoints: layout bend nodes may be hidden implementation details. */
+export function isVisibleNeighborhoodEdge(
+	graph: RuntimeGraph,
+	attributes: RuntimeEdgeAttributes,
+	source: string,
+	target: string,
+): boolean {
+	if (attributes.hidden || attributes.styleHidden) return false;
+	return [
+		attributes.logicalSource ?? source,
+		attributes.logicalTarget ?? target,
+	].every((id) => graph.hasNode(id) && !graph.getNodeAttribute(id, 'hidden'));
 }

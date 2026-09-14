@@ -425,7 +425,7 @@ export class G6Renderer implements PlanarRenderer {
 			this.appliedInteraction?.traceActive !==
 			Boolean(this.graph.getAttribute('traceActive'));
 		const changes = this.sceneCache.collectStyleChanges();
-		this.sceneCache.refreshLabelIndex();
+		const neighborhoodChanged = this.sceneCache.refreshLabelIndex();
 		this.labelVisibility = undefined;
 		const labelVisibility = this.readLabelVisibility();
 		const labelChanges = diffLabelVisibility(
@@ -453,13 +453,18 @@ export class G6Renderer implements PlanarRenderer {
 		if (patch.nodes.length > 0 || patch.edges.length > 0) {
 			this.instance.updateData(patch);
 		}
-		if (traceChanged) {
+		if (traceChanged || neighborhoodChanged) {
 			this.syncInteractionStates(true, true);
 			this.syncGroupFocus();
 		}
 		this.replaceLabelControllerSnapshot();
 		if (changes.nodeIds.length > 0) this.groupLayer?.invalidateGeometry();
-		if (traceChanged || patch.nodes.length > 0 || patch.edges.length > 0)
+		if (
+			traceChanged ||
+			neighborhoodChanged ||
+			patch.nodes.length > 0 ||
+			patch.edges.length > 0
+		)
 			this.scheduleDraw();
 	}
 
@@ -467,7 +472,7 @@ export class G6Renderer implements PlanarRenderer {
 		nodeIds: readonly string[];
 		edgeIds: readonly string[];
 	}): void {
-		this.sceneCache.refreshLabelIndex();
+		const neighborhoodChanged = this.sceneCache.refreshLabelIndex();
 		this.labelVisibility = undefined;
 		const labelVisibility = this.readLabelVisibility();
 		this.instance.updateData(
@@ -485,6 +490,7 @@ export class G6Renderer implements PlanarRenderer {
 				this.sceneCache.runtimeEdgesByLogicalId,
 			),
 		);
+		if (neighborhoodChanged) this.syncInteractionStates(true, true);
 		this.replaceLabelControllerSnapshot();
 		this.groupLayer?.invalidateGeometry();
 		this.scheduleDraw();

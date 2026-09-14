@@ -1275,6 +1275,32 @@ describe('G6 renderer', () => {
 		renderer.kill();
 	});
 
+	it('updates pinned neighbors immediately when a relationship is hidden and restored', async () => {
+		const graph = createInteractiveGraph();
+		const fake = createFakeG6();
+		const renderer = await G6Renderer.create(
+			createOptions(graph),
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		renderer.togglePinnedHover('A.md');
+		fake.setElementState.mockClear();
+		graph.setEdgeAttribute('A-B', 'hidden', true);
+		renderer.refreshGraphStyles();
+		await vi.waitFor(() =>
+			expect(readLastStateMap(fake.setElementState)['B.md']).toEqual([
+				G6_INTERACTION_STATE.dimmed,
+			]),
+		);
+		fake.setElementState.mockClear();
+		graph.setEdgeAttribute('A-B', 'hidden', false);
+		renderer.refreshGraphVisibility({ nodeIds: [], edgeIds: ['A-B'] });
+		await vi.waitFor(() =>
+			expect(readLastStateMap(fake.setElementState)['B.md']).toEqual([]),
+		);
+		renderer.kill();
+	});
+
 	it('uses pinned-focus dimming for transient hover without a second full update when pinned', async () => {
 		const graph = createLargeLabelGraph();
 		const fake = createFakeG6();

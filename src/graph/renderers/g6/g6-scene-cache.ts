@@ -1,3 +1,4 @@
+import { isVisibleNeighborhoodEdge } from '@/graph/model/neighborhood';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import type {
 	GraphPosition,
@@ -73,9 +74,35 @@ export class G6SceneCache {
 		return this.routes?.size ?? this.graph.size;
 	}
 
-	refreshLabelIndex(): void {
+	refreshLabelIndex(): boolean {
 		this.labelVisibilityIndex = createG6LabelVisibilityIndex(this.graph);
 		this.rotatedLabelStyles.clear();
+		return this.refreshNeighborhoodIndex();
+	}
+
+	private refreshNeighborhoodIndex(): boolean {
+		const next = new Map<string, Set<string>>();
+		this.graph.forEachEdge((_id, attrs, source, target) => {
+			if (!isVisibleNeighborhoodEdge(this.graph, attrs, source, target))
+				return;
+			const a = attrs.logicalSource ?? source,
+				b = attrs.logicalTarget ?? target;
+			addNeighbors(next, a, b);
+			addNeighbors(next, b, a);
+		});
+		let changed = false;
+		for (const id of this.renderedNodeIds) {
+			const neighbors = next.get(id) ?? new Set([id]);
+			const old = this.neighborNodeIdsByNode.get(id);
+			if (
+				!old ||
+				old.size !== neighbors.size ||
+				[...neighbors].some((node) => !old.has(node))
+			)
+				changed = true;
+			this.neighborNodeIdsByNode.set(id, neighbors);
+		}
+		return changed;
 	}
 
 	getRotatedLabelStyle(
@@ -177,8 +204,17 @@ export class G6SceneCache {
 			}
 			const neighborSource = attributes.logicalSource ?? source;
 			const neighborTarget = attributes.logicalTarget ?? target;
-			addNeighbors(mutableNeighbors, neighborSource, neighborTarget);
-			addNeighbors(mutableNeighbors, neighborTarget, neighborSource);
+			if (
+				isVisibleNeighborhoodEdge(
+					this.graph,
+					attributes,
+					source,
+					target,
+				)
+			) {
+				addNeighbors(mutableNeighbors, neighborSource, neighborTarget);
+				addNeighbors(mutableNeighbors, neighborTarget, neighborSource);
+			}
 		});
 		for (const [id, edgeIds] of mutableLogicalEdges) {
 			this.runtimeEdgesByLogicalId.set(id, edgeIds);

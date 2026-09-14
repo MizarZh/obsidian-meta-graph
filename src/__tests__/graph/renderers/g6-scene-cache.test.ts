@@ -9,6 +9,21 @@ import { G6SceneCache } from '@/graph/renderers/g6/g6-scene-cache';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 
 describe('G6 scene cache', () => {
+	it('updates visible logical neighbors when hidden relationships change', () => {
+		const graph = createGraph();
+		const cache = new G6SceneCache(graph, ROUTES);
+		for (const edge of graph.edges())
+			graph.setEdgeAttribute(edge, 'hidden', true);
+		expect(cache.refreshLabelIndex()).toBe(true);
+		expect(cache.neighborNodeIdsByNode.get('A')).toEqual(new Set(['A']));
+		for (const edge of graph.edges())
+			graph.setEdgeAttribute(edge, 'hidden', false);
+		expect(cache.refreshLabelIndex()).toBe(true);
+		expect(cache.neighborNodeIdsByNode.get('A')).toEqual(
+			new Set(['A', 'B']),
+		);
+		expect(cache.refreshLabelIndex()).toBe(false);
+	});
 	it('builds renderer, logical-edge, extent, route, and spatial indexes once', () => {
 		const graph = createGraph();
 		const cache = new G6SceneCache(graph, ROUTES);
