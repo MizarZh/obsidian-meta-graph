@@ -756,6 +756,6 @@ comparison rules, recorded results, and the Obsidian runtime measurement protoco
 
 **Refresh nodes** reloads notes and links without forcing a full layout; changed data follows the selected algorithm's normal incremental behavior. **Recalculate layout** recomputes the current graph without reloading notes. In ELK fully interactive mode, it discards previous automatic geometry and starts a fresh layout. Both actions are available in the toolbar and blank-canvas context menu. Canvas manual positions remain saved.
 
-Flowchart offers **Spline (experimental)** under its edge routing options. It uses ELK conservative cubic splines rather than rounded polylines, in both ELK modes and both planar renderers. It can improve curve continuity but does not guarantee fewer crossings. Switching routing requests layout; this option is not a fixed-node standalone router.
+Flowchart offers **Spline** under its edge routing options. It uses ELK conservative cubic splines rather than rounded polylines, in both ELK modes and both planar renderers. It can improve curve continuity but does not guarantee fewer crossings. Switching routing requests layout; this option is not a fixed-node standalone router.
 
 Edges without an ELK route use a smooth cubic fallback. This includes edges omitted from ELK because of Flow relation rules, as well as new links before layout runs. These fallback paths do not avoid unrelated nodes; recalculation alone cannot resolve routing for edges that the rules still exclude.

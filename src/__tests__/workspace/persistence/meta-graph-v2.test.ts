@@ -22,7 +22,7 @@ import {
 } from '@/workspace/workspace-session';
 
 describe('Meta Graph v2 persistence', () => {
-	it('round-trips experimental spline routing', () => {
+	it('round-trips spline routing', () => {
 		const document = createDefaultMetaGraphDocument(200, 1.5);
 		document.charts[0]!.type = 'flow';
 		document.charts[0]!.layout.edgeStyle = 'spline';

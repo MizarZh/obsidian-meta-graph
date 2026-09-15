@@ -289,7 +289,7 @@
 	}> = [
 		{ value: 'straight', label: 'Straight' },
 		{ value: 'curve', label: 'Curve' },
-		{ value: 'spline', label: 'Spline (experimental)' },
+		{ value: 'spline', label: 'Spline' },
 		{ value: 'orthogonal', label: 'Orthogonal' },
 		{ value: 'bundled', label: 'Bundled' },
 	];
@@ -351,7 +351,7 @@
 			<DropdownSetting
 				label="Algorithm"
 				description={networkLayout === 'multilevel-stress'
-					? 'Experimental. Repeatable initial layout without saved positions. Large graphs take longer; edits may still move clusters.'
+					? 'Experimental: repeatable initial layout without saved positions.'
 					: ''}
 				value={networkLayout}
 				options={[
@@ -366,7 +366,7 @@
 			{#if networkLayout === 'force-atlas'}
 				<ToggleSetting
 					label="Stable"
-					description="Experimental. Start ForceAtlas2 from fixed initial conditions. Recalculate layout resets dragging; graph edits may still move clusters."
+					description="Experimental: starts ForceAtlas2 from fixed initial conditions."
 					value={stableLayout}
 					onChange={onStableLayout}
 				/>
@@ -454,7 +454,7 @@
 					},
 				]}
 				description={flowLayout === 'elk-interactive'
-					? 'Experimental. Edits relayout using the previous automatic layout from this session. Reopening starts fresh; dragging is not saved as a layout reference.'
+					? 'Experimental: reuses automatic layouts within this session.'
 					: ''}
 				onChange={(value) =>
 					onFlowLayout(value === 'elk-interactive' ? value : 'elk')}
@@ -573,11 +573,11 @@
 				options={FLOW_DIRECTION_OPTIONS}
 				onChange={onFlowDirection}
 			/>
-			<SegmentedSetting
+			<DropdownSetting
 				label="Line"
 				value={flowEdgeStyle}
 				options={FLOW_EDGE_STYLE_OPTIONS}
-				onChange={onFlowEdgeStyle}
+				onChange={(value) => onFlowEdgeStyle(value as FlowEdgeStyle)}
 			/>
 			{#if flowEdgeStyle === 'orthogonal' || flowEdgeStyle === 'bundled'}
 				<SliderSetting

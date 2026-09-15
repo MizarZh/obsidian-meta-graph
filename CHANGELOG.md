@@ -6,9 +6,13 @@ All notable changes to Meta Graph are documented here.
 
 ### Added
 
-- Experimental Spline routing for Flowchart uses ELK conservative cubic splines, with shared Sigma/G6 paths and support for fully interactive layout. Existing routing choices remain available.
+- Spline routing for Flowchart uses ELK conservative cubic splines, with shared Sigma/G6 paths and support for fully interactive layout. Existing routing choices remain available.
 
 ### Fixed
+
+- Shortened the experimental layout descriptions for ELK fully interactive, Multilevel stress, and Stable.
+
+- Flowchart's Line setting now uses a dropdown so routing options remain readable in narrow panels.
 
 - Reduced Sigma hover overhead for nodes with many routed edges by reusing cached path geometry before reconstruction and skipping segment sorting when layout paths are already ordered. Geometry caches still invalidate on node motion, zoom, and arrow changes.
 
