@@ -1,3 +1,4 @@
+import { FLOW_TEXT_FONT, type FlowTextBox } from '@/graph/flow-text-box';
 import { type NodeHoverDrawingFunction } from 'sigma/rendering';
 import { truncateLabel } from '@/graph/label-text';
 import type {
@@ -26,8 +27,24 @@ export function createNodeLabelDrawer(
 	getLabelStyle: () => 'normal' | 'italic',
 	textWidthCache: CanvasTextWidthCache,
 	getMaxWidth: () => number = () => 0,
+	scaleNodeSize: (size: number) => number = (size) => size,
 ): NodeLabelDrawingFunction<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
 	return (context, data, settings) => {
+		const box = (data as typeof data & { flowTextBox?: FlowTextBox })
+			.flowTextBox;
+		if (box) {
+			if (data.hidden) return;
+			context.save();
+			context.font = `${box.italic ? 'italic' : 'normal'} ${box.bold ? 'bold' : 'normal'} ${scaleNodeSize(box.fontSize)}px ${FLOW_TEXT_FONT}`;
+			context.textAlign = 'center';
+			context.textBaseline = 'middle';
+			context.fillStyle = getLabelColor();
+			context.globalAlpha =
+				(data as typeof data & { opacity?: number }).opacity ?? 1;
+			context.fillText(box.text, data.x, data.y);
+			context.restore();
+			return;
+		}
 		data = {
 			...data,
 			label:
@@ -95,8 +112,24 @@ export function createNodeHoverDrawer(
 	getLabelStyle: () => 'normal' | 'italic',
 	textWidthCache: CanvasTextWidthCache,
 	getMaxWidth: () => number = () => 0,
+	scaleNodeSize: (size: number) => number = (size) => size,
 ): NodeHoverDrawingFunction<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
 	return (context, data, settings) => {
+		const box = (data as typeof data & { flowTextBox?: FlowTextBox })
+			.flowTextBox;
+		if (box) {
+			if (data.hidden) return;
+			context.save();
+			context.font = `${box.italic ? 'italic' : 'normal'} ${box.bold ? 'bold' : 'normal'} ${scaleNodeSize(box.fontSize)}px ${FLOW_TEXT_FONT}`;
+			context.textAlign = 'center';
+			context.textBaseline = 'middle';
+			context.fillStyle = getLabelColor();
+			context.globalAlpha =
+				(data as typeof data & { opacity?: number }).opacity ?? 1;
+			context.fillText(box.text, data.x, data.y);
+			context.restore();
+			return;
+		}
 		data = {
 			...data,
 			label:

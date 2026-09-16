@@ -7,6 +7,21 @@ export interface FlowNodeFootprint {
 	height: number;
 }
 
+/** Text frames reserve their own dimensions only in the experimental mode. */
+export function createFlowTextBoxFootprints(
+	graph: RuntimeGraph,
+): Map<string, FlowNodeFootprint> {
+	const footprints = new Map<string, FlowNodeFootprint>();
+	graph.forEachNode((id, node) => {
+		if (!node.flowTextBox || node.isBend) return;
+		footprints.set(id, {
+			width: Math.max(120, node.flowTextBox.width + 32),
+			height: Math.max(44, node.flowTextBox.height + 32),
+		});
+	});
+	return footprints;
+}
+
 /** Directional envelopes: label width must not become node height.
  * Measuring is injected so layout code stays DOM-independent. */
 export function createFlowNodeFootprints(

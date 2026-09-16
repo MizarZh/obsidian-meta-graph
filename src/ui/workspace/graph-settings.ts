@@ -22,6 +22,14 @@ export function getWorkspaceGraphForceSettings(
 	};
 }
 
+export function hasFlowTextNodes(state: WorkspaceState): boolean {
+	return (
+		state.mode === 'flow' &&
+		state.charts.find((chart) => chart.id === state.activeChartId)?.layout
+			.flowTextNodes === true
+	);
+}
+
 export function getFlowLayout(
 	state: WorkspaceState,
 ): import('@/core/types').FlowLayoutKind {

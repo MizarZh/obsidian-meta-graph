@@ -119,6 +119,35 @@ from the same seeds. Adding nodes does not reseed existing nodes, but ForceAtlas
 can still move clusters as the graph changes. Stable currently uses a synchronous
 solve, including in large-vault mode; large graphs may briefly pause the UI.
 
+### Flow text box nodes (experimental)
+
+In a Flowchart, enable **Graph settings -> Layout -> Text box nodes (experimental)**.
+Sigma and G6 show each name inside a clickable frame. The switch defaults to off
+and is saved per chart. Node colors become frame colors; original node shapes and
+sizes are preserved and return when the switch is disabled.
+
+Text boxes use the existing font size, bold, italic, text color, and maximum label
+width. Names stay centered and visible regardless of label density, and scale with
+their frames. Layout reserves each frame’s measured width and height plus badge
+clearance. Corner badge sizes stay independent of title length. Label placement, offset, and background apply
+to ordinary labels; frame backgrounds follow the canvas theme. Font edits resize
+frames without moving nodes. Use **Refresh** or increase layout spacing if enlarged
+frames overlap. Toggling the experiment recalculates Flow layout. Other chart types
+are unaffected. PNG and SVG exports include text boxes.
+
+Both **ELK** and **ELK fully interactive** reserve measured frame dimensions.
+After changing fonts, **Refresh** recalculates these dimensions; fully interactive
+re-seeds its geometry when existing frames change size.
+
+Framed names and Flow Group titles share the same configured text size and
+**Scale text with zoom** behavior. Frames, their labels, corner badges, and
+hit areas scale together. Initial layout and **Refresh** use a fixed reference:
+at 100%, one ELK unit equals one screen pixel, so measured frame dimensions and
+layout spacing agree. Large diagrams extend beyond the viewport; pan to explore.
+**Fit** shows the whole graph. In that overview, or when zooming out, fixed-size
+frames can overlap again. **Refresh** restores the layout reference. Font size
+and the 25%–400% zoom range remain unchanged.
+
 ### Flow layout algorithms
 
 Choose **Graph settings -> Layout -> Algorithm -> ELK fully interactive** to

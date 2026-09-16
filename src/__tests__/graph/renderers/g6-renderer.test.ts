@@ -31,6 +31,121 @@ vi.mock('@/graph/renderers/flow-title-layer', () => ({
 }));
 
 describe('G6 renderer', () => {
+	it('keeps ELK units at one screen pixel on layout reset, resize and repeated refresh', async () => {
+		const graph = createRuntimeGraph();
+		graph.addNode('B.md', {
+			...graph.getNodeAttributes('A.md'),
+			x: 5010,
+			y: 20,
+		});
+		graph.forEachNode((_id, node) => {
+			node.flowTextBox = {
+				text: node.label,
+				width: 300,
+				height: 32,
+				fontSize: 14,
+				bold: false,
+				italic: false,
+			};
+		});
+		const fake = createFakeG6();
+		const renderer = await G6Renderer.create(
+			createOptions(graph),
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		const screenDistance = () => {
+			const space = (
+				renderer as unknown as {
+					coordinateSpace: {
+						toG6(p: { x: number; y: number }): {
+							x: number;
+							y: number;
+						};
+					};
+				}
+			).coordinateSpace;
+			return (
+				Math.abs(
+					space.toG6({ x: 5010, y: 20 }).x -
+						space.toG6({ x: 10, y: 20 }).x,
+				) * fake.instance.getZoom()
+			);
+		};
+		for (let i = 0; i < 3; i++) {
+			renderer.fit({ layoutReference: true });
+			await vi.waitFor(() => expect(screenDistance()).toBeCloseTo(5000));
+			fake.resizeCanvasTo([400 + i * 100, 300 + i * 80]);
+			renderer.resize();
+			await vi.waitFor(() => expect(screenDistance()).toBeCloseTo(5000));
+		}
+		renderer.fit();
+		await vi.waitFor(() => expect(screenDistance()).toBeLessThan(5000));
+		renderer.fit({ layoutReference: true });
+		await vi.waitFor(() => expect(screenDistance()).toBeCloseTo(5000));
+		renderer.kill();
+	});
+
+	it.each([false, true])(
+		'keeps actual frame patches at the shared label size while zooming (text zoom: %s)',
+		async (scaleLabelsWithZoom) => {
+			const graph = createRuntimeGraph();
+			graph.addNode('B.md', {
+				...graph.getNodeAttributes('A.md'),
+				x: 50000,
+				y: 20000,
+			});
+			graph.forEachNode((_id, attributes) => {
+				attributes.flowTextBox = {
+					text: attributes.label,
+					width: 100,
+					height: 32,
+					fontSize: 14,
+					bold: false,
+					italic: false,
+				};
+			});
+			const fake = createFakeG6();
+			const renderer = await G6Renderer.create(
+				{ ...createOptions(graph), labelSize: 14, scaleLabelsWithZoom },
+				() => fake.instance,
+			);
+			if (!renderer) throw new Error('Expected renderer');
+			renderer.fit();
+			await vi.waitFor(() => expect(fake.zoomTo).toHaveBeenCalled());
+			const positions = graph.mapNodes((_id, node) => [node.x, node.y]);
+			const width = graph.getNodeAttribute('A.md', 'flowTextBox')!.width;
+			fake.setData.mockClear();
+			for (const level of [25, 100, 400]) {
+				fake.updateData.mockClear();
+				renderer.setZoomLevel(level);
+				await vi.waitFor(() => {
+					const patch = fake.updateData.mock.calls.at(-1)?.[0] as
+						G6GraphData | undefined;
+					const style = patch?.nodes?.find(
+						(node) => node.id === 'A.md',
+					)?.style;
+					expect(style).toBeDefined();
+					const scale = scaleLabelsWithZoom
+						? Math.sqrt(level / 100)
+						: 1;
+					expect(
+						Number(style!.labelFontSize) * fake.instance.getZoom(),
+					).toBeCloseTo(14 * scale);
+					expect(
+						(style!.size as number[])[0]! * fake.instance.getZoom(),
+					).toBeCloseTo(width * scale);
+					expect(patch?.edges ?? []).toHaveLength(0);
+				});
+			}
+			expect(fake.setData).not.toHaveBeenCalled();
+			expect(graph.mapNodes((_id, node) => [node.x, node.y])).toEqual(
+				positions,
+			);
+			renderer.kill();
+		},
+	);
+
 	it('fits the full grouped Flow extent and preserves that reference across spacing changes', async () => {
 		const graph = createRuntimeGraph();
 		graph.addNode('B.md', {

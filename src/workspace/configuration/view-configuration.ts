@@ -68,6 +68,7 @@ const PANEL_DISPLAY = [
 	'showFilters',
 ] as const;
 const LAYOUT_KEYS = [
+	'flowTextNodes',
 	'engine',
 	'spacing',
 	'centerForce',

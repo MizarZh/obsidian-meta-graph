@@ -63,6 +63,7 @@ export interface G6LabelVisibility {
 
 export interface G6LabelVisibilityIndex {
 	nodeIdsByPriority: readonly string[];
+	textBoxNodeIds?: readonly string[];
 	edgeIds: readonly string[];
 	forcedEdgeIds: readonly string[];
 }
@@ -146,7 +147,9 @@ export function createG6StylePatch(
 			return [
 				{
 					id: nodeId,
-					type: resolveG6NodeType(attributes.type),
+					type: attributes.flowTextBox
+						? 'rect'
+						: resolveG6NodeType(attributes.type),
 					style: createG6MappedNodeStyle(
 						attributes,
 						visualScale,
@@ -264,8 +267,10 @@ export function createG6LabelVisibilityPatch(
 						),
 						label:
 							!attributes.hidden &&
-							labelVisibility.nodeIds.has(nodeId),
-						labelText: attributes.label,
+							(Boolean(attributes.flowTextBox) ||
+								labelVisibility.nodeIds.has(nodeId)),
+						labelText:
+							attributes.flowTextBox?.text ?? attributes.label,
 					},
 				},
 			];
@@ -511,6 +516,9 @@ export function createG6LabelVisibilityIndex(
 		if (attributes.forceLabel) forcedEdgeIds.push(edgeId);
 	});
 	return {
+		textBoxNodeIds: graph.filterNodes(
+			(_id, node) => !!node.flowTextBox && !node.hidden && !node.isBend,
+		),
 		nodeIdsByPriority: graph
 			.mapNodes((nodeId, attributes) => ({
 				id: nodeId,
@@ -555,7 +563,10 @@ export function resolveG6LabelVisibilityFromIndex(
 	const nodeBudget = options.forceLabels
 		? candidates.length
 		: Math.min(Math.ceil(candidates.length * density), capacity);
-	const nodeIds = new Set(candidates.slice(0, nodeBudget));
+	const nodeIds = new Set([
+		...candidates.slice(0, nodeBudget),
+		...(index.textBoxNodeIds ?? []),
+	]);
 	const edgeIds = new Set(
 		options.forceLabels ? index.edgeIds : index.forcedEdgeIds,
 	);
@@ -572,7 +583,11 @@ function toG6NodeData(
 ): G6NodeData {
 	return {
 		id: nodeId,
-		type: resolveG6NodeType(attributes.type),
+		states: [],
+		data: { flowTextBox: Boolean(attributes.flowTextBox) },
+		type: attributes.flowTextBox
+			? 'rect'
+			: resolveG6NodeType(attributes.type),
 		style: createG6MappedNodeStyle(
 			attributes,
 			visualScale,

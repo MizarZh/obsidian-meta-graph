@@ -141,6 +141,22 @@ describe('SigmaRenderer refresh', () => {
 			'refresh',
 			'fit',
 		]);
+		// Text mode uses the same pixel reservations as ELK, even for wide graphs.
+		graph.setNodeAttribute('a', 'flowTextBox', { width: 300, height: 32 });
+		renderer.fit({ layoutReference: true });
+		expect(bounds).toEqual({ x: [230, 770], y: [30, 570] });
+		const reference = bounds;
+		renderer.fit({ layoutReference: true });
+		expect(bounds).toEqual(reference);
+		renderer.fit();
+		expect(bounds).toEqual({ x: [100, 900], y: [200, 400] });
+		Object.assign(renderer, { hasFlowTitles: false });
+		renderer.fit({ layoutReference: true });
+		expect(bounds).toEqual(reference);
+		renderer.clearHeldBounds();
+		expect(bounds).toEqual(reference);
+		renderer.fit();
+		expect(bounds).toBeNull();
 	});
 
 	it('refreshes only changed selections and schedules rendering before focus', async () => {

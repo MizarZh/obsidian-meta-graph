@@ -111,7 +111,7 @@ describe('G6 data adapter', () => {
 				curveOffset: -15,
 			},
 		});
-		expect(data.nodes[0]).not.toHaveProperty('data');
+		expect(data.nodes[0]?.data).toEqual({ flowTextBox: false });
 		expect(data.edges[0]).not.toHaveProperty('data');
 		expect(data.edges[1]).toMatchObject({
 			id: 'B-related-A',
@@ -293,9 +293,10 @@ describe('G6 data adapter', () => {
 			styles.edge.state?.[G6_INTERACTION_STATE.hovered],
 			{ style: { lineWidth: 3, stroke: '#445566' } },
 		);
-		const dimmedNode = styles.node.state?.[
-			G6_INTERACTION_STATE.dimmed
-		] as Record<string, unknown>;
+		const dimmedNode = evaluateStateStyle(
+			styles.node.state?.[G6_INTERACTION_STATE.dimmed],
+			{ style: { size: 12 } },
+		);
 		const dimmedEdge = styles.edge.state?.[
 			G6_INTERACTION_STATE.dimmed
 		] as Record<string, unknown>;

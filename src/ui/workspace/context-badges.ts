@@ -56,12 +56,20 @@ export function collectContextBadgePositions(
 		const scale = (anchor.radius / 8) * settings.scale;
 		const offset = anchor.radius * 0.75 + 4 * scale;
 		const halfSize = 6 * scale;
+		const offsetX =
+			anchor.halfWidth === undefined
+				? offset
+				: anchor.halfWidth + 8 * scale;
+		const offsetY =
+			anchor.halfHeight === undefined
+				? offset
+				: anchor.halfHeight + 8 * scale;
 		const x =
 				anchor.x +
-				(settings.position.endsWith('right') ? offset : -offset),
+				(settings.position.endsWith('right') ? offsetX : -offsetX),
 			y =
 				anchor.y +
-				(settings.position.startsWith('bottom') ? offset : -offset);
+				(settings.position.startsWith('bottom') ? offsetY : -offsetY);
 		if (
 			x < -halfSize ||
 			y < -halfSize ||

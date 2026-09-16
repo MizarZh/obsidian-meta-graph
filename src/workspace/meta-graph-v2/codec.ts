@@ -509,6 +509,9 @@ function chartExtensionsToV2(
 	const namespace = isRecord(extensions[META_GRAPH_EXTENSION_KEY])
 		? cloneSerializable(extensions[META_GRAPH_EXTENSION_KEY])
 		: {};
+	delete namespace.flowTextNodes;
+	if (chart.type === 'flow' && chart.layout.flowTextNodes === true)
+		namespace.flowTextNodes = true;
 	delete namespace.flowLayout;
 	if (chart.type === 'flow' && chart.layout.flowLayout === 'elk-interactive')
 		namespace.flowLayout = 'elk-interactive';
@@ -1217,6 +1220,8 @@ function v2ChartToLegacyRecord(
 		},
 		layout: {
 			engine: layoutEngineForType(type),
+			flowTextNodes:
+				type === 'flow' && readFlowTextNodes(value.extensions),
 			flowLayout:
 				type === 'flow' ? readFlowLayout(value.extensions) : undefined,
 			networkLayout:
@@ -1311,6 +1316,12 @@ function readChartParallelEdgeStyle(extensions: unknown): 'straight' | 'curve' {
 	return isRecord(namespace) && namespace.parallelEdgeStyle === 'curve'
 		? 'curve'
 		: 'straight';
+}
+
+function readFlowTextNodes(extensions: unknown): boolean {
+	if (!isRecord(extensions)) return false;
+	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
+	return isRecord(namespace) && namespace.flowTextNodes === true;
 }
 
 function readFlowLayout(

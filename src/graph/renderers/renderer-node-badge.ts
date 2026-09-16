@@ -4,6 +4,8 @@ export interface NodeBadgeAnchor {
 	x: number;
 	y: number;
 	radius: number;
+	halfWidth?: number;
+	halfHeight?: number;
 }
 
 /** Project the sprite's visible footprint, including camera distance and parent scale. */

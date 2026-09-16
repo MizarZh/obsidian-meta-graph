@@ -1,7 +1,14 @@
+import { withAlpha } from '@/graph/styles/graph-styles';
+import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
+import { createFlowTextNodeProgram } from './flow-text-node-program';
+import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import Sigma from 'sigma';
 import { setSigmaExportResolution } from './sigma-export-resolution';
 import type { ExportViewport } from '@/graph/renderers/renderer-export';
-import { flowTitleReferenceExtent } from '@/graph/renderers/flow-title-viewport';
+import {
+	flowTitleReferenceExtent,
+	flowTextLayoutReferenceExtent,
+} from '@/graph/renderers/flow-title-viewport';
 import {
 	PlanarPerformance,
 	isPlanarPerformanceLoggingEnabled,
@@ -171,6 +178,7 @@ export class SigmaRenderer {
 			labelDarkBackgroundOpacity,
 		};
 		this.forceLabels = forceLabels;
+		syncFlowTextBoxes(graph, options, container.ownerDocument);
 		this.instance = new Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>(
 			graph,
 			container,
@@ -199,6 +207,9 @@ export class SigmaRenderer {
 					'dash-dot-chevron-arrow': DashDotChevronArrowEdgeProgram,
 				},
 				nodeProgramClasses: {
+					'flow-text-box': createFlowTextNodeProgram(() =>
+						this.scaleTextBoxSize(1),
+					),
 					circle: AlphaNodeCircleProgram,
 					square: NodeSquareProgram,
 					diamond: NodeDiamondProgram,
@@ -206,13 +217,36 @@ export class SigmaRenderer {
 					hexagon: NodeHexagonProgram,
 					star: NodeStarProgram,
 				},
-				nodeReducer: (node, data) =>
-					reduceSigmaNode(
+				nodeReducer: (node, data) => {
+					const reduced = reduceSigmaNode(
 						node,
 						data,
 						this.getHoverState(),
 						this.palette,
-					),
+					);
+					return data.flowTextBox && !data.isBend
+						? {
+								...reduced,
+								type: 'flow-text-box',
+								textBoxBorderWidth: reduced.highlighted
+									? 2.5
+									: 1.5,
+								label: data.flowTextBox.text,
+								forceLabel: true,
+								size: this.textBoxDisplaySize(
+									Math.max(
+										data.flowTextBox.width,
+										data.flowTextBox.height,
+									) / 2,
+								),
+								textBoxBackground: withAlpha(
+									this.palette.background ??
+										this.palette.labelBackground,
+									data.opacity ?? 1,
+								),
+							}
+						: reduced;
+				},
 				edgeReducer: (edge, data) =>
 					reduceSigmaEdge(
 						data,
@@ -235,6 +269,7 @@ export class SigmaRenderer {
 						(this.hoverMode === 'local' && this.hoveredNodeId)
 							? 0
 							: this.labelMaxWidth,
+					(size) => this.scaleTextBoxSize(size),
 				),
 				defaultDrawNodeHover: createNodeHoverDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
@@ -246,6 +281,7 @@ export class SigmaRenderer {
 					() => this.getLabelStyle(),
 					this.textWidthCache,
 					() => 0,
+					(size) => this.scaleTextBoxSize(size),
 				),
 				defaultDrawEdgeLabel: createEdgeLabelDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
@@ -300,10 +336,8 @@ export class SigmaRenderer {
 			this.instance,
 			() => this.graph,
 			() => ({
-				size: getZoomAwareLabelSize(
+				size: this.getRenderedLabelSize(
 					this.instance.getSetting('labelSize'),
-					(size) => this.instance.scaleSize(size),
-					this.scaleLabelsWithZoom,
 				),
 				position: this.labelPosition,
 				offset: this.labelOffset,
@@ -374,8 +408,13 @@ export class SigmaRenderer {
 				};
 			},
 		});
+		if (graph.someNode((_id, node) => !!node.flowTextBox))
+			this.syncFlowTitleReference();
 		this.instance.getCamera().on('updated', this.handleCameraUpdated);
-		if (this.scaleLabelsWithZoom) {
+		if (
+			this.scaleLabelsWithZoom ||
+			graph.someNode((_id, node) => !!node.flowTextBox)
+		) {
 			// Sigma draws once inside its constructor, before this.instance is assigned.
 			// Redraw now so the initialization fallback is replaced by the zoomed size.
 			this.refresh();
@@ -387,11 +426,19 @@ export class SigmaRenderer {
 	}
 
 	private spacingBoundsHeld = false;
+	private useTextLayoutReference = true;
 	private hasFlowTitles = false;
+
+	private hasTextLayoutReference(): boolean {
+		return (
+			this.useTextLayoutReference &&
+			this.graph.someNode((_id, node) => !!node.flowTextBox)
+		);
+	}
 	private flowTitleGroups: GroupOverlayGroup[] = [];
 
 	private syncFlowTitleReference(): void {
-		if (!this.hasFlowTitles) return;
+		if (!this.hasFlowTitles && !this.hasTextLayoutReference()) return;
 		const held = this.spacingBoundsHeld
 			? this.instance.getCustomBBox()
 			: null;
@@ -409,11 +456,13 @@ export class SigmaRenderer {
 						) || 1,
 				}
 			: getPlanarGraphExtent(this.graph);
-		const extent = flowTitleReferenceExtent(
-			base,
-			this.instance.getDimensions(),
-			held ? [] : this.flowTitleGroups,
-		);
+		const extent = this.hasTextLayoutReference()
+			? flowTextLayoutReferenceExtent(base, this.instance.getDimensions())
+			: flowTitleReferenceExtent(
+					base,
+					this.instance.getDimensions(),
+					held ? [] : this.flowTitleGroups,
+				);
 		const previous = this.instance.getCustomBBox();
 		if (
 			previous &&
@@ -441,7 +490,14 @@ export class SigmaRenderer {
 			this.clearHeldBounds();
 		}
 		this.diagnostics?.setEnabled(false);
+		const hadTextReference = this.hasTextLayoutReference();
 		this.graph = graph;
+		if (
+			hadTextReference &&
+			!this.hasTextLayoutReference() &&
+			!this.spacingBoundsHeld
+		)
+			this.instance.setCustomBBox(null);
 		this.hoverRefreshIndex = createSigmaHoverRefreshIndex(graph);
 		if (this.pinnedNodeId && !graph.hasNode(this.pinnedNodeId)) {
 			this.pinnedNodeId = undefined;
@@ -526,7 +582,8 @@ export class SigmaRenderer {
 			(group) => !!group.titleBandHeight,
 		);
 		this.hasFlowTitles = groups.some((group) => !!group.titleBandHeight);
-		if (this.hasFlowTitles) this.syncFlowTitleReference();
+		if (this.hasFlowTitles || this.hasTextLayoutReference())
+			this.syncFlowTitleReference();
 		else if (hadFlowTitles) {
 			this.instance.setCustomBBox(null);
 			this.instance.scheduleRefresh();
@@ -581,6 +638,13 @@ export class SigmaRenderer {
 	getNodeBadgeAnchor(nodeId: string) {
 		const data = this.instance.getNodeDisplayData(nodeId);
 		if (!data || data.hidden) return undefined;
+		const box = this.graph.getNodeAttribute(nodeId, 'flowTextBox');
+		if (box)
+			return flowTextBoxBadgeAnchor(
+				this.instance.framedGraphToViewport(data),
+				box,
+				this.scaleTextBoxSize(1),
+			);
 		return {
 			...this.instance.framedGraphToViewport(data),
 			radius: this.instance.scaleSize(data.size),
@@ -685,8 +749,34 @@ export class SigmaRenderer {
 		this.refresh();
 	}
 
+	/** Sigma's label culling radius uses its ordinary node-size units. */
+	private textBoxDisplaySize(size: number): number {
+		const instance = this.instance as
+			Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes> | undefined;
+		return this.scaleTextBoxSize(size) / (instance?.scaleSize(1) ?? 1);
+	}
+
+	private scaleTextBoxSize(size: number): number {
+		return this.getRenderedLabelSize(size);
+	}
+
+	private syncTextBoxes(): void {
+		syncFlowTextBoxes(
+			this.graph,
+			{
+				labelSize: this.instance.getSetting('labelSize'),
+				labelBold: this.labelBold,
+				labelItalic: this.labelItalic,
+				labelMaxWidth: this.labelMaxWidth,
+			},
+			this.instance.getContainer().ownerDocument,
+		);
+		this.refresh();
+	}
+
 	setLabelSize(labelSize: number): void {
 		this.instance.setSettings({ labelSize, edgeLabelSize: labelSize });
+		this.syncTextBoxes();
 		this.groupOverlayLayer.update();
 	}
 
@@ -698,13 +788,14 @@ export class SigmaRenderer {
 
 	setLabelBold(labelBold: boolean): void {
 		this.labelBold = labelBold;
+		this.syncTextBoxes();
 		this.instance.setSetting('labelWeight', this.getLabelWeight());
 		this.refresh();
 	}
 
 	setLabelItalic(labelItalic: boolean): void {
 		this.labelItalic = labelItalic;
-		this.refresh();
+		this.syncTextBoxes();
 	}
 
 	setLabelPosition(labelPosition: LabelPosition): void {
@@ -714,7 +805,7 @@ export class SigmaRenderer {
 
 	setLabelMaxWidth(value: number): void {
 		this.labelMaxWidth = value;
-		this.refresh();
+		this.syncTextBoxes();
 	}
 
 	setLabelOffset(labelOffset: number): void {
@@ -765,7 +856,11 @@ export class SigmaRenderer {
 		}
 		const camera = this.instance.getCamera();
 		void camera.animate(
-			{ x: displayData.x, y: displayData.y, ratio: 0.35 },
+			{
+				x: displayData.x,
+				y: displayData.y,
+				ratio: 0.35,
+			},
 			{ duration: 350 },
 		);
 	}
@@ -828,7 +923,7 @@ export class SigmaRenderer {
 			scaleSize(size?: number): number;
 		};
 		this.graph.forEachNode((nodeId, attributes) => {
-			if (attributes.isBend) {
+			if (attributes.isBend || attributes.hidden) {
 				return;
 			}
 			const viewportPosition = this.instance.graphToViewport({
@@ -842,7 +937,18 @@ export class SigmaRenderer {
 				14,
 				sizeScaler.scaleSize(attributes.size) + 8,
 			);
-			if (distance <= hitRadius && distance < closestDistance) {
+			if (
+				(attributes.flowTextBox
+					? isInsideFlowTextBox(
+							position,
+							viewportPosition,
+							attributes.flowTextBox,
+							this.scaleTextBoxSize(1),
+							8,
+						)
+					: distance <= hitRadius) &&
+				distance < closestDistance
+			) {
 				closestNodeId = nodeId;
 				closestDistance = distance;
 			}
@@ -850,8 +956,18 @@ export class SigmaRenderer {
 		return closestNodeId;
 	}
 
-	fit(): void {
+	fit(options?: { layoutReference?: boolean }): void {
+		const hadTextReference = this.hasTextLayoutReference();
+		this.useTextLayoutReference = options?.layoutReference === true;
 		this.instance.resize();
+		if (
+			hadTextReference &&
+			!this.hasTextLayoutReference() &&
+			!this.hasFlowTitles
+		) {
+			this.instance.setCustomBBox(null);
+			this.instance.scheduleRefresh();
+		}
 		if (this.spacingBoundsHeld) {
 			this.spacingBoundsHeld = false;
 			this.clearHeldBounds();
@@ -946,7 +1062,7 @@ export class SigmaRenderer {
 	}
 
 	clearHeldBounds(): void {
-		if (this.hasFlowTitles) {
+		if (this.hasFlowTitles || this.hasTextLayoutReference()) {
 			this.syncFlowTitleReference();
 			return;
 		}

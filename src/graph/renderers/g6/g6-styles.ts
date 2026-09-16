@@ -1,3 +1,4 @@
+import { FLOW_TEXT_FONT } from '@/graph/flow-text-box';
 import type { EdgeData, EdgeOptions, NodeData, NodeOptions } from '@antv/g6';
 import type { LabelPosition, LinkLineStyle, NodeShape } from '@/core/types';
 import type {
@@ -40,6 +41,8 @@ export interface G6DisplayStyleOptions {
 }
 
 export interface G6VisualScale {
+	/** Resolved screen text scale converted to G6 canvas units. */
+	textBox?: number;
 	/** Converts Sigma-style visual units into G6 canvas units. */
 	geometry: number;
 	/** Converts configured label pixels into G6 canvas units. */
@@ -100,6 +103,7 @@ export function createG6LabelStyles(
 	return {
 		node: {
 			...sharedLabelStyle,
+			flowTextBoxFill: palette.background,
 			labelLineHeight: labelFontSize * 1.2,
 			labelPlacement,
 			...labelOffset,
@@ -122,33 +126,58 @@ export function createG6InteractionStyles(
 	return {
 		node: {
 			state: {
-				[G6_INTERACTION_STATE.dimmed]: {
-					fill: palette.mutedNode,
-					label: false,
-				},
-				[G6_INTERACTION_STATE.hovered]: (data) => ({
-					size:
-						readNumericSize(data.style?.size) +
-						4 * visualScale.screen,
-					halo: true,
-					haloLineWidth: 3 * visualScale.screen,
-					haloStroke: data.style?.fill,
-					haloStrokeOpacity: 0.35,
-					label: true,
-					zIndex: 3,
-				}),
-				[G6_INTERACTION_STATE.selected]: (data) => ({
-					size:
-						readNumericSize(data.style?.size) +
-						6 * visualScale.screen,
-					fill: palette.selected,
-					halo: true,
-					haloLineWidth: 4 * visualScale.screen,
-					haloStroke: palette.selected,
-					haloStrokeOpacity: 0.4,
-					label: true,
-					zIndex: 4,
-				}),
+				[G6_INTERACTION_STATE.dimmed]: (data) =>
+					data.data?.flowTextBox
+						? {
+								stroke: palette.mutedNode,
+								label: true,
+							}
+						: { fill: palette.mutedNode, label: false },
+				[G6_INTERACTION_STATE.hovered]: (data) =>
+					data.data?.flowTextBox
+						? {
+								stroke: data.style?.stroke,
+								lineWidth:
+									2.5 *
+									(visualScale.textBox ??
+										visualScale.geometry),
+								label: true,
+								zIndex: 3,
+							}
+						: {
+								size:
+									readNumericSize(data.style?.size) +
+									4 * visualScale.screen,
+								halo: true,
+								haloLineWidth: 3 * visualScale.screen,
+								haloStroke: data.style?.fill,
+								haloStrokeOpacity: 0.35,
+								label: true,
+								zIndex: 3,
+							},
+				[G6_INTERACTION_STATE.selected]: (data) =>
+					data.data?.flowTextBox
+						? {
+								stroke: palette.selected,
+								lineWidth:
+									2.5 *
+									(visualScale.textBox ??
+										visualScale.geometry),
+								label: true,
+								zIndex: 4,
+							}
+						: {
+								size:
+									readNumericSize(data.style?.size) +
+									6 * visualScale.screen,
+								fill: palette.selected,
+								halo: true,
+								haloLineWidth: 4 * visualScale.screen,
+								haloStroke: palette.selected,
+								haloStrokeOpacity: 0.4,
+								label: true,
+								zIndex: 4,
+							},
 			},
 		},
 		edge: {
@@ -238,6 +267,8 @@ export function createG6NodeStyle(
 				visualScale.geometry,
 		),
 		fill: attributes.color,
+		// setData retains style fields for stable IDs: clear the experimental border.
+		lineWidth: 0,
 		opacity: normalizeOpacity(attributes.opacity),
 		visibility: hidden ? 'hidden' : 'visible',
 		label:
@@ -258,6 +289,37 @@ export function resolveG6RotatedNodeLabelStyle(
 	visualScale: G6VisualScale = DEFAULT_VISUAL_SCALE,
 	labelStyle?: G6NodeStyle,
 ): G6NodeStyle {
+	if (attributes.flowTextBox) {
+		const box = attributes.flowTextBox;
+		return {
+			size: [
+				box.width * (visualScale.textBox ?? visualScale.geometry),
+				box.height * (visualScale.textBox ?? visualScale.geometry),
+			],
+			fill:
+				typeof labelStyle?.flowTextBoxFill === 'string'
+					? labelStyle.flowTextBoxFill
+					: '#ffffff',
+			stroke: attributes.color,
+			lineWidth: 1.5 * (visualScale.textBox ?? visualScale.geometry),
+			label: !attributes.hidden,
+			labelText: box.text,
+			labelPlacement: 'center',
+			labelOffsetX: 0,
+			labelOffsetY: 0,
+			labelTransform: [],
+			labelTextAlign: 'center',
+			labelTextBaseline: 'middle',
+			labelFontFamily: FLOW_TEXT_FONT,
+			labelFontSize:
+				box.fontSize * (visualScale.textBox ?? visualScale.geometry),
+			labelFontWeight: box.bold ? 'bold' : 'normal',
+			labelFontStyle: box.italic ? 'italic' : 'normal',
+			labelBackground: false,
+			labelPadding: 0,
+			labelWordWrap: false,
+		};
+	}
 	if (!Number.isFinite(attributes.labelRotation)) return {};
 	const rotation = attributes.labelRotation ?? 0;
 	const direction = attributes.labelDirection ?? 1;

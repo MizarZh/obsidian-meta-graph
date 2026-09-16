@@ -84,6 +84,10 @@ export function prepareInteractiveFlowGraph(
 	root: ElkNode,
 	previous?: ElkNode,
 ): void {
+	// Width/height edits invalidate old dummy-node corridors. Re-seed from
+	// measured rectangles; ordinary topology edits still use interactive hints.
+	if (previous && !hasCompatibleLeafSizes(root, previous))
+		previous = undefined;
 	const edges = root.edges ?? [];
 	const oldEdges = new Map<string, ElkExtendedEdge>();
 	const containerInsets = new Map<string, { x: number; y: number }>();
@@ -253,4 +257,19 @@ function readContainerInset(node: ElkNode): { x: number; y: number } {
 	const read = (side: string): number =>
 		Number(padding.match(new RegExp(`${side}=([0-9.]+)`))?.[1] ?? 0);
 	return { x: read('left'), y: read('top') };
+}
+
+function hasCompatibleLeafSizes(root: ElkNode, previous: ElkNode): boolean {
+	const sizes = new Map<string, ElkNode>();
+	const collect = (node: ElkNode): void => {
+		if (!node.children?.length) sizes.set(node.id, node);
+		node.children?.forEach(collect);
+	};
+	collect(previous);
+	const compatible = (node: ElkNode): boolean => {
+		if (node.children?.length) return node.children.every(compatible);
+		const old = sizes.get(node.id);
+		return !old || (node.width === old.width && node.height === old.height);
+	};
+	return compatible(root);
 }

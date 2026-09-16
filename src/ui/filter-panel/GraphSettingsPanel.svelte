@@ -37,6 +37,8 @@
 		onParallelEdgeStyle,
 		cubeSize,
 		cubeFreeCamera,
+		flowTextNodes,
+		onFlowTextNodes,
 		flowLayout,
 		onFlowLayout,
 		networkLayout,
@@ -96,6 +98,8 @@
 		onParallelEdgeStyle: (value: 'straight' | 'curve') => void;
 		cubeSize: number;
 		cubeFreeCamera: boolean;
+		flowTextNodes: boolean;
+		onFlowTextNodes: (value: boolean) => void;
 		flowLayout: import('@/core/types').FlowLayoutKind;
 		onFlowLayout: (value: import('@/core/types').FlowLayoutKind) => void;
 		networkLayout: import('@/core/types').NetworkLayoutKind;
@@ -443,6 +447,12 @@
 	{/if}
 	{#if settingsVisibility.flowLayout}
 		<SettingsSection title="Layout" bind:open={layoutOpen}>
+			<ToggleSetting
+				label="Text box nodes (experimental)"
+				value={flowTextNodes}
+				description="Frame each name. Text and boxes scale together; original node shapes and sizes are preserved."
+				onChange={onFlowTextNodes}
+			/>
 			<DropdownSetting
 				label="Algorithm"
 				value={flowLayout}

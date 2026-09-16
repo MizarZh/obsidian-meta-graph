@@ -1,3 +1,4 @@
+import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
 import { DEFAULT_NODE_BADGES } from '@/workspace/meta-graph/node-badges';
 import { describe, expect, it, vi } from 'vitest';
 import Graph from 'graphology';
@@ -20,6 +21,37 @@ function renderer() {
 }
 
 describe('context badges', () => {
+	it('keeps rectangular badge size independent of title width', () => {
+		const current = renderer();
+		const box = {
+			text: 'name',
+			width: 100,
+			height: 30,
+			fontSize: 14,
+			bold: false,
+			italic: false,
+		};
+		current.getNodeBadgeAnchor = () =>
+			flowTextBoxBadgeAnchor({ x: 200, y: 200 }, box, 0.5);
+		const short = collectContextBadgePositions(
+			current,
+			new Set(['context']),
+			800,
+			600,
+		)[0]!;
+		box.width = 400;
+		const long = collectContextBadgePositions(
+			current,
+			new Set(['context']),
+			800,
+			600,
+		)[0]!;
+		expect(short.scale).toBe(0.5);
+		expect(long.scale).toBe(short.scale);
+		expect(long.y).toBe(short.y);
+		expect(Math.abs(long.x - short.x)).toBe(75);
+	});
+
 	it('shows temporary A/B endpoint badges ahead of status badges', () => {
 		const current = renderer();
 		current.runtimeGraph.setNodeAttribute('context', 'kind', 'unresolved');

@@ -14,6 +14,7 @@ export const G6_LABEL_CONTROLLER_KEY = 'meta-graph-label-controller';
 
 export interface G6LabelControllerSnapshot {
 	fullLabelNodeIds?: ReadonlySet<string>;
+	textBoxNodeIds?: ReadonlySet<string>;
 	/** Membership and placement contain only dirty owners. */
 	partial?: boolean;
 	nodeIds: ReadonlySet<string>;
@@ -92,6 +93,7 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 	): void {
 		if (snapshot.partial && dirtyIds) {
 			this.snapshot.fullLabelNodeIds = snapshot.fullLabelNodeIds;
+			this.snapshot.textBoxNodeIds = snapshot.textBoxNodeIds;
 			for (const id of dirtyIds.nodeIds ?? []) {
 				if (snapshot.nodeIds.has(id)) this.snapshot.nodeIds.add(id);
 				else this.snapshot.nodeIds.delete(id);
@@ -177,6 +179,7 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 		// setData() merges styles for stable ids. Remove layout-owned label fields
 		// before asking G6 to resolve the current label so omitted Arc/HEB values
 		// cannot survive in Graph, Flow, or an unrotated Arc configuration.
+		delete attributes.labelFontFamily;
 		delete attributes.labelTransform;
 		delete attributes.labelTextAlign;
 		delete attributes.labelTextBaseline;
@@ -186,7 +189,9 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 		});
 		if (!labelStyle) return;
 		label.update(labelStyle);
-		label.setLocalScale(this.zoomScale);
+		label.setLocalScale(
+			this.snapshot.textBoxNodeIds?.has(id) ? 1 : this.zoomScale,
+		);
 	}
 
 	private scaleLabel(id: string): void {
@@ -198,7 +203,9 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 			if (!label) return;
 			this.labelShapes.set(id, label);
 		}
-		label.setLocalScale(this.zoomScale);
+		label.setLocalScale(
+			this.snapshot.textBoxNodeIds?.has(id) ? 1 : this.zoomScale,
+		);
 	}
 
 	private pruneLabelShapes(

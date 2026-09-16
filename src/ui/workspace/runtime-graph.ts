@@ -1,3 +1,5 @@
+import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
+import { createFlowTextBox } from '@/graph/flow-text-box';
 import { applyGraphTrace } from '@/ui/workspace/graph-trace';
 import { resolveRuntimeLinkStyle } from '@/graph/styles/runtime-link-style';
 import type {
@@ -79,6 +81,18 @@ export function createWorkspaceRuntimeGraph(
 			arrowSize: getActiveUnresolvedLinkArrowSize(state),
 		},
 	).fromProjection(projection, positions);
+	if (hasFlowTextNodes(state)) {
+		graph.forEachNode((_id, node) => {
+			node.flowTextBox = createFlowTextBox(
+				node.label,
+				state,
+				(text) => text.length * state.labelSize * 0.6,
+			);
+		});
+		graph.forEachEdge((_id, edge) => {
+			edge.flowTextBoxEdge = true;
+		});
+	}
 	applyGraphTrace(graph, projection, state.trace);
 	return graph;
 }

@@ -1,3 +1,4 @@
+import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
 import { getActiveChartStyle } from '@/workspace/state/chart-selectors';
 import { setsEqual } from '@/core/sets';
 import type {
@@ -11,6 +12,7 @@ import { matchesNodeCriterion } from '@/query/filters';
 import { resolveChartGroupOwnership } from '@/query/group-ownership';
 
 export interface WorkspaceRenderBaseline {
+	flowTextNodes?: boolean;
 	chartStyle?: ChartStyleConfig;
 	trace?: WorkspaceState['trace'];
 	projection?: WorkspaceState['projection'];
@@ -112,6 +114,8 @@ export function analyzeWorkspaceStateChanges(
 	currentState: WorkspaceState,
 	baseline: WorkspaceRenderBaseline,
 ): WorkspaceStateChanges {
+	const flowTextNodesChanged =
+		hasFlowTextNodes(nextState) !== (baseline.flowTextNodes ?? false);
 	const activeChartChanged = baselineValueChanged(
 		nextState,
 		baseline,
@@ -318,6 +322,7 @@ export function analyzeWorkspaceStateChanges(
 		styleRulesChanged,
 		graphVisibilityChanged,
 		shouldRebuild:
+			flowTextNodesChanged ||
 			projectionGroupsChanged ||
 			projectionChanged ||
 			(groupingChanged &&
@@ -333,6 +338,7 @@ export function analyzeWorkspaceStateChanges(
 				REBUILD_BASELINE_KEYS,
 			),
 		fitAfterRender:
+			flowTextNodesChanged ||
 			(projectionGroupsChanged && nextState.mode !== 'cube') ||
 			activeChartChanged ||
 			modeChanged ||
@@ -347,6 +353,7 @@ export function analyzeWorkspaceStateChanges(
 				nextState.mode !== 'cube' &&
 				!preserveViewportScale),
 		forceLayout:
+			flowTextNodesChanged ||
 			projectionGroupsChanged ||
 			flowStyleChanged ||
 			flowDirectionChanged ||
@@ -485,6 +492,7 @@ export function createWorkspaceRenderBaseline(
 	state: WorkspaceState,
 ): WorkspaceRenderBaseline {
 	return {
+		flowTextNodes: hasFlowTextNodes(state),
 		chartStyle: getActiveChartStyle(state),
 		projection: state.projection,
 		projectionSignature: readProjectionSignature(state),

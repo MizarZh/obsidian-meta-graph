@@ -1,3 +1,4 @@
+import { clipFlowTextBoxRoute } from '@/graph/flow-text-box';
 import { createEdgeLabelDrawer } from './sigma-label-rendering';
 import Sigma from 'sigma';
 import type { FlowDirection } from '@/core/types';
@@ -66,6 +67,7 @@ interface NativeEdgeVisual {
 type EdgeVisual = ParallelEdgeVisual | NativeEdgeVisual;
 
 interface CachedRoute {
+	fastSignature?: string;
 	signature: string;
 	route: ParallelCanvasRoute;
 	path?: Path2D;
@@ -76,6 +78,12 @@ interface VisibleRoute {
 	route: ParallelCanvasRoute;
 	path?: Path2D;
 	metrics: EdgeVisualMetrics;
+}
+
+interface HitSegment {
+	visible: VisibleRoute;
+	start: ViewportPoint;
+	end: ViewportPoint;
 }
 
 interface ParallelEdgeLabelStyle {
@@ -108,7 +116,53 @@ export class SigmaParallelEdgeLayer {
 	private readonly canvas: HTMLCanvasElement;
 	private readonly context: CanvasRenderingContext2D;
 	private readonly routeCache = new Map<string, CachedRoute>();
-	private readonly hitGrid = new Map<string, VisibleRoute[]>();
+	private geometryGraph?: RuntimeGraph;
+	private geometryNodes = new Map<string, readonly number[]>();
+	private geometryRevision = 0;
+	private geometryFrame?: string;
+	private indexedRoutes?: VisibleRoute[];
+
+	/** One linear geometry scan per frame; hover never walks every edge's bends. */
+	private syncGeometryFrame(graph: RuntimeGraph): void {
+		if (
+			this.geometryGraph !== graph ||
+			this.geometryNodes.size !== graph.order
+		) {
+			this.geometryNodes.clear();
+			this.geometryGraph = graph;
+			this.geometryRevision++;
+		}
+		graph.forEachNode((id, node) => {
+			const old = this.geometryNodes.get(id);
+			const width = node.flowTextBox?.width ?? 0,
+				height = node.flowTextBox?.height ?? 0;
+			if (
+				!old ||
+				old[0] !== node.x ||
+				old[1] !== node.y ||
+				old[2] !== width ||
+				old[3] !== height
+			) {
+				this.geometryNodes.set(id, [node.x, node.y, width, height]);
+				this.geometryRevision++;
+			}
+		});
+		const origin = this.sigma.graphToViewport({ x: 0, y: 0 });
+		const camera = this.sigma.getCamera().getState();
+		const { width, height } = this.sigma.getDimensions();
+		this.geometryFrame = [
+			this.geometryRevision,
+			origin.x,
+			origin.y,
+			camera.ratio,
+			camera.angle,
+			this.sigma.getGraphToViewportRatio(),
+			this.getRenderedLabelSize(1),
+			width,
+			height,
+		].join('|');
+	}
+	private readonly hitGrid = new Map<string, HitSegment[]>();
 	private flowRouteIndexGraph?: RuntimeGraph;
 	private flowRouteIndex = new Map<string, FlowRouteCandidate>();
 	private edgeVisualIndex?: EdgeVisualIndex;
@@ -129,7 +183,9 @@ export class SigmaParallelEdgeLayer {
 		getLabelOpacity: () => number,
 		textWidthCache: CanvasTextWidthCache,
 		getLabelMaxWidth: () => number = () => 0,
-		getRenderedLabelSize: (size: number) => number = (size) => size,
+		private readonly getRenderedLabelSize: (size: number) => number = (
+			size,
+		) => size,
 	) {
 		this.drawEdgeLabel = createEdgeLabelDrawer(
 			getRenderedLabelSize,
@@ -164,6 +220,8 @@ export class SigmaParallelEdgeLayer {
 	}
 
 	invalidate(): void {
+		this.geometryFrame = undefined;
+		this.indexedRoutes = undefined;
 		this.routeCache.clear();
 		this.flowRouteIndexGraph = undefined;
 		this.flowRouteIndex.clear();
@@ -175,18 +233,19 @@ export class SigmaParallelEdgeLayer {
 		const candidates = this.hitGrid.get(cellKey(position)) ?? [];
 		let nearest: { id: string; distance: number } | undefined;
 		for (const candidate of candidates) {
-			const distance = distanceToPolyline(
+			const distance = distanceToSegment(
 				position,
-				candidate.route.points,
+				candidate.start,
+				candidate.end,
 			);
-			const tolerance = candidate.metrics.hitWidth / 2;
+			const tolerance = candidate.visible.metrics.hitWidth / 2;
 			if (
 				distance > tolerance ||
 				(nearest && distance >= nearest.distance)
 			) {
 				continue;
 			}
-			nearest = { id: candidate.visual.edgeId, distance };
+			nearest = { id: candidate.visible.visual.edgeId, distance };
 		}
 		return nearest?.id;
 	}
@@ -196,13 +255,17 @@ export class SigmaParallelEdgeLayer {
 		this.syncCanvasSize();
 		const { width, height } = this.sigma.getDimensions();
 		this.context.clearRect(0, 0, width, height);
-		this.visibleRoutes = [];
-		this.hitGrid.clear();
 
 		const state = this.getState();
 		const hoveredEdgeId = this.hoveredEdgeId ?? state.hoveredEdgeId;
 		const graph = this.getGraph();
 		const edgeIndex = this.getEdgeVisualIndex(graph);
+		if (
+			edgeIndex.canvasEdgeIds.some((id) =>
+				graph.getEdgeAttribute(id, 'flowTextBoxEdge'),
+			)
+		)
+			this.syncGeometryFrame(graph);
 		const labelStyle = this.readLabelStyle();
 		const focusBackground =
 			state.activeHoverNodeId || state.selectedEdgeId || hoveredEdgeId
@@ -261,9 +324,23 @@ export class SigmaParallelEdgeLayer {
 				metrics,
 			};
 			visibleRoutes.push(visible);
-			if (visual.kind === 'canvas' && !state.forceMotionActive) {
-				this.indexRoute(visible);
-			}
+		}
+		const pickable = state.forceMotionActive
+			? []
+			: visibleRoutes.filter((item) => item.visual.kind === 'canvas');
+		if (
+			!this.indexedRoutes ||
+			this.indexedRoutes.length !== pickable.length ||
+			pickable.some(
+				(item, i) =>
+					item.route !== this.indexedRoutes![i]?.route ||
+					item.metrics.hitWidth !==
+						this.indexedRoutes![i]?.metrics.hitWidth,
+			)
+		) {
+			this.hitGrid.clear();
+			for (const item of pickable) this.indexRoute(item);
+			this.indexedRoutes = pickable;
 		}
 		this.visibleRoutes = visibleRoutes;
 		this.drawVisibleRoutes(visibleRoutes, focusBackground);
@@ -271,6 +348,9 @@ export class SigmaParallelEdgeLayer {
 	}
 
 	kill(): void {
+		this.geometryNodes.clear();
+		this.geometryGraph = undefined;
+		this.indexedRoutes = undefined;
 		this.cancelScheduledUpdate();
 		this.sigma.off('afterRender', this.updateBound);
 		const container = this.sigma.getContainer();
@@ -292,11 +372,22 @@ export class SigmaParallelEdgeLayer {
 		if (!graph.hasNode(visual.source) || !graph.hasNode(visual.target)) {
 			return undefined;
 		}
+		const fastSignature =
+			visual.attributes.flowTextBoxEdge && this.geometryFrame
+				? [
+						this.geometryFrame,
+						metrics.laneStep,
+						this.getState().parallelEdgeStyle,
+					].join('|')
+				: undefined;
+		const fastCached = this.routeCache.get(`canvas:${visual.edgeId}`);
 		const sourceAttributes = graph.getNodeAttributes(visual.source);
 		const targetAttributes = graph.getNodeAttributes(visual.target);
 		if (sourceAttributes.hidden || targetAttributes.hidden) {
 			return undefined;
 		}
+		if (fastSignature && fastCached?.fastSignature === fastSignature)
+			return fastCached;
 		const source = this.sigma.graphToViewport(sourceAttributes);
 		const target = this.sigma.graphToViewport(targetAttributes);
 		const sizeScaler = this.sigma as unknown as {
@@ -304,11 +395,15 @@ export class SigmaParallelEdgeLayer {
 		};
 		const sourceRadius = Math.max(
 			0,
-			sizeScaler.scaleSize(sourceAttributes.size),
+			sourceAttributes.flowTextBox
+				? 0
+				: sizeScaler.scaleSize(sourceAttributes.size),
 		);
 		const targetRadius = Math.max(
 			0,
-			sizeScaler.scaleSize(targetAttributes.size),
+			targetAttributes.flowTextBox
+				? 0
+				: sizeScaler.scaleSize(targetAttributes.size),
 		);
 		const laneOffset =
 			getCanonicalParallelLane(visual.attributes) * metrics.laneStep;
@@ -323,8 +418,33 @@ export class SigmaParallelEdgeLayer {
 			target,
 			flowRoute?.direction,
 		);
+		const textRoute =
+			visual.attributes.flowTextBoxEdge && visual.attributes.logicalEdgeId
+				? this.getNativeRoute({
+						...visual,
+						kind: 'native',
+						segments: visual.runtimeEdgeIds.map(
+							(runtimeEdgeId) => ({
+								runtimeEdgeId,
+								source: graph.source(runtimeEdgeId),
+								target: graph.target(runtimeEdgeId),
+								attributes:
+									graph.getEdgeAttributes(runtimeEdgeId),
+								directed: graph.isDirected(runtimeEdgeId),
+							}),
+						),
+					})
+				: undefined;
 		const signature = [
+			textRoute?.signature,
 			this.getState().parallelEdgeStyle ?? 'straight',
+			sourceAttributes.flowTextBox?.width,
+			sourceAttributes.flowTextBox?.height,
+			targetAttributes.flowTextBox?.width,
+			targetAttributes.flowTextBox?.height,
+			visual.attributes.flowTextBoxEdge
+				? this.getRenderedLabelSize(1)
+				: this.sigma.scaleSize(1),
 			source.x,
 			source.y,
 			target.x,
@@ -341,9 +461,10 @@ export class SigmaParallelEdgeLayer {
 		const cacheKey = `canvas:${visual.edgeId}`;
 		const existing = this.routeCache.get(cacheKey);
 		if (existing?.signature === signature) {
+			existing.fastSignature = fastSignature;
 			return existing;
 		}
-		const route = flowRoute
+		let route = flowRoute
 			? createParallelCanvasRouteFromPolyline(
 					flowRoute.route.map((point) =>
 						this.sigma.graphToViewport(point),
@@ -372,10 +493,60 @@ export class SigmaParallelEdgeLayer {
 						laneOffset,
 						axis,
 					);
+		if (sourceAttributes.flowTextBox && targetAttributes.flowTextBox) {
+			if (visual.attributes.logicalEdgeId) route = textRoute?.route;
+			if (!route && visual.source === visual.target) {
+				const scale = this.getRenderedLabelSize(1);
+				const gap = 24 + Math.abs(laneOffset);
+				const top =
+					source.y -
+					(sourceAttributes.flowTextBox.height * scale) / 2 -
+					gap;
+				const right =
+					source.x +
+					(sourceAttributes.flowTextBox.width * scale) / 2 +
+					gap;
+				route = {
+					points: [
+						source,
+						{ x: source.x, y: top },
+						{ x: right, y: top },
+						{ x: right, y: source.y },
+						target,
+					],
+					arrowDirection: { x: -1, y: 0 },
+					bounds: { left: source.x, right, top, bottom: source.y },
+				};
+			}
+			if (route) {
+				const points = clipFlowTextBoxRoute(
+					route.points,
+					source,
+					target,
+					sourceAttributes.flowTextBox,
+					targetAttributes.flowTextBox,
+					this.getRenderedLabelSize(1),
+				);
+				if (points.length < 2) return undefined;
+				const tip = points.at(-1)!,
+					previous = points.at(-2)!;
+				route = {
+					...route,
+					points,
+					arrowTip: tip,
+					arrowDirection:
+						normalizeVector({
+							x: tip.x - previous.x,
+							y: tip.y - previous.y,
+						}) ?? route.arrowDirection,
+				};
+			}
+		}
 		if (!route) {
 			return undefined;
 		}
 		const cached: CachedRoute = {
+			fastSignature,
 			signature,
 			route,
 			path: createPath(route.points),
@@ -401,11 +572,15 @@ export class SigmaParallelEdgeLayer {
 		};
 		const sourceRadius = Math.max(
 			0,
-			sizeScaler.scaleSize(sourceAttributes.size),
+			sourceAttributes.flowTextBox
+				? 0
+				: sizeScaler.scaleSize(sourceAttributes.size),
 		);
 		const targetRadius = Math.max(
 			0,
-			sizeScaler.scaleSize(targetAttributes.size),
+			targetAttributes.flowTextBox
+				? 0
+				: sizeScaler.scaleSize(targetAttributes.size),
 		);
 		const viewportPointByNode = new Map<string, ViewportPoint>();
 		const readNodePoint = (nodeId: string): ViewportPoint | undefined => {
@@ -927,21 +1102,35 @@ export class SigmaParallelEdgeLayer {
 		};
 	}
 
-	private indexRoute(route: VisibleRoute): void {
-		const bounds = expandBounds(
-			route.route.bounds,
-			route.metrics.hitWidth / 2,
-		);
-		const firstX = Math.floor(bounds.left / HIT_CELL_SIZE);
-		const lastX = Math.floor(bounds.right / HIT_CELL_SIZE);
-		const firstY = Math.floor(bounds.top / HIT_CELL_SIZE);
-		const lastY = Math.floor(bounds.bottom / HIT_CELL_SIZE);
-		for (let x = firstX; x <= lastX; x += 1) {
-			for (let y = firstY; y <= lastY; y += 1) {
-				const key = `${x}:${y}`;
-				const entries = this.hitGrid.get(key) ?? [];
-				entries.push(route);
-				this.hitGrid.set(key, entries);
+	private indexRoute(visible: VisibleRoute): void {
+		const { width, height } = this.sigma.getDimensions();
+		const padding = visible.metrics.hitWidth / 2;
+		const points = visible.route.points;
+		for (let i = 1; i < points.length; i++) {
+			const start = points[i - 1]!,
+				end = points[i]!;
+			const firstX = Math.floor(
+				Math.max(0, Math.min(start.x, end.x) - padding) / HIT_CELL_SIZE,
+			);
+			const lastX = Math.floor(
+				Math.min(width, Math.max(start.x, end.x) + padding) /
+					HIT_CELL_SIZE,
+			);
+			const firstY = Math.floor(
+				Math.max(0, Math.min(start.y, end.y) - padding) / HIT_CELL_SIZE,
+			);
+			const lastY = Math.floor(
+				Math.min(height, Math.max(start.y, end.y) + padding) /
+					HIT_CELL_SIZE,
+			);
+			const segment = { visible, start, end };
+			for (let x = firstX; x <= lastX; x++) {
+				for (let y = firstY; y <= lastY; y++) {
+					const key = `${x}:${y}`;
+					const entries = this.hitGrid.get(key) ?? [];
+					entries.push(segment);
+					this.hitGrid.set(key, entries);
+				}
 			}
 		}
 	}
@@ -2224,18 +2413,6 @@ function boundsOf(points: readonly ViewportPoint[]) {
 		top: Math.min(...points.map((point) => point.y)),
 		right: Math.max(...points.map((point) => point.x)),
 		bottom: Math.max(...points.map((point) => point.y)),
-	};
-}
-
-function expandBounds(
-	bounds: ParallelCanvasRoute['bounds'],
-	padding: number,
-): ParallelCanvasRoute['bounds'] {
-	return {
-		left: bounds.left - padding,
-		top: bounds.top - padding,
-		right: bounds.right + padding,
-		bottom: bounds.bottom + padding,
 	};
 }
 

@@ -1,3 +1,5 @@
+import { createFlowTextBox } from '@/graph/flow-text-box';
+import { createFlowTextBoxFootprints } from '@/layouts/flow-node-footprints';
 import { describe, expect, it } from 'vitest';
 import type {
 	FlowDirection,
@@ -110,6 +112,91 @@ describe('fully interactive Flow', () => {
 			expect(JSON.stringify(history)).toBe(preserved);
 		},
 	);
+	it.each(['straight', 'orthogonal', 'curve', 'spline', 'bundled'] as const)(
+		'reserves resized text frames in fully interactive %s layout',
+		async (style) => {
+			let graph = new GraphologyAdapter(PALETTE).fromProjection(
+				PROJECTION,
+			);
+			const snapshot = createLayoutSnapshot();
+			let fontSize = 14;
+			const resize = (size: number) => {
+				fontSize = size;
+			};
+			const solve = async () => {
+				graph = new GraphologyAdapter(PALETTE).fromProjection(
+					PROJECTION,
+					snapshot.positions,
+				);
+				graph.forEachNode((id, attributes) => {
+					attributes.flowTextBox = createFlowTextBox(
+						id + ' long title',
+						{
+							labelSize: fontSize,
+							labelMaxWidth: 0,
+							labelBold: false,
+							labelItalic: false,
+						},
+						(text) => text.length * fontSize,
+					);
+				});
+				await applyStableLayout(graph, snapshot, [], {
+					...createFlowOptions(style),
+					flowLayout: 'elk-interactive',
+					forceLayout: true,
+					flowNodeFootprints: createFlowTextBoxFootprints(graph),
+				});
+				const nodes = PROJECTION.nodes.map((node) =>
+					graph.getNodeAttributes(node.id),
+				);
+				for (let i = 0; i < nodes.length; i++)
+					for (let j = i + 1; j < nodes.length; j++) {
+						const a = nodes[i]!,
+							b = nodes[j]!;
+						expect(
+							Math.abs(a.x - b.x) >=
+								(a.flowTextBox!.width + b.flowTextBox!.width) /
+									2 ||
+								Math.abs(a.y - b.y) >=
+									(a.flowTextBox!.height +
+										b.flowTextBox!.height) /
+										2,
+						).toBe(true);
+					}
+			};
+			resize(14);
+			await solve();
+			resize(32);
+			await solve();
+			const before = PROJECTION.nodes.map((node) => ({
+				...snapshot.positions.get(node.id),
+			}));
+			await solve();
+			expect(
+				PROJECTION.nodes.map((node) => ({
+					...snapshot.positions.get(node.id),
+				})),
+			).toEqual(before);
+		},
+	);
+	it('re-seeds interactive geometry when surviving leaf dimensions change', () => {
+		const root: ElkNode = {
+			id: 'root',
+			children: [{ id: 'a', width: 300, height: 60 }],
+		};
+		prepareInteractiveFlowGraph(root, {
+			id: 'root',
+			children: [{ id: 'a', x: 20, y: 20, width: 120, height: 44 }],
+		});
+		expect(root.children![0]).toMatchObject({ width: 300, height: 60 });
+		expect(
+			root.layoutOptions!['elk.layered.nodePlacement.strategy'],
+		).toBeUndefined();
+		expect(
+			root.layoutOptions!['elk.layered.considerModelOrder.strategy'],
+		).toBe('NODES_AND_EDGES');
+	});
+
 	it('copies nested container paths without reusing reversed relationships', () => {
 		const previous: ElkNode = {
 			id: 'root',

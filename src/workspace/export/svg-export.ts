@@ -1,3 +1,4 @@
+import { clipFlowTextBoxRoute, FLOW_TEXT_FONT } from '@/graph/flow-text-box';
 import type { WorkspaceState } from '@/core/types';
 import type {
 	GraphPosition,
@@ -70,6 +71,9 @@ export async function createSvgExport(input: {
 		return result;
 	};
 	const visualScale = getPlanarVisualScale(renderer.getZoomLevel());
+	const textBoxScale = state.scaleLabelsWithZoom
+		? getPlanarLabelVisualScale(renderer.getZoomLevel())
+		: 1;
 	const labelSize =
 		state.labelSize *
 		(state.scaleLabelsWithZoom
@@ -80,7 +84,9 @@ export async function createSvgExport(input: {
 		state,
 	);
 	const radius = (id: string) =>
-		graph.getNodeAttribute(id, 'size') * visualScale;
+		(graph.getNodeAttribute(id, 'flowTextBox')
+			? 0
+			: graph.getNodeAttribute(id, 'size')) * visualScale;
 	let strokePadding = 1;
 	drawGroups(
 		draw,
@@ -169,9 +175,36 @@ export async function createSvgExport(input: {
 					.join(' ');
 		}
 		path.setAttribute('d', d);
+		const sourceBox = graph.getNodeAttribute(edge.source, 'flowTextBox');
+		const targetBox = graph.getNodeAttribute(edge.target, 'flowTextBox');
+		if (sourceBox && targetBox) {
+			const originalLength = path.getTotalLength();
+			const steps = Math.min(
+				4096,
+				Math.max(2, Math.ceil(originalLength / 2)),
+			);
+			const points = Array.from({ length: steps + 1 }, (_, index) =>
+				path.getPointAtLength((originalLength * index) / steps),
+			);
+			const clipped = clipFlowTextBoxRoute(
+				points,
+				project(graph.getNodeAttributes(edge.source)),
+				project(graph.getNodeAttributes(edge.target)),
+				sourceBox,
+				targetBox,
+				textBoxScale,
+			);
+			path.setAttribute(
+				'd',
+				clipped
+					.map((p, index) => `${index ? 'L' : 'M'} ${p.x} ${p.y}`)
+					.join(' '),
+			);
+		}
 		const length = path.getTotalLength();
 		if (edge.directed && length > 0) {
-			const placement = edge.route?.arrow;
+			const placement =
+				sourceBox && targetBox ? undefined : edge.route?.arrow;
 			const tip = placement
 				? project(placement.position)
 				: path.getPointAtLength(length);
@@ -245,6 +278,39 @@ export async function createSvgExport(input: {
 			{ 'data-node-id': id, opacity: attributes.opacity ?? 1 },
 			nodes,
 		);
+		if (attributes.flowTextBox) {
+			const box = attributes.flowTextBox;
+			const width = box.width * textBoxScale,
+				height = box.height * textBoxScale;
+			draw.element(
+				'rect',
+				{
+					x: point.x - width / 2,
+					y: point.y - height / 2,
+					width,
+					height,
+					fill: draw.color(
+						palette.background ?? palette.labelBackground,
+					),
+					stroke: draw.color(attributes.color),
+					'stroke-width': 1.5 * textBoxScale,
+				},
+				group,
+			);
+			const text = draw.text(
+				box.text,
+				point.x,
+				point.y,
+				box.fontSize * textBoxScale,
+				theme.textColor,
+				group,
+			);
+			text.setAttribute('text-anchor', 'middle');
+			text.setAttribute('font-family', FLOW_TEXT_FONT);
+			text.setAttribute('font-weight', box.bold ? 'bold' : 'normal');
+			text.setAttribute('font-style', box.italic ? 'italic' : 'normal');
+			return;
+		}
 		draw.shape(
 			attributes.type ?? 'circle',
 			point,

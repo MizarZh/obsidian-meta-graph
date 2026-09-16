@@ -45,6 +45,8 @@
 			onParallelEdgeStyle={actions.graph.setParallelEdgeStyle}
 			cubeSize={view.graph.cubeSize}
 			cubeFreeCamera={view.graph.cubeFreeCamera}
+			flowTextNodes={view.graph.flowTextNodes}
+			onFlowTextNodes={actions.graph.setFlowTextNodes}
 			flowLayout={view.graph.flowLayout}
 			onFlowLayout={actions.graph.setFlowLayout}
 			networkLayout={view.graph.networkLayout}

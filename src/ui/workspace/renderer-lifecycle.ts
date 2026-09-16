@@ -1,3 +1,6 @@
+import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
+import { createFlowTextBoxFootprints } from '@/layouts/flow-node-footprints';
+import { syncFlowTextBoxes } from '@/graph/flow-text-box';
 import type {
 	GraphProjection,
 	RendererDebugState,
@@ -401,6 +404,12 @@ export class WorkspaceRendererLifecycle {
 		await this.options.yieldToMainThread?.();
 		if (version !== this.renderVersion) return;
 		const layoutStartedAt = performance.now();
+		if (hasFlowTextNodes(state))
+			syncFlowTextBoxes(
+				graph,
+				state,
+				this.options.readCanvas()?.ownerDocument,
+			);
 		let flowTitleTextWidths;
 		if (state.mode === 'flow' && state.grouping.groups.length) {
 			const canvas = this.options.readCanvas();
@@ -449,6 +458,9 @@ export class WorkspaceRendererLifecycle {
 			flowLaneSpacing: state.flowLaneSpacing,
 			flowCornerRadius: state.flowCornerRadius,
 			flowTitleTextWidths,
+			...(hasFlowTextNodes(state)
+				? { flowNodeFootprints: createFlowTextBoxFootprints(graph) }
+				: {}),
 			arcSpacing: state.arcSpacing,
 			arcDirection: state.arcDirection,
 			arcLabelAngle: state.arcLabelAngle,
@@ -571,8 +583,17 @@ export class WorkspaceRendererLifecycle {
 			state.selectedGroupId,
 		);
 		this.currentRenderer.setHovered(this.readHoveredNodeId(state));
-		if (firstRender || fitAfterRender) {
-			this.currentRenderer.fit();
+		if (
+			firstRender ||
+			fitAfterRender ||
+			(forceLayout && hasFlowTextNodes(state))
+		) {
+			if (
+				isPlanarRenderer(this.currentRenderer) &&
+				hasFlowTextNodes(state)
+			)
+				this.currentRenderer.fit({ layoutReference: true });
+			else this.currentRenderer.fit();
 		}
 		this.setDebugState(() => ({
 			status: 'rendered',

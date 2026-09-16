@@ -32,3 +32,19 @@ export function flowTitleReferenceExtent(
 	}
 	return extent;
 }
+
+/** Experimental text nodes reserve CSS-pixel dimensions in ELK. Keep that
+ * coordinate scale at 100%, independent of graph size and container resizing.
+ * Explicit Fit still uses the complete scene extent for an overview. */
+export function flowTextLayoutReferenceExtent(
+	extent: PlanarGraphExtent,
+	viewport: { width: number; height: number },
+): PlanarGraphExtent {
+	const span = Math.max(1, Math.min(viewport.width, viewport.height) - 60);
+	return {
+		x: [extent.center.x - span / 2, extent.center.x + span / 2],
+		y: [extent.center.y - span / 2, extent.center.y + span / 2],
+		center: { ...extent.center },
+		normalizationRatio: span,
+	};
+}

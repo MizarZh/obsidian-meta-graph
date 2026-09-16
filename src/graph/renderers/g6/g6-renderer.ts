@@ -1,5 +1,10 @@
+import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
+import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import { Graph, GraphEvent, type GraphOptions, type State } from '@antv/g6';
-import { flowTitleReferenceExtent } from '@/graph/renderers/flow-title-viewport';
+import {
+	flowTitleReferenceExtent,
+	flowTextLayoutReferenceExtent,
+} from '@/graph/renderers/flow-title-viewport';
 import { G6_STATE_TRANSFORM } from '@/graph/renderers/g6/g6-state-transform';
 import { G6_POSITION_TRANSFORM } from '@/graph/renderers/g6/g6-position-transform';
 import { installG6TranslateBatch } from '@/graph/renderers/g6/g6-translate-batch';
@@ -163,6 +168,7 @@ export class G6Renderer implements PlanarRenderer {
 	private killed = false;
 	private fitting = false;
 	private fitZoom = 1;
+	private lastTextBoxScale?: number;
 	private hasFitBaseline = false;
 	private viewportFrameVersion = 0;
 	private viewportChangeBound = false;
@@ -279,6 +285,11 @@ export class G6Renderer implements PlanarRenderer {
 		createGraph: G6GraphFactory = (graphOptions) => new Graph(graphOptions),
 	): Promise<G6Renderer | undefined> {
 		if (options.isStale()) return undefined;
+		syncFlowTextBoxes(
+			options.graph,
+			options,
+			options.container.ownerDocument,
+		);
 		const sceneCache = new G6SceneCache(options.graph, options.edgeRoutes);
 		const coordinateSpace = createG6CoordinateSpace(
 			options.graph,
@@ -359,6 +370,7 @@ export class G6Renderer implements PlanarRenderer {
 	}
 
 	private spacingExtent?: G6SceneCache['graphExtent'];
+	private useTextLayoutReference = true;
 	private flowReferenceExtent?: G6SceneCache['graphExtent'];
 
 	setGraph(
@@ -534,6 +546,12 @@ export class G6Renderer implements PlanarRenderer {
 			return undefined;
 		const attributes = this.graph.getNodeAttributes(nodeId);
 		if (attributes.hidden || attributes.isBend) return undefined;
+		if (attributes.flowTextBox)
+			return flowTextBoxBadgeAnchor(
+				this.graphToViewportPosition(attributes),
+				attributes.flowTextBox,
+				this.readTextBoxScreenScale(),
+			);
 		return {
 			...this.graphToViewportPosition(attributes),
 			radius:
@@ -552,7 +570,8 @@ export class G6Renderer implements PlanarRenderer {
 		);
 	}
 
-	fit(): void {
+	fit(options?: { layoutReference?: boolean }): void {
+		this.useTextLayoutReference = options?.layoutReference === true;
 		this.spacingExtent = undefined;
 		this.cancelWheelZoom();
 		this.scheduleCoordinateFrame({
@@ -740,7 +759,13 @@ export class G6Renderer implements PlanarRenderer {
 				this.coordinateSpace.scale *
 					normalizePlanarFitZoom(this.instance.getZoom()),
 			);
-		const graphRadius = maxHitRadius * graphUnitsPerPixel;
+		const graphRadius = Math.max(
+			maxHitRadius * graphUnitsPerPixel,
+			(this.sceneCache.maxRenderedNodeSize *
+				this.readTextBoxScreenScale() +
+				8) *
+				graphUnitsPerPixel,
+		);
 		for (const nodeId of this.sceneCache.nodeSpatialIndex.query(
 			graphPoint,
 			graphRadius,
@@ -757,7 +782,18 @@ export class G6Renderer implements PlanarRenderer {
 			const hitRadius =
 				Math.max(14, attributes.size * this.readNodeVisualScale() + 8) *
 				graphUnitsPerPixel;
-			if (distance <= hitRadius && distance < closestDistance) {
+			if (
+				(attributes.flowTextBox
+					? isInsideFlowTextBox(
+							graphPoint,
+							nodePosition,
+							attributes.flowTextBox,
+							this.readTextBoxScreenScale() * graphUnitsPerPixel,
+							8 * graphUnitsPerPixel,
+						)
+					: distance <= hitRadius) &&
+				distance < closestDistance
+			) {
 				closestNodeId = nodeId;
 				closestDistance = distance;
 			}
@@ -891,8 +927,19 @@ export class G6Renderer implements PlanarRenderer {
 		);
 	}
 	setFadeDistance(_fadeDistance: number): void {}
+	private syncTextBoxes(): void {
+		if (!this.graph.someNode((_id, node) => Boolean(node.flowTextBox)))
+			return;
+		syncFlowTextBoxes(
+			this.graph,
+			this.displayStyle,
+			this.container.ownerDocument,
+		);
+		this.refreshGraphStyles();
+	}
 	setLabelSize(labelSize: number): void {
 		this.displayStyle.labelSize = labelSize;
+		this.syncTextBoxes();
 		this.scheduleLabelSync();
 	}
 	setScaleLabelsWithZoom(scaleLabelsWithZoom: boolean): void {
@@ -902,10 +949,12 @@ export class G6Renderer implements PlanarRenderer {
 	}
 	setLabelBold(labelBold: boolean): void {
 		this.displayStyle.labelBold = labelBold;
+		this.syncTextBoxes();
 		this.scheduleLabelSync();
 	}
 	setLabelItalic(labelItalic: boolean): void {
 		this.displayStyle.labelItalic = labelItalic;
+		this.syncTextBoxes();
 		this.scheduleLabelSync();
 	}
 	setLabelPosition(labelPosition: LabelPosition): void {
@@ -918,6 +967,7 @@ export class G6Renderer implements PlanarRenderer {
 	}
 	setLabelMaxWidth(value: number): void {
 		this.displayStyle.labelMaxWidth = value;
+		this.syncTextBoxes();
 		this.scheduleLabelSync();
 	}
 	setLabelTheme(labelTheme: LabelThemeConfig): void {
@@ -1122,7 +1172,9 @@ export class G6Renderer implements PlanarRenderer {
 			zoomLevel: this.getZoomLevel(),
 			normalizedCenter: normalizePlanarPosition(
 				canonicalCenter,
-				this.spacingExtent ?? this.sceneCache.graphExtent,
+				this.flowReferenceExtent ??
+					this.spacingExtent ??
+					this.sceneCache.graphExtent,
 			),
 		};
 	}
@@ -1156,25 +1208,28 @@ export class G6Renderer implements PlanarRenderer {
 		};
 		if (!(viewport.width > 0) || !(viewport.height > 0)) return;
 		const baseExtent = this.spacingExtent ?? this.sceneCache.graphExtent;
-		const extent = this.groupSceneGroups.some(
-			(group) => !!group.titleBandHeight,
-		)
-			? flowTitleReferenceExtent(
-					baseExtent,
-					viewport,
-					this.spacingExtent
-						? []
-						: this.groupSceneGroups.filter(
-								(group) => !!group.titleBandHeight,
-							),
-				)
-			: baseExtent;
+		const textReference =
+			this.useTextLayoutReference &&
+			this.graph.someNode((_id, node) => !!node.flowTextBox);
+		const extent = textReference
+			? flowTextLayoutReferenceExtent(baseExtent, viewport)
+			: this.groupSceneGroups.some((group) => !!group.titleBandHeight)
+				? flowTitleReferenceExtent(
+						baseExtent,
+						viewport,
+						this.spacingExtent
+							? []
+							: this.groupSceneGroups.filter(
+									(group) => !!group.titleBandHeight,
+								),
+					)
+				: baseExtent;
 		const hadFitBaseline = this.hasFitBaseline;
-		this.flowReferenceExtent = this.groupSceneGroups.some(
-			(group) => !!group.titleBandHeight,
-		)
-			? extent
-			: undefined;
+		this.flowReferenceExtent =
+			textReference ||
+			this.groupSceneGroups.some((group) => !!group.titleBandHeight)
+				? extent
+				: undefined;
 		const previousFitZoom = this.fitZoom;
 		this.fitZoom =
 			calculateSigmaCompatibleFitZoom(extent, viewport) /
@@ -1342,18 +1397,24 @@ export class G6Renderer implements PlanarRenderer {
 		this.viewportChangeBound = true;
 	}
 
-	/** Rebase canvas-unit styles only when the fit coordinate frame changes. */
-	private syncCoordinateFrameVisuals(): void {
+	/** Rebase styles on a frame change; text zoom only patches rectangular nodes. */
+	private syncCoordinateFrameVisuals(textBoxesOnly = false): void {
 		if (this.killed || this.isStale()) return;
 		const visualScale = this.readVisualScale();
+		const nodeIds = textBoxesOnly
+			? [...(this.sceneCache.labelVisibilityIndex.textBoxNodeIds ?? [])]
+			: [...this.sceneCache.renderedNodeIds];
+		this.lastTextBoxScale = visualScale.textBox;
 		this.instance.updateData(
 			createG6StylePatch(
 				this.graph,
 				{
-					nodeIds: [...this.sceneCache.renderedNodeIds],
-					edgeIds: [
-						...this.sceneCache.runtimeEdgesByLogicalId.values(),
-					].flat(),
+					nodeIds,
+					edgeIds: textBoxesOnly
+						? []
+						: [
+								...this.sceneCache.runtimeEdgesByLogicalId.values(),
+							].flat(),
 				},
 				visualScale,
 				this.readLabelVisibility(),
@@ -1366,7 +1427,8 @@ export class G6Renderer implements PlanarRenderer {
 		this.instance.setOptions({
 			...createG6InteractionStyles(this.palette, visualScale),
 		});
-		this.replaceLabelControllerSnapshot(visualScale);
+		if (textBoxesOnly) this.scheduleLabelSync({ nodeIds });
+		else this.replaceLabelControllerSnapshot(visualScale);
 		this.scheduleDraw();
 	}
 
@@ -1423,10 +1485,20 @@ export class G6Renderer implements PlanarRenderer {
 		const logicalLevel = nativeZoomToPlanarLevel(nativeZoom, this.fitZoom);
 		const visualScale = getPlanarVisualScale(logicalLevel);
 		return {
+			textBox:
+				(this.scaleLabelsWithZoom
+					? getPlanarLabelVisualScale(logicalLevel)
+					: 1) / nativeZoom,
 			geometry: visualScale / nativeZoom,
 			label: 1 / normalizePlanarFitZoom(this.fitZoom),
 			screen: 1 / nativeZoom,
 		};
+	}
+
+	private readTextBoxScreenScale(): number {
+		return this.scaleLabelsWithZoom
+			? getPlanarLabelVisualScale(this.getZoomLevel())
+			: 1;
 	}
 
 	private syncLabelZoomScale(): void {
@@ -1439,6 +1511,14 @@ export class G6Renderer implements PlanarRenderer {
 			? getPlanarLabelVisualScale(logicalLevel)
 			: 1;
 		this.readLabelController()?.updateZoomScale(targetScale / cameraScale);
+		const textBoxScale = targetScale / this.instance.getZoom();
+		if (
+			this.sceneCache.labelVisibilityIndex.textBoxNodeIds?.length &&
+			Math.abs((this.lastTextBoxScale ?? -1) - textBoxScale) > 1e-8
+		) {
+			this.lastTextBoxScale = textBoxScale;
+			this.syncCoordinateFrameVisuals(true);
+		}
 	}
 
 	private readNodeVisualScale(): number {
@@ -2117,7 +2197,17 @@ export function createG6GraphOptions(
 		},
 	);
 	const displayStyle = createG6DisplayStyleOptions(options);
-	const labelStyles = createG6LabelStyles(options.palette, displayStyle);
+	const scale = {
+		geometry: 1,
+		label: 1,
+		screen: 1,
+		textBox: 1,
+	};
+	const labelStyles = createG6LabelStyles(
+		options.palette,
+		displayStyle,
+		scale,
+	);
 	return {
 		container: options.container,
 		devicePixelRatio: options.exportPixelRatio,
@@ -2145,7 +2235,7 @@ export function createG6GraphOptions(
 					options.graph,
 					labelStyles,
 					options.edgeRoutes,
-					undefined,
+					scale,
 					labelVisibility,
 					[],
 					[],
@@ -2236,6 +2326,9 @@ function createG6LabelControllerSnapshot(
 	for (const edgeId of interactionEdgeIds)
 		if (!dirtyEdges || dirtyEdges.has(edgeId)) edgeIds.add(edgeId);
 	return {
+		textBoxNodeIds: new Set(
+			graph.filterNodes((_id, node) => !!node.flowTextBox),
+		),
 		partial,
 		nodeIds,
 		edgeIds,

@@ -368,6 +368,18 @@ export function setArcSpacingInState(
 	return setLayoutSpacingInState(state, arcSpacing, true);
 }
 
+export function setFlowTextNodesInState(
+	state: WorkspaceState,
+	value: boolean,
+): WorkspaceState {
+	if (
+		state.mode !== 'flow' ||
+		Boolean(getActiveChart(state).layout.flowTextNodes) === value
+	)
+		return state;
+	return updateActiveChartLayout(state, { flowTextNodes: value }, true);
+}
+
 export function setFlowLayoutInState(
 	state: WorkspaceState,
 	value: import('@/core/types').FlowLayoutKind,

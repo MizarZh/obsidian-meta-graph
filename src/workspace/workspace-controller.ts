@@ -69,6 +69,7 @@ import {
 	setStableLayoutInState,
 	setNetworkLayoutInState,
 	setFlowLayoutInState,
+	setFlowTextNodesInState,
 	resetGraphForcesInState,
 	setGraphSpacingInState,
 	setLabelBoldInState,
@@ -576,6 +577,10 @@ export class WorkspaceController {
 
 	setTimeline(patch: Partial<import('@/core/types').TimelineConfig>): void {
 		this.setWorkspaceState(setTimelineInState(this.state, patch));
+	}
+
+	setFlowTextNodes(value: boolean): void {
+		this.setWorkspaceState(setFlowTextNodesInState(this.state, value));
 	}
 
 	setFlowLayout(value: import('@/core/types').FlowLayoutKind): void {

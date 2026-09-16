@@ -7,6 +7,39 @@ import {
 } from '@/graph/renderers/g6/g6-label-controller';
 
 describe('G6 label controller', () => {
+	it('scales text box names with frames while ordinary labels keep independent zoom', () => {
+		const frame = { update: vi.fn(), setLocalScale: vi.fn() };
+		const ordinary = { update: vi.fn(), setLocalScale: vi.fn() };
+		const snapshot = {
+			nodeIds: new Set(['frame', 'ordinary']),
+			edgeIds: new Set<string>(),
+			textBoxNodeIds: new Set(['frame']),
+			nodeStyle: {},
+			edgeStyle: {},
+		};
+		const controller = new G6LabelController(
+			{
+				graph: { on: vi.fn(), off: vi.fn() },
+				element: {
+					getElement: (id: string) => ({
+						attributes: {},
+						getShape: () => (id === 'frame' ? frame : ordinary),
+						getLabelStyle: () => ({}),
+					}),
+				},
+			} as unknown as RuntimeContext,
+			{ type: G6_LABEL_CONTROLLER_KEY, snapshot },
+		);
+		controller.updateLabels(snapshot);
+		controller.updateZoomScale(0.5);
+		expect(frame.setLocalScale).toHaveBeenLastCalledWith(1);
+		expect(ordinary.setLocalScale).toHaveBeenLastCalledWith(0.5);
+		controller.replaceSnapshot({ ...snapshot, textBoxNodeIds: new Set() });
+		controller.updateZoomScale(2);
+		expect(frame.setLocalScale).toHaveBeenLastCalledWith(2);
+		controller.destroy();
+	});
+
 	it('applies physical width constraints to node and edge labels without changing text', () => {
 		const label = { update: vi.fn(), setLocalScale: vi.fn() };
 		const attributes = { labelText: '金融市场投资' };

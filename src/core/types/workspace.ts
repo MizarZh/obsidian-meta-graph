@@ -92,6 +92,8 @@ export type FlowLayoutKind = 'elk' | 'elk-interactive';
 
 export interface ChartLayoutConfig {
 	flowLayout?: FlowLayoutKind;
+	/** Experimental, Flow only. */
+	flowTextNodes?: boolean;
 	networkLayout?: NetworkLayoutKind;
 	stableLayout?: boolean;
 	engine:

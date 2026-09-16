@@ -40,6 +40,10 @@ export function normalizeLayout(
 	return {
 		engine: readLayoutEngine(type),
 		...(type === 'flow' &&
+		(record.flowTextNodes ?? fallback.flowTextNodes) === true
+			? { flowTextNodes: true }
+			: {}),
+		...(type === 'flow' &&
 		(record.flowLayout ?? fallback.flowLayout) === 'elk-interactive'
 			? { flowLayout: 'elk-interactive' as const }
 			: {}),

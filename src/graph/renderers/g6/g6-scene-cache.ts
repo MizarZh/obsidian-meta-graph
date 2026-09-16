@@ -112,10 +112,18 @@ export class G6SceneCache {
 		labelStyle: G6NodeStyle,
 	): G6NodeStyle {
 		const key = [
+			JSON.stringify(attributes.flowTextBox),
+			labelStyle.flowTextBoxFill,
 			attributes.labelRotation,
 			attributes.labelDirection,
-			attributes.size,
+			attributes.flowTextBox
+				? Math.max(
+						attributes.flowTextBox.width,
+						attributes.flowTextBox.height,
+					) / 2
+				: attributes.size,
 			visualScale?.geometry,
+			visualScale?.textBox,
 			visualScale?.label,
 			labelStyle.labelPlacement,
 			labelStyle.labelOffsetX,
@@ -144,7 +152,12 @@ export class G6SceneCache {
 			if (!this.renderedNodeIds.has(nodeId)) return;
 			maxRenderedNodeSize = Math.max(
 				maxRenderedNodeSize,
-				attributes.size,
+				attributes.flowTextBox
+					? Math.max(
+							attributes.flowTextBox.width,
+							attributes.flowTextBox.height,
+						) / 2
+					: attributes.size,
 			);
 			const key = createNodeStyleKey(attributes);
 			if (this.nodeStyleKeys.get(nodeId) !== key) nodeIds.push(nodeId);
@@ -174,7 +187,12 @@ export class G6SceneCache {
 			this.renderedNodeIds.add(nodeId);
 			this.maxRenderedNodeSize = Math.max(
 				this.maxRenderedNodeSize,
-				attributes.size,
+				attributes.flowTextBox
+					? Math.max(
+							attributes.flowTextBox.width,
+							attributes.flowTextBox.height,
+						) / 2
+					: attributes.size,
 			);
 			this.nodeSpatialIndex.add(nodeId, attributes);
 			this.nodeStyleKeys.set(nodeId, createNodeStyleKey(attributes));
@@ -282,8 +300,14 @@ export class G6NodeSpatialIndex {
 
 function createNodeStyleKey(attributes: RuntimeNodeAttributes): string {
 	return [
+		JSON.stringify(attributes.flowTextBox),
 		attributes.type,
-		attributes.size,
+		attributes.flowTextBox
+			? Math.max(
+					attributes.flowTextBox.width,
+					attributes.flowTextBox.height,
+				) / 2
+			: attributes.size,
 		attributes.color,
 		attributes.opacity,
 		attributes.hidden,

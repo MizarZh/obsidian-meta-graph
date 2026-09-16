@@ -30,6 +30,7 @@ export interface GraphPosition {
 export type FlowRouteKind = 'orthogonal' | 'rounded' | 'curve';
 
 export interface RuntimeNodeAttributes {
+	flowTextBox?: import('@/graph/flow-text-box').FlowTextBox;
 	label: string;
 	kind?: KnowledgeNodeKind;
 	isEmpty?: boolean;
@@ -56,6 +57,7 @@ export interface RuntimeNodeAttributes {
 }
 
 export interface RuntimeEdgeAttributes {
+	flowTextBoxEdge?: boolean;
 	relation: RelationType;
 	sourcePath?: string;
 	sourceField?: string;

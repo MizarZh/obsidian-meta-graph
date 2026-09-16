@@ -101,7 +101,7 @@ export interface PlanarRenderer {
 	clearPinnedHover(): void;
 	focusNode(nodeId: string): void;
 	centerViewport(position: GraphPosition): void;
-	fit(): void;
+	fit(options?: { layoutReference?: boolean }): void;
 	zoomBy(factor: number): void;
 	getZoomLevel(): number;
 	setZoomLevel(level: number, anchor?: GraphPosition): void;
