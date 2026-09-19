@@ -10,6 +10,7 @@ import { resolveNodeStyleContext } from '@/graph/styles/node-style-context';
 
 export interface StyleEditorRequest {
 	key: string;
+	sourceLabel?: string;
 }
 
 export function currentNodeStyleTarget(

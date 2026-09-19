@@ -325,6 +325,8 @@
 				{#each groups as group, index (group.id)}
 					{@const geometry = groupFramesById.get(group.id)}
 					<StyleRuleCard
+						editorKind="Group settings"
+						impact="Applies to this group."
 						ruleId={!disabled && chartCapabilities.canReorder
 							? group.id
 							: undefined}

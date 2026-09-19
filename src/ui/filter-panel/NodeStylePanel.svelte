@@ -100,6 +100,11 @@
 	} = $props();
 
 	let editingRule = $state('');
+	let sourceLabel = $state<string | undefined>();
+	function openEditor(key: string) {
+		sourceLabel = undefined;
+		editingRule = key;
+	}
 	let workspaceDefaultOpen = $state(true);
 	const hasChartOverride = $derived(hasNodeOverride());
 	$effect(() => {
@@ -111,7 +116,9 @@
 		const request = styleEditorRequest;
 		if (!request || request === handledRequest) return;
 		handledRequest = request;
-		editingRule = request.key;
+		editingRule =
+			request.key === 'Chart overrides' ? 'chart-override' : request.key;
+		sourceLabel = request.sourceLabel;
 		if (request.key === 'workspace-default') workspaceDefaultOpen = true;
 		chartOverridesOpen = true;
 		ruleSectionsOpen = { global: true, current: true };
@@ -182,7 +189,7 @@
 		const rule = createNodeStyleRule(createRuleId());
 		updateNodeRules(scope, [...getNodeRules(scope), rule]);
 		ruleSectionsOpen[scope] = true;
-		editingRule = `${scope}:${rule.id}`;
+		openEditor(`${scope}:${rule.id}`);
 	}
 
 	function updateNodeRule(
@@ -274,7 +281,7 @@
 	function addNodeOverride(): void {
 		chartOverridesOpen = true;
 		workspaceDefaultOpen = false;
-		editingRule = 'chart-override';
+		openEditor('chart-override');
 		onNodeStyleOverrides({ ...defaultNodeStyle });
 	}
 
@@ -418,12 +425,15 @@
 </section>
 <SettingsSection title="Workspace default" bind:open={workspaceDefaultOpen}>
 	<StyleRuleCard
+		editorKind="Node style"
+		{sourceLabel}
 		title="Workspace default"
+		impact="Workspace default for nodes; chart styles and rules may override it."
 		summary={`${defaultNodeStyle.size}px · ${defaultNodeStyle.shape} · ${Math.round(defaultNodeStyle.opacity * 100)}%`}
 		color={defaultNodeStyle.color}
 		nodeShape={defaultNodeStyle.shape}
 		open={editingRule === 'workspace-default'}
-		onOpen={() => (editingRule = 'workspace-default')}
+		onOpen={() => openEditor('workspace-default')}
 		onClose={() => (editingRule = '')}
 	>
 		<div class="knowledge-workspace-rule">
@@ -449,12 +459,15 @@
 	{#if hasNodeOverride()}
 		{@const visual = activeNodeVisualValue()}
 		<StyleRuleCard
+			editorKind="Node style"
+			{sourceLabel}
 			title="This chart"
+			impact="Applies to nodes in this chart; matching rules may override it."
 			summary={`${visual.size}px · ${visual.shape} · ${Math.round(visual.opacity * 100)}%`}
 			nodeShape={visual.shape}
 			color={visual.color}
 			open={editingRule === 'chart-override'}
-			onOpen={() => (editingRule = 'chart-override')}
+			onOpen={() => openEditor('chart-override')}
 			onClose={() => (editingRule = '')}
 		>
 			<div class="knowledge-workspace-rule">
@@ -522,12 +535,17 @@
 					`${rule.size}px · ${Math.round((rule.opacity ?? 1) * 100)}%`,
 				)}
 				<StyleRuleCard
+					editorKind="Node style"
+					{sourceLabel}
 					title={caption.title}
+					impact={section.scope === 'global'
+						? 'Shared rule for matching nodes across charts.'
+						: 'Shared rule for matching nodes in this chart.'}
 					summary={caption.summary}
 					color={rule.color}
 					nodeShape={rule.shape ?? 'circle'}
 					open={editingRule === `${section.scope}:${rule.id}`}
-					onOpen={() => (editingRule = `${section.scope}:${rule.id}`)}
+					onOpen={() => openEditor(`${section.scope}:${rule.id}`)}
 					onClose={() => (editingRule = '')}
 					ruleId={`${section.scope}:${rule.id}`}
 					dragScope={dragScopePrefix}

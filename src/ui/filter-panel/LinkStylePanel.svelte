@@ -119,7 +119,8 @@
 		const request = styleEditorRequest;
 		if (!request || request === handledRequest) return;
 		handledRequest = request;
-		editingRule = request.key;
+		editingRule =
+			request.key === 'Chart overrides' ? 'chart-override' : request.key;
 		if (request.key === 'workspace-default') workspaceDefaultOpen = true;
 		chartOverridesOpen = true;
 		ruleSectionsOpen = { global: true, current: true };
@@ -420,7 +421,9 @@
 </section>
 <SettingsSection title="Workspace default" bind:open={workspaceDefaultOpen}>
 	<StyleRuleCard
+		editorKind="Link style"
 		title="Workspace default"
+		impact="Workspace default for links; chart styles and rules may override it."
 		summary={`${defaultLinkStyle.size}px · ${defaultLinkStyle.lineStyle}${defaultLinkStyle.hidden ? ' · Hidden' : ''}`}
 		color={defaultLinkStyle.color}
 		linePreview={defaultLinkStyle}
@@ -455,7 +458,9 @@
 	{#if hasLinkOverride()}
 		{@const visual = activeLinkVisualValue()}
 		<StyleRuleCard
+			editorKind="Link style"
 			title="This chart"
+			impact="Applies to links in this chart; matching rules may override it."
 			summary={`${visual.size}px · ${visual.lineStyle}${activeLinkHidden() ? ' · Hidden' : ''}`}
 			linePreview={visual}
 			color={visual.color}
@@ -530,7 +535,11 @@
 					`${rule.size}px · ${Math.round((rule.opacity ?? 1) * 100)}%${rule.hidden ? ' · Hidden' : ''}`,
 				)}
 				<StyleRuleCard
+					editorKind="Link style"
 					title={caption.title}
+					impact={section.scope === 'global'
+						? 'Shared rule for matching links across charts.'
+						: 'Shared rule for matching links in this chart.'}
 					summary={caption.summary}
 					color={rule.color}
 					linePreview={rule}

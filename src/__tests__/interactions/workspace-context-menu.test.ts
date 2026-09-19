@@ -84,6 +84,35 @@ beforeEach(() => {
 	captured.items = [];
 });
 describe('workspace context menus', () => {
+	it('passes the originating note title when opening shared node settings', () => {
+		const { context, show } = setup();
+		context.state = {
+			...context.state,
+			projection: {
+				nodes: [
+					{
+						id: 'a',
+						path: 'a.md',
+						title: 'Finance',
+						folder: '',
+						tags: [],
+						domains: [],
+					},
+				],
+				edges: [],
+				rootIds: new Set(),
+			},
+		};
+		show({ kind: 'node', nodeId: 'a' }, {} as MouseEvent);
+		item('Edit node style settings').click();
+		expect(context.openSettingsPanel).toHaveBeenCalledWith(
+			'note-style',
+			undefined,
+			undefined,
+			'workspace-default',
+			'Finance',
+		);
+	});
 	it('separates data refresh from explicit layout recalculation', () => {
 		const { context, show } = setup();
 		show({ kind: 'stage' }, {} as MouseEvent);

@@ -1034,6 +1034,7 @@
 		event?: MouseEvent,
 		groupId?: string,
 		styleKey?: string,
+		sourceLabel?: string,
 	): void {
 		const toolbarTarget =
 			panel === 'groups' || styleKey
@@ -1048,7 +1049,9 @@
 			settingsPopoverLeft = targetRect.left - rootRect.left;
 		}
 		groupEditorRequest = groupId ? { groupId } : undefined;
-		styleEditorRequest = styleKey ? { key: styleKey } : undefined;
+		styleEditorRequest = styleKey
+			? { key: styleKey, sourceLabel }
+			: undefined;
 		settingsPanel =
 			groupId || styleKey
 				? panel

@@ -46,6 +46,7 @@ export interface WorkspaceContextMenuContext {
 		event?: MouseEvent,
 		groupId?: string,
 		styleKey?: string,
+		sourceLabel?: string,
 	): void;
 	setTrace(request: GraphTraceRequest): void;
 }
@@ -240,6 +241,7 @@ export function createWorkspaceContextMenu(
 							undefined,
 							undefined,
 							currentNodeStyleTarget(context.state, node),
+							node.title,
 						),
 					),
 			);

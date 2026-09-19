@@ -4,6 +4,10 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Style editors highlight the active card and connect it to the editor with an accent arrow. Headers identify node, link, or group settings and explain their scope; node context-menu edits also show the originating note.
+
 ### Fixed
 
 - Floating style editors size to their contents and move upward near the workspace bottom instead of compressing to align with the selected card. Content scrolls only when it exceeds the available workspace height.

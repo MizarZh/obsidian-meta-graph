@@ -59,7 +59,13 @@
 
 .knowledge-workspace-style-rule-card.active {
 	border-color: var(--interactive-accent);
+	box-shadow: inset 3px 0 var(--interactive-accent);
 	background: var(--background-modifier-hover);
+	background: color-mix(
+		in srgb,
+		var(--interactive-accent) 12%,
+		var(--background-secondary)
+	);
 }
 
 .style-rule-drop-target {
@@ -2332,4 +2338,27 @@ input.knowledge-workspace-color-control:disabled {
 	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 8px;
+}
+
+.knowledge-workspace-style-editor-connector {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	z-index: 24;
+	pointer-events: none;
+	overflow: hidden;
+}
+.knowledge-workspace-style-editor-connector path {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 2;
+	stroke-linejoin: round;
+}
+.knowledge-workspace-style-editor-connector polygon {
+	fill: var(--interactive-accent);
+}
+.knowledge-workspace-style-editor-header > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { styleEditorConnector } from '@/ui/filter/style-editor-connector';
 	import type { Snippet } from 'svelte';
 	import StylePreview from '@/ui/settings/style/StylePreview.svelte';
 	import type { LinkLineStyle, NodeShape } from '@/core/types';
@@ -6,6 +7,9 @@
 	import { placeStyleEditorInWorkspace } from '@/ui/filter/style-editor-position';
 	let {
 		title,
+		editorKind = 'Style',
+		impact,
+		sourceLabel,
 		summary,
 		color,
 		linePreview,
@@ -23,6 +27,9 @@
 		onDropRule,
 	}: {
 		title: string;
+		editorKind?: string;
+		impact?: string;
+		sourceLabel?: string;
 		summary: string;
 		color: string;
 		nodeShape?: NodeShape;
@@ -118,7 +125,16 @@
 			anchor.closest<HTMLElement>(
 				'.knowledge-workspace-settings-popover',
 			) ?? anchor;
-		workspace.appendChild(node);
+		const connector = owner.createElementNS(
+			'http://www.w3.org/2000/svg',
+			'svg',
+		);
+		connector.classList.add('knowledge-workspace-style-editor-connector');
+		connector.setAttribute('aria-hidden', 'true');
+		const line = owner.createElementNS(connector.namespaceURI, 'path');
+		const arrow = owner.createElementNS(connector.namespaceURI, 'polygon');
+		connector.append(line, arrow);
+		workspace.append(connector, node);
 		let frame: number | undefined;
 		function position() {
 			frame = undefined;
@@ -142,6 +158,52 @@
 			);
 			node.style.left = `${placement.left}px`;
 			node.style.top = `${placement.top}px`;
+			const panelBounds = panel.getBoundingClientRect();
+			const visibleTop = Math.max(
+				bounds.top,
+				panelBounds.top,
+				workspaceBounds.top,
+			);
+			const visibleBottom = Math.min(
+				bounds.bottom,
+				panelBounds.bottom,
+				workspaceBounds.bottom,
+			);
+			const scaleX = workspaceBounds.width
+				? workspace.clientWidth / workspaceBounds.width
+				: 1;
+			const scaleY = workspaceBounds.height
+				? workspace.clientHeight / workspaceBounds.height
+				: 1;
+			const route =
+				visibleBottom > visibleTop
+					? styleEditorConnector(
+							{
+								left:
+									(bounds.left - workspaceBounds.left) *
+									scaleX,
+								right:
+									(bounds.right - workspaceBounds.left) *
+									scaleX,
+								top:
+									(visibleTop - workspaceBounds.top) * scaleY,
+								bottom:
+									(visibleBottom - workspaceBounds.top) *
+									scaleY,
+							},
+							{
+								left: placement.left,
+								right: placement.left + placement.width,
+								top: placement.top,
+								bottom: placement.top + placement.height,
+							},
+						)
+					: undefined;
+			connector.style.display = route ? '' : 'none';
+			if (route) {
+				line.setAttribute('d', route.path);
+				arrow.setAttribute('points', route.arrow);
+			}
 		}
 		function schedule() {
 			frame ??= win.requestAnimationFrame(position);
@@ -164,6 +226,7 @@
 				win.removeEventListener('resize', schedule);
 				owner.removeEventListener('scroll', schedule, true);
 				if (frame !== undefined) win.cancelAnimationFrame(frame);
+				connector.remove();
 				node.remove();
 			},
 		};
@@ -244,11 +307,16 @@
 		role="dialog"
 		tabindex="-1"
 		aria-modal="false"
-		aria-label={`Edit ${title}`}
+		aria-label={`${editorKind} · ${title}`}
 		onkeydown={keydown}
 	>
 		<div class="knowledge-workspace-style-editor-header">
-			<div><strong>{title}</strong><small>Changes apply live</small></div>
+			<div>
+				<strong>{editorKind} · {title}</strong>
+				{#if sourceLabel}<small>Opened from “{sourceLabel}”</small>{/if}
+				{#if impact}<small>{impact}</small>{/if}
+				<small>Changes apply live</small>
+			</div>
 			<ObsidianButton
 				icon="x"
 				ariaLabel="Close style editor"
