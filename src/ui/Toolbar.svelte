@@ -783,7 +783,7 @@
 			icon="layout-dashboard"
 			text="Recalculate layout"
 			ariaLabel="Recalculate layout"
-			tooltip="Recalculate the current graph without previous automatic layout hints"
+			tooltip="Recalculate layout (Shift+L): discard previous automatic layout hints"
 			onClick={onRelayout}
 		/>
 		<ObsidianButton

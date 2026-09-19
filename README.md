@@ -428,7 +428,8 @@ settings to report them in the developer console.
     `Ctrl+Shift+Z` / `Cmd+Shift+Z` (or `Ctrl+Y` / `Cmd+Y`) redoes connection edits
     from the current session. New connection edits clear redo history.
 22. Keyboard graph controls: `Ctrl+F` / `Cmd+F` finds a note, `0` fits the graph,
-    `1` resets zoom, `+` and `-` zoom, `Shift+R` refreshes notes and links, and `?`
+    `1` resets zoom, `+` and `-` zoom, `Shift+R` refreshes notes and links,
+    `Shift+L` recalculates layout without previous automatic hints, and `?`
     toggles a side-by-side shortcut reference panel that remains visible while
     operating the graph. These actions are also available in Obsidian's command
     palette, where users can assign custom hotkeys. In the Node list panel, `Enter`

@@ -9,6 +9,7 @@ export type WorkspaceActionId =
 	| 'zoom-in'
 	| 'zoom-out'
 	| 'refresh-graph'
+	| 'relayout-graph'
 	| 'show-shortcuts'
 	| 'escape'
 	| 'toggle-dock'
@@ -67,6 +68,12 @@ export const WORKSPACE_ACTION_DEFINITIONS: readonly WorkspaceActionDefinition[] 
 			id: 'refresh-graph',
 			label: 'Refresh nodes',
 			shortcut: 'Shift+R',
+			group: 'Navigation',
+		},
+		{
+			id: 'relayout-graph',
+			label: 'Recalculate layout',
+			shortcut: 'Shift+L',
 			group: 'Navigation',
 		},
 		{
@@ -162,6 +169,7 @@ export function resolveWorkspaceShortcut(
 	if (key === '+' || (!input.shiftKey && key === '=')) return 'zoom-in';
 	if (!input.shiftKey && (key === '-' || key === '_')) return 'zoom-out';
 	if (input.shiftKey && key === 'r') return 'refresh-graph';
+	if (input.shiftKey && key === 'l') return 'relayout-graph';
 	if (key === '?' || (input.shiftKey && key === '/')) {
 		return 'show-shortcuts';
 	}

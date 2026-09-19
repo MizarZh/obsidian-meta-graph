@@ -6,11 +6,15 @@ All notable changes to Meta Graph are documented here.
 
 ### Added
 
+- Shift+L recalculates the current layout, matching the toolbar action. The shortcut help, toolbar tooltip, and command palette include it.
+
 - Flowchart offers experimental text box nodes in Sigma and G6. Names stay centered inside clickable frames, links meet frame boundaries, and the per-chart switch preserves original node shapes and sizes.
 
 - Spline routing for Flowchart uses ELK conservative cubic splines, with shared Sigma/G6 paths and support for fully interactive layout. Existing routing choices remain available.
 
 ### Fixed
+
+- Ctrl+F / Cmd+F uses the active Meta Graph view’s Obsidian key scope to focus Find note before the host Find command intercepts it.
 
 - Experimental Flow text boxes and Flow Group titles now share the configured text size and text-zoom behavior in Sigma and G6, with unchanged font sizing. Initial layout and Refresh now keep one ELK unit per screen pixel at 100%, so measured frame reservations prevent overlap; large layouts extend beyond the viewport. Explicit Fit remains a whole-graph overview. Frames, labels, badges, and picking follow the same text scale. ELK and ELK fully interactive reserve measured frame dimensions; resizing frames invalidates old interactive geometry hints. Sigma reuses edge geometry and picking indexes during hover.
 

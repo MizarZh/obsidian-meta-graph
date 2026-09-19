@@ -25,6 +25,7 @@ function setup() {
 			zoomIn: vi.fn(),
 			zoomOut: vi.fn(),
 		},
+		recalculateLayout: vi.fn().mockResolvedValue(undefined),
 		openNote: vi.fn().mockResolvedValue(undefined),
 		switchActiveChart: vi.fn().mockResolvedValue(undefined),
 		panels: {
@@ -39,6 +40,24 @@ function setup() {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('workspace command host', () => {
+	it('recalculates via the same layout action as the toolbar without refreshing data', () => {
+		const { context, commands } = setup();
+		expect(commands.execute('relayout-graph')).toBe(true);
+		expect(context.recalculateLayout).toHaveBeenCalledOnce();
+		expect(context.controller.refresh).not.toHaveBeenCalled();
+	});
+	it('focuses and selects the current Find input', () => {
+		const { context } = setup();
+		const focus = vi.fn(),
+			select = vi.fn();
+		const commands = createWorkspaceCommands({
+			...context,
+			findNoteInput: { focus, select } as unknown as HTMLInputElement,
+		});
+		expect(commands.execute('find-note')).toBe(true);
+		expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+		expect(select).toHaveBeenCalledOnce();
+	});
 	it('refreshes data without forcing layout through the refresh shortcut action', () => {
 		const { context, commands } = setup();
 		expect(commands.execute('refresh-graph')).toBe(true);

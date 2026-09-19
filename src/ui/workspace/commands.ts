@@ -29,6 +29,7 @@ export interface WorkspaceCommandContext {
 		| 'zoomIn'
 		| 'zoomOut'
 	>;
+	recalculateLayout(): Promise<void>;
 	openNote(nodeId: string): Promise<void>;
 	switchActiveChart(id: string): Promise<void>;
 	panels: {
@@ -143,6 +144,9 @@ export function createWorkspaceCommands(context: WorkspaceCommandContext) {
 				return true;
 			case 'refresh-graph':
 				void context.controller.refresh(false);
+				return true;
+			case 'relayout-graph':
+				void context.recalculateLayout();
 				return true;
 			case 'show-shortcuts':
 				context.panels.toggleShortcutHelp();

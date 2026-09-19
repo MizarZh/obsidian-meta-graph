@@ -1,4 +1,5 @@
 import {
+	Scope,
 	TFile,
 	TextFileView,
 	type ViewStateResult,
@@ -44,6 +45,15 @@ export class KnowledgeWorkspaceView extends TextFileView {
 		private readonly plugin: KnowledgeWorkspacePlugin,
 	) {
 		super(leaf);
+		// Obsidian resolves host shortcuts before DOM bubbling reaches Workspace.
+		// A leaf-owned scope also handles Find when the canvas itself lacks focus.
+		this.scope = new Scope(this.scope ?? this.app.scope);
+		this.scope.register(['Mod'], 'f', (event) => {
+			if (!this.executeAction('find-note')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			return false;
+		});
 	}
 
 	getViewType(): string {

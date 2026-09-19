@@ -178,6 +178,11 @@ export default class KnowledgeWorkspacePlugin extends Plugin {
 				action: 'refresh-graph',
 			},
 			{
+				id: 'relayout-meta-graph',
+				name: 'Recalculate layout',
+				action: 'relayout-graph',
+			},
+			{
 				id: 'undo-meta-graph-connection',
 				name: 'Undo last graph connection',
 				action: 'undo',
@@ -327,10 +332,13 @@ export default class KnowledgeWorkspacePlugin extends Plugin {
 		if (this.sessionSaveTimer !== undefined) {
 			window.clearTimeout(this.sessionSaveTimer);
 		}
-		this.sessionSaveTimer = window.setTimeout(() => {
-			this.sessionSaveTimer = undefined;
-			void this.savePluginData();
-		}, 250);
+		this.sessionSaveTimer = window.setTimeout(
+			() => {
+				this.sessionSaveTimer = undefined;
+				void this.savePluginData();
+			},
+			250,
+		);
 	}
 
 	private savePluginData(): Promise<void> {

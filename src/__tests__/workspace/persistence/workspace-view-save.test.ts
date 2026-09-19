@@ -9,11 +9,23 @@ import type {
 
 const host = vi.hoisted(() => ({
 	save: vi.fn<() => Promise<void>>(),
+	register:
+		vi.fn<
+			(
+				modifiers: string[],
+				key: string,
+				callback: (event: KeyboardEvent) => false | undefined,
+			) => void
+		>(),
 	unload: vi.fn<() => Promise<void>>(),
 }));
 vi.mock('obsidian', () => ({
 	TFile: class {},
+	Scope: class {
+		register = host.register;
+	},
 	TextFileView: class {
+		app = { scope: {} };
 		file = null;
 		data = '';
 		save = host.save;
@@ -27,6 +39,7 @@ vi.mock('@/workspace/meta-graph-document', () => ({
 }));
 
 function createView() {
+	host.register.mockClear();
 	host.save.mockReset().mockResolvedValue(undefined);
 	host.unload.mockReset().mockResolvedValue(undefined);
 	return new KnowledgeWorkspaceView(
@@ -53,6 +66,30 @@ function persist(view: KnowledgeWorkspaceView, file: TFile) {
 }
 
 describe('workspace view saving', () => {
+	it('handles Find in its Obsidian scope only when the mounted workspace can execute it', () => {
+		const view = createView();
+		const register = host.register;
+		expect(register).toHaveBeenCalledWith(
+			['Mod'],
+			'f',
+			expect.any(Function),
+		);
+		const callback = register.mock.calls[0]![2];
+		const preventDefault = vi.fn(),
+			stopPropagation = vi.fn();
+		const event = {
+			preventDefault,
+			stopPropagation,
+		} as unknown as KeyboardEvent;
+		expect(callback(event)).toBeUndefined();
+		expect(preventDefault).not.toHaveBeenCalled();
+		const execute = vi.fn().mockReturnValue(true);
+		Object.assign(view, { workspaceActions: { execute } });
+		expect(callback(event)).toBe(false);
+		expect(execute).toHaveBeenCalledWith('find-note');
+		expect(preventDefault).toHaveBeenCalledOnce();
+		expect(stopPropagation).toHaveBeenCalledOnce();
+	});
 	it('propagates actual host save failures', async () => {
 		const view = createView();
 		const file = new TFile();

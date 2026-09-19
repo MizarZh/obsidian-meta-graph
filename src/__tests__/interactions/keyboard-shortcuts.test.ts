@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	WORKSPACE_ACTION_DEFINITIONS,
 	resolvePinnedFocusNodeId,
 	resolveWorkspaceShortcut,
 } from '@/ui/interactions/keyboard-shortcuts';
@@ -55,6 +56,29 @@ describe('connection undo shortcut', () => {
 });
 
 describe('workspace shortcuts', () => {
+	it('documents Shift+L and keeps it out of text editing and modified chords', () => {
+		expect(
+			resolveWorkspaceShortcut(input({ key: 'L', shiftKey: true })),
+		).toBe('relayout-graph');
+		for (const overrides of [
+			{ editableTarget: true },
+			{ ctrlKey: true },
+			{ metaKey: true },
+			{ altKey: true },
+			{ shiftKey: false },
+		]) {
+			expect(
+				resolveWorkspaceShortcut(
+					input({ key: 'l', shiftKey: true, ...overrides }),
+				),
+			).toBeUndefined();
+		}
+		expect(
+			WORKSPACE_ACTION_DEFINITIONS.find(
+				(action) => action.id === 'relayout-graph',
+			)?.shortcut,
+		).toBe('Shift+L');
+	});
 	it('uses the hovered node before the selected node for pinned focus', () => {
 		expect(
 			resolvePinnedFocusNodeId({

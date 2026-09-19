@@ -1433,6 +1433,7 @@
 			return controller;
 		},
 		viewport: rendererLifecycle,
+		recalculateLayout,
 		openNote,
 		switchActiveChart,
 		panels: {
