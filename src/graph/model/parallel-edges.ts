@@ -1,43 +1,87 @@
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 
 /**
- * Assigns deterministic lanes to edges that connect the same pair of nodes.
+ * Assigns deterministic lanes to visible logical relationships sharing endpoints.
+ * Returns changed runtime edge IDs, including every segment of routed edges.
  *
  * Lanes are calculated from the canonical (lexicographically ordered) pair,
  * so opposite directed edges and undirected edges share one visual corridor
  * without accidentally being put on top of each other.
  */
-export function assignParallelEdgeLanes(graph: RuntimeGraph): void {
-	const groups = new Map<string, ParallelEdgeRecord[]>();
-
+export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
+	const logicalEdges = new Map<string, VisibleParallelEdgeRecord>();
 	graph.forEachEdge((edgeId, attributes, source, target) => {
-		const [canonicalSource, canonicalTarget] = canonicalPair(
-			source,
-			target,
-		);
-		const groupKey = `${canonicalSource}\u0000${canonicalTarget}`;
-		const group = groups.get(groupKey) ?? [];
-		group.push({
-			id: edgeId,
+		const id = attributes.logicalEdgeId ?? edgeId;
+		const record = logicalEdges.get(id) ?? {
+			id,
 			relation: attributes.relation,
-			directed: graph.isDirected(edgeId),
-			source,
-			target,
-		});
-		groups.set(groupKey, group);
+			directed: false,
+			source: attributes.logicalSource ?? source,
+			target: attributes.logicalTarget ?? target,
+			runtimeIds: [],
+			visible: false,
+		};
+		record.runtimeIds.push(edgeId);
+		record.directed ||= graph.isDirected(edgeId);
+		record.visible ||= !attributes.hidden;
+		logicalEdges.set(id, record);
 	});
-
-	for (const [groupKey, group] of groups) {
-		const [canonicalSource] = groupKey.split('\u0000');
+	const groups = new Map<string, VisibleParallelEdgeRecord[]>();
+	const changed: string[] = [];
+	for (const edge of logicalEdges.values()) {
+		const [source, target] = canonicalPair(edge.source, edge.target);
+		const key = `${source}\u0000${target}`;
+		const visible =
+			edge.visible &&
+			!graph.getNodeAttribute(edge.source, 'hidden') &&
+			!graph.getNodeAttribute(edge.target, 'hidden');
+		if (!visible) {
+			update(edge.runtimeIds, key, 0, 1, edge.source === source ? 1 : -1);
+			continue;
+		}
+		const group = groups.get(key) ?? [];
+		group.push(edge);
+		groups.set(key, group);
+	}
+	for (const [key, group] of groups) {
+		const [source] = key.split('\u0000');
 		group.sort(compareParallelEdges);
-		const laneCenter = (group.length - 1) / 2;
 		for (const [index, edge] of group.entries()) {
-			graph.mergeEdgeAttributes(edge.id, {
-				parallelGroupKey: groupKey,
-				parallelLane: index - laneCenter,
-				parallelCount: group.length,
-				parallelDirection: edge.source === canonicalSource ? 1 : -1,
+			update(
+				edge.runtimeIds,
+				key,
+				index - (group.length - 1) / 2,
+				group.length,
+				edge.source === source ? 1 : -1,
+			);
+		}
+	}
+	return changed;
+
+	function update(
+		ids: string[],
+		key: string,
+		lane: number,
+		count: number,
+		direction: 1 | -1,
+	) {
+		for (const id of ids) {
+			const attributes = graph.getEdgeAttributes(id);
+			if (
+				attributes.parallelGroupKey === key &&
+				attributes.parallelLane === lane &&
+				attributes.parallelCount === count &&
+				attributes.parallelDirection === direction
+			)
+				continue;
+			// Batch publication is owned by the renderer refresh, not per-edge events.
+			Object.assign(attributes, {
+				parallelGroupKey: key,
+				parallelLane: lane,
+				parallelCount: count,
+				parallelDirection: direction,
 			});
+			changed.push(id);
 		}
 	}
 }
@@ -74,6 +118,11 @@ export function getCanonicalParallelLane(
 
 function canonicalPair(source: string, target: string): [string, string] {
 	return source <= target ? [source, target] : [target, source];
+}
+
+interface VisibleParallelEdgeRecord extends ParallelEdgeRecord {
+	runtimeIds: string[];
+	visible: boolean;
 }
 
 interface ParallelEdgeRecord {

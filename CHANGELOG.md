@@ -10,6 +10,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Fixed
 
+- Hidden relationships no longer reserve parallel-edge lanes. Visible edges recenter immediately after style or visibility changes, and restoring hidden edges restores their separation without relayout.
+
 - Corrected upside-down Sigma star and triangle nodes so their orientation matches style previews and G6, including their picking regions.
 
 - Floating style editors size to their contents and move upward near the workspace bottom instead of compressing to align with the selected card. Content scrolls only when it exceeds the available workspace height.

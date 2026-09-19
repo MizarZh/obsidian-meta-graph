@@ -525,6 +525,7 @@ export class SigmaRenderer {
 	}
 
 	refreshGraphStyles(): void {
+		this.parallelEdgeLayer.refreshRoutingIndex();
 		this.updateHoveredNeighborhood();
 		this.refresh();
 	}
@@ -533,6 +534,7 @@ export class SigmaRenderer {
 		nodeIds: readonly string[];
 		edgeIds: readonly string[];
 	}): void {
+		this.parallelEdgeLayer.refreshRoutingIndex();
 		const previous = this.hoveredNeighborhood;
 		this.updateHoveredNeighborhood();
 		this.hoverRefreshCoordinator.synchronize(this.readHoverRefreshState());

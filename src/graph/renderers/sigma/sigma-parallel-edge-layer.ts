@@ -229,6 +229,12 @@ export class SigmaParallelEdgeLayer {
 		this.scheduleUpdate();
 	}
 
+	refreshRoutingIndex(): void {
+		this.edgeVisualIndex = undefined;
+		this.flowRouteIndexGraph = undefined;
+		this.flowRouteIndex.clear();
+	}
+
 	getEdgeAtViewportPosition(position: ViewportPoint): string | undefined {
 		const candidates = this.hitGrid.get(cellKey(position)) ?? [];
 		let nearest: { id: string; distance: number } | undefined;
@@ -377,6 +383,8 @@ export class SigmaParallelEdgeLayer {
 				? [
 						this.geometryFrame,
 						metrics.laneStep,
+						visual.attributes.parallelLane,
+						visual.attributes.parallelCount,
 						this.getState().parallelEdgeStyle,
 					].join('|')
 				: undefined;

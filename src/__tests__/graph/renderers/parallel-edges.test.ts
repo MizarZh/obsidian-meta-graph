@@ -58,6 +58,78 @@ function nodeAttributes(): RuntimeNodeAttributes {
 }
 
 describe('parallel edge lanes', () => {
+	it('centers remaining visible edges and restores deterministic lanes when shown', () => {
+		const graph: RuntimeGraph = new Graph({ multi: true, type: 'mixed' });
+		graph.addNode('A', nodeAttributes());
+		graph.addNode('B', nodeAttributes());
+		graph.addDirectedEdgeWithKey('one', 'A', 'B', edgeAttributes('one'));
+		graph.addDirectedEdgeWithKey('two', 'B', 'A', edgeAttributes('two'));
+		graph.addUndirectedEdgeWithKey(
+			'three',
+			'A',
+			'B',
+			edgeAttributes('three'),
+		);
+		assignParallelEdgeLanes(graph);
+		const original = graph.mapEdges((id, a) => [
+			id,
+			a.parallelLane,
+			a.parallelCount,
+		]);
+		graph.setEdgeAttribute('three', 'hidden', true);
+		assignParallelEdgeLanes(graph);
+		expect(graph.getEdgeAttribute('one', 'parallelCount')).toBe(2);
+		expect(Math.abs(graph.getEdgeAttribute('one', 'parallelLane')!)).toBe(
+			0.5,
+		);
+		graph.setEdgeAttribute('two', 'hidden', true);
+		assignParallelEdgeLanes(graph);
+		expect(graph.getEdgeAttributes('one')).toMatchObject({
+			parallelLane: 0,
+			parallelCount: 1,
+		});
+		expect(
+			isCanvasParallelEdge(graph.getEdgeAttributes('one'), ['A', 'B']),
+		).toBe(false);
+		graph.setEdgeAttribute('two', 'hidden', false);
+		graph.setEdgeAttribute('three', 'hidden', false);
+		assignParallelEdgeLanes(graph);
+		expect(
+			graph.mapEdges((id, a) => [id, a.parallelLane, a.parallelCount]),
+		).toEqual(original);
+	});
+	it('counts routed relationships once and updates every runtime segment together', () => {
+		const graph: RuntimeGraph = new Graph({ multi: true, type: 'mixed' });
+		for (const id of ['A', 'B', 'bend'])
+			graph.addNode(id, nodeAttributes());
+		graph.addDirectedEdgeWithKey('one-0', 'A', 'bend', {
+			...edgeAttributes('one'),
+			logicalEdgeId: 'one',
+			logicalSource: 'A',
+			logicalTarget: 'B',
+		});
+		graph.addDirectedEdgeWithKey('one-1', 'bend', 'B', {
+			...edgeAttributes('one'),
+			logicalEdgeId: 'one',
+			logicalSource: 'A',
+			logicalTarget: 'B',
+		});
+		graph.addDirectedEdgeWithKey('two', 'A', 'B', edgeAttributes('two'));
+		assignParallelEdgeLanes(graph);
+		expect(graph.getEdgeAttribute('one-0', 'parallelCount')).toBe(2);
+		expect(graph.getEdgeAttribute('one-0', 'parallelLane')).toBe(
+			graph.getEdgeAttribute('one-1', 'parallelLane'),
+		);
+		graph.setEdgeAttribute('two', 'hidden', true);
+		const changed = assignParallelEdgeLanes(graph);
+		expect(changed).toEqual(expect.arrayContaining(['one-0', 'one-1']));
+		for (const id of ['one-0', 'one-1'])
+			expect(graph.getEdgeAttributes(id)).toMatchObject({
+				parallelLane: 0,
+				parallelCount: 1,
+			});
+	});
+
 	it('annotates mixed projection edges and separates Flow corridors', () => {
 		const projection: GraphProjection = {
 			nodes: [

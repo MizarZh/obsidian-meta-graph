@@ -1,3 +1,4 @@
+import { assignParallelEdgeLanes } from '@/graph/model/parallel-edges';
 import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
 import { createFlowTextBox } from '@/graph/flow-text-box';
 import { applyGraphTrace } from '@/ui/workspace/graph-trace';
@@ -224,6 +225,7 @@ export function syncWorkspaceRuntimeGraphStyles(
 			});
 		}
 	}
+	assignParallelEdgeLanes(graph);
 	applyGraphTrace(graph, projection, state.trace);
 }
 
@@ -296,7 +298,13 @@ export function syncWorkspaceRuntimeGraphVisibility(
 			changedEdges.push(edgeId);
 		}
 	}
-	return { nodeIds: changedNodes, edgeIds: changedEdges };
+	const laneChanges = changedEdges.length
+		? assignParallelEdgeLanes(graph)
+		: [];
+	return {
+		nodeIds: changedNodes,
+		edgeIds: [...new Set([...changedEdges, ...laneChanges])],
+	};
 }
 
 function appendEdgeId(

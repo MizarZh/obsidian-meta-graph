@@ -488,7 +488,7 @@ export function resolveG6ParallelEdgeStyle(
 			loopDist: (35 + index * 15) * geometryScale,
 		};
 	}
-	if ((attributes.parallelCount ?? 1) <= 1) return {};
+	if ((attributes.parallelCount ?? 1) <= 1) return { curveOffset: 0 };
 	return {
 		curveOffset: getCanonicalParallelLane(attributes) * 30 * geometryScale,
 	};

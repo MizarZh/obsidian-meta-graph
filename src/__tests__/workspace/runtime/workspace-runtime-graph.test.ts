@@ -1,3 +1,5 @@
+import { toG6Data, createG6StylePatch } from '@/graph/renderers/g6/g6-data';
+import { isCanvasParallelEdge } from '@/graph/renderers/sigma/sigma-parallel-edge-policy';
 import { getActiveChartStyle } from '@/workspace/state/chart-selectors';
 import { withChartStyle } from '@/__tests__/fixtures/chart-style';
 import { describe, expect, it, vi } from 'vitest';
@@ -39,6 +41,90 @@ const projection: GraphProjection = {
 	edges: [],
 	rootIds: new Set(['A.md']),
 };
+
+describe('parallel lanes during live style edits', () => {
+	it('hides and restores one relation without moving nodes or rebuilding the graph', () => {
+		const state = createWorkspaceState(200);
+		const data: GraphProjection = {
+			nodes: ['A', 'B'].map((id) => ({
+				id,
+				path: id,
+				title: id,
+				folder: '',
+				tags: [],
+				domains: [],
+			})),
+			edges: ['one', 'two'].map((id) => ({
+				id,
+				source: 'A',
+				target: 'B',
+				relation: id,
+				directed: true,
+				sourcePath: 'A',
+				sourceField: id,
+			})),
+			rootIds: new Set(['A']),
+		};
+		const hidden = withChartStyle(state, {
+			linkRules: [
+				{
+					id: 'hide',
+					field: 'relation',
+					value: 'two',
+					color: '#000000',
+					size: 1,
+					lineStyle: 'solid',
+					label: '',
+					showLabel: false,
+					hidden: true,
+				},
+			],
+		});
+		const graph = createWorkspaceRuntimeGraph(
+			data,
+			new Map(),
+			state,
+			palette,
+		);
+		const before = graph.mapNodes((id, node) => [id, node.x, node.y]);
+		expect(toG6Data(graph).edges.every((e) => e.type === 'quadratic')).toBe(
+			true,
+		);
+		syncWorkspaceRuntimeGraphStyles(graph, data, hidden, palette);
+		expect(graph.getEdgeAttributes('one')).toMatchObject({
+			parallelCount: 1,
+			parallelLane: 0,
+			hidden: false,
+		});
+		expect(graph.getEdgeAttribute('two', 'hidden')).toBe(true);
+		expect(
+			isCanvasParallelEdge(graph.getEdgeAttributes('one'), ['A', 'B']),
+		).toBe(false);
+		const patch = createG6StylePatch(graph, {
+			nodeIds: [],
+			edgeIds: ['one', 'two'],
+		});
+		expect(patch.edges.find((e) => e.id === 'one')).toMatchObject({
+			type: 'line',
+			style: { curveOffset: 0 },
+		});
+		const fresh = createWorkspaceRuntimeGraph(
+			data,
+			new Map(),
+			hidden,
+			palette,
+		);
+		expect(fresh.getEdgeAttribute('one', 'parallelCount')).toBe(1);
+		syncWorkspaceRuntimeGraphStyles(graph, data, state, palette);
+		expect(graph.getEdgeAttribute('one', 'parallelCount')).toBe(2);
+		expect(toG6Data(graph).edges.every((e) => e.type === 'quadratic')).toBe(
+			true,
+		);
+		expect(graph.mapNodes((id, node) => [id, node.x, node.y])).toEqual(
+			before,
+		);
+	});
+});
 
 describe('workspace runtime graph', () => {
 	it('preserves traced styles and restores fading exactly', () => {
