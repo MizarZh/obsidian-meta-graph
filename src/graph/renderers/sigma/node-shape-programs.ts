@@ -33,7 +33,8 @@ void main() {
   vec2 position = a_position + diffVector;
   gl_Position = vec4((u_matrix * vec3(position, 1)).xy, 0, 1);
 
-  v_diffVector = diffVector;
+  // Shape distance functions use screen coordinates (Y down), while WebGL is Y up.
+  v_diffVector = vec2(diffVector.x, -diffVector.y);
   v_radius = diameter * 0.5;
 
   #ifdef PICKING_MODE

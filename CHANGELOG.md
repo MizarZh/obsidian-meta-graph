@@ -10,6 +10,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Fixed
 
+- Corrected upside-down Sigma star and triangle nodes so their orientation matches style previews and G6, including their picking regions.
+
 - Floating style editors size to their contents and move upward near the workspace bottom instead of compressing to align with the selected card. Content scrolls only when it exceeds the available workspace height.
 
 ## [1.9.2] - 2026-09-19
