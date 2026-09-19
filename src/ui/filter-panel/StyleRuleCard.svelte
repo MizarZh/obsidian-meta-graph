@@ -123,16 +123,25 @@
 		function position() {
 			frame = undefined;
 			const bounds = anchor.getBoundingClientRect();
-			const placement = placeStyleEditorInWorkspace(
+			const workspaceBounds = workspace.getBoundingClientRect();
+			const available = placeStyleEditorInWorkspace(
 				bounds,
-				workspace.getBoundingClientRect(),
+				workspaceBounds,
 				workspace.clientWidth,
 				workspace.clientHeight,
 			);
+			// Constrain width before measuring natural height, so wrapping is included.
+			node.style.width = `${available.width}px`;
+			node.style.maxHeight = `${available.height}px`;
+			const placement = placeStyleEditorInWorkspace(
+				bounds,
+				workspaceBounds,
+				workspace.clientWidth,
+				workspace.clientHeight,
+				node.offsetHeight,
+			);
 			node.style.left = `${placement.left}px`;
 			node.style.top = `${placement.top}px`;
-			node.style.width = `${placement.width}px`;
-			node.style.maxHeight = `${placement.height}px`;
 		}
 		function schedule() {
 			frame ??= win.requestAnimationFrame(position);
@@ -140,6 +149,7 @@
 		position();
 		node.focus({ preventScroll: true });
 		const observer = new ResizeObserver(schedule);
+		observer.observe(node);
 		observer.observe(panel);
 		observer.observe(anchor);
 		observer.observe(workspace);

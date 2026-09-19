@@ -4,6 +4,10 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Floating style editors size to their contents and move upward near the workspace bottom instead of compressing to align with the selected card. Content scrolls only when it exceeds the available workspace height.
+
 ## [1.9.2] - 2026-09-19
 
 ### Added
