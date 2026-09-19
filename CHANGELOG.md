@@ -4,35 +4,24 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-09-19
+
 ### Added
 
-- Shift+L recalculates the current layout, matching the toolbar action. The shortcut help, toolbar tooltip, and command palette include it.
+- Experimental Flowchart text box nodes in Sigma and G6, including ELK fully interactive. Names appear in clickable frames with boundary-aligned links and consistent corner badges. Layout reserves measured frame sizes; large diagrams extend beyond the viewport, and frames can still overlap in Fit overviews or when zooming out. The per-chart switch preserves original node shapes and sizes.
+- Spline routing for Flowchart, including ELK fully interactive, with shared Sigma/G6 curves and smooth fallback paths when an ELK route is unavailable.
+- Shift+L recalculates layout using the same action as the toolbar. Shortcut help, toolbar hints, and the command palette include the new action.
 
-- Flowchart offers experimental text box nodes in Sigma and G6. Names stay centered inside clickable frames, links meet frame boundaries, and the per-chart switch preserves original node shapes and sizes.
+### Changed
 
-- Spline routing for Flowchart uses ELK conservative cubic splines, with shared Sigma/G6 paths and support for fully interactive layout. Existing routing choices remain available.
+- Flowchart's Line setting uses a dropdown for readability in narrow panels. Experimental layout descriptions are shorter.
 
 ### Fixed
 
-- Ctrl+F / Cmd+F uses the active Meta Graph view’s Obsidian key scope to focus Find note before the host Find command intercepts it.
-
-- Experimental Flow text boxes and Flow Group titles now share the configured text size and text-zoom behavior in Sigma and G6, with unchanged font sizing. Initial layout and Refresh now keep one ELK unit per screen pixel at 100%, so measured frame reservations prevent overlap; large layouts extend beyond the viewport. Explicit Fit remains a whole-graph overview. Frames, labels, badges, and picking follow the same text scale. ELK and ELK fully interactive reserve measured frame dimensions; resizing frames invalidates old interactive geometry hints. Sigma reuses edge geometry and picking indexes during hover.
-
-- Shortened the experimental layout descriptions for ELK fully interactive, Multilevel stress, and Stable.
-
-- Flowchart's Line setting now uses a dropdown so routing options remain readable in narrow panels.
-
-- Reduced Sigma hover overhead for nodes with many routed edges by reusing cached path geometry before reconstruction and skipping segment sorting when layout paths are already ordered. Geometry caches still invalidate on node motion, zoom, and arrow changes.
-
-- Spline edges without an ELK route now use a smooth cubic fallback, including edges excluded by conflicting Flow relation rules that previously retained right-angle bends after recalculation. Fallback routes do not provide node avoidance.
-
-- Reduced Spline routing overhead by removing redundant straight-span samples while preserving the curve approximation tolerance.
-
-- Pin and hover focus now exclude neighbors connected only by hidden relationships, including when visibility changes while focus remains active.
-
-- Unified Sigma parallel and ordinary edge labels, including zoom-scaled fonts, colors, truncation, and placement beside the stroke.
-
-- Stabilized Sigma Canvas edge labels during zoom by anchoring them at the path midpoint instead of switching between nearly equal-length segments.
+- Ctrl+F / Cmd+F focuses Find note through the active Meta Graph view's shortcut scope.
+- Pin and hover focus exclude neighbors connected only by hidden relationships, including after visibility changes.
+- Sigma parallel edge labels match ordinary edge labels in font scaling, color, truncation, and placement, and remain stable during zoom.
+- Reduced Sigma hover work for routed edges by reusing path geometry and picking indexes. Reduced redundant Spline path samples without changing curve tolerance.
 
 ## [1.9.1] - 2026-09-15
 
