@@ -4,6 +4,10 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+### Development
+
+- Support working outside the vault and syncing the three runtime files to a configured development vault.
+
 ### Added
 
 - Style editors highlight the active card and connect it to the editor with an accent arrow. Headers identify node, link, or group settings and explain their scope; node context-menu edits also show the originating note.

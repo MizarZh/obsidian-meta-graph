@@ -26,3 +26,6 @@ design.md
 .codegraph
 note/
 /reports/
+
+# Local Obsidian development vault
+/.env.local

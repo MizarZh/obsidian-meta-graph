@@ -1,3 +1,4 @@
+import { localDeploy } from './scripts/local-deploy.mjs';
 import esbuild from 'esbuild';
 import process from 'process';
 import { builtinModules } from 'node:module';
@@ -24,7 +25,7 @@ const context = await esbuild.context({
 		'@': sourceRoot,
 	},
 	bundle: true,
-	plugins: [sveltePlugin()],
+	plugins: prod ? [sveltePlugin()] : [sveltePlugin(), localDeploy()],
 	external: [
 		'obsidian',
 		'electron',

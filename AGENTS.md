@@ -23,6 +23,18 @@ This repository is an Obsidian community plugin named **Meta Graph**.
 - Built release artifact: `main.js` at the plugin root.
 - Do not commit generated artifacts such as `main.js`, `node_modules/`, or build output unless explicitly requested.
 
+## Local development vault
+
+Keep the Git checkout outside the vault. Set `OBSIDIAN_PLUGIN_DIR` in the
+ignored `.env.local` to the absolute path of the existing runtime directory
+under the vault's `.obsidian/plugins`. Its name and manifest ID must match this
+plugin. Use Node 22 and the pinned pnpm. `pnpm build` only builds locally.
+`pnpm run deploy` builds and copies the manifest, stylesheet and bundle,
+in that order. The development watcher syncs successful builds automatically
+when configured. Restart the watcher after configuring the target.
+Keep `data.json` in the vault and preserve the `.hotreload` marker.
+Never copy dependencies, Git metadata or the entire checkout into the vault.
+
 ## Commands
 
 Use pnpm commands:

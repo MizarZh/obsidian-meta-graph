@@ -6,6 +6,7 @@
 	"type": "module",
 	"packageManager": "pnpm@10.33.0",
 	"scripts": {
+		"deploy": "pnpm build && node scripts/local-deploy.mjs",
 		"dev": "node scripts/dev.mjs",
 		"build:css": "node scripts/build-css.mjs",
 		"baseline:bundle": "node esbuild.config.mjs analyze",
