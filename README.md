@@ -10,8 +10,9 @@ Scroll over the minimap to zoom the main graph (25%–400%) around the graph
 position under the pointer; that point stays fixed in the main viewport.
 The minimap's own size stays fixed.
 Arrow keys pan the viewport while the minimap is focused. Click the
-Minimap heading to collapse it. It updates five times per second without layout
-work; timeline-hidden nodes retain their space but are not drawn or clickable.
+Minimap heading to collapse it. The minimap checks for changes five times per second. Panning and zooming reuse
+the cached graph image and update the viewport frame without running layout.
+Timeline-hidden nodes retain their space but are not drawn or clickable.
 The toggle is saved per chart and defaults off. 3D network/Cube are not supported.
 
 ## Timeline
@@ -116,8 +117,10 @@ Only the switch is saved, not the current layout.
 
 This mode works with Sigma and G6 and defaults to off. Graph rebuilds recompute
 from the same seeds. Adding nodes does not reseed existing nodes, but ForceAtlas2
-can still move clusters as the graph changes. Stable currently uses a synchronous
-solve, including in large-vault mode; large graphs may briefly pause the UI.
+can still move clusters as the graph changes. For local ForceAtlas2 layouts with
+200 or more nodes, including Stable, the solver periodically gives the UI time
+to respond. This can increase total layout time. Preparing a large graph or
+running a single expensive iteration can still cause a pause.
 
 ### Flow text box nodes (experimental)
 
@@ -170,7 +173,9 @@ movement. This option does not enable the separate shared-port experiment.
 In **Graph settings -> Edges -> Parallel edges**, choose **Straight** or
 **Curved** when the renderer is Sigma. This affects multiple relationships
 between the same two nodes, including reverse-direction links. The choice is
-saved per chart; existing charts default to Straight. Switching does not rerun
+saved per chart. New charts and older charts without a recorded choice use
+**Curved**. Earlier versions omitted Straight when saving, so reselect it once
+if you prefer that style. Switching does not rerun
 the force layout. Single edges, G6, and layout-owned Flowchart/Arc/HEB routes are
 unchanged. Curved edges retain arrows, labels, selection and hit testing.
 
@@ -700,6 +705,13 @@ pnpm test
 pnpm lint
 pnpm build
 ```
+
+Run `pnpm test:parallel-ui` with Chromium installed (set `CHROME_BIN` if the
+executable is not `chromium-browser`). The test starts a disposable headless
+profile over a CDP pipe, draws synthetic notes with Sigma and G6, compares lane
+positions and badge placement at three zoom levels, and clicks both directions
+in Sigma. Screenshots and measurements go to `reports/parallel-edges/`.
+This check runs the renderers outside Obsidian.
 
 `pnpm dev` runs the esbuild watcher. The production build writes `main.js` at
 the plugin root; generated build artifacts are not committed.

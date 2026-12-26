@@ -10,9 +10,29 @@ All notable changes to Meta Graph are documented here.
 
 ### Added
 
+- Sigma draws parallel links as smooth quadratic curves with tangent arrows and full-width antialiased strokes. With automatic label avoidance enabled, labels try another side before covering nearby nodes.
+
+- Sigma Network charts now default to G6-style curves for parallel relationships. Opposite directions remain independently selectable. Choose Straight to restore the earlier appearance.
+
 - Style editors highlight the active card and connect it to the editor with an accent arrow. Headers identify node, link, or group settings and explain their scope; node context-menu edits also show the originating note.
 
+### Performance
+
+- Large G6 scenes reuse the current canvas during short zoom and pan gestures. The camera remains live and the full scene redraws when motion stops.
+- G6 label avoidance now remeasures changed owners and reuses collision cells. Sigma skips invisible labels and clips offscreen labels after positioning.
+- Stable Network layouts reuse the last matching automatic solution in the current workspace. Explicit relayout still recomputes it.
+- Index updates skip unchanged metadata work. Refreshing transient index results no longer schedules a document save.
+
+- Network and Canvas reuse unchanged link styles and parallel lanes. Node color and opacity edits use incremental updates in Sigma and G6.
+- Local ForceAtlas2 layouts with at least 200 nodes periodically yield to the UI, including Stable layouts. Multilevel stress uses less matrix storage and checks for cancellation during both triangular solves.
+- Reuse the minimap image while panning and zooming, and skip redraws while idle.
+- Reuse the same locale comparator when sorting note properties, links and embeds during indexing.
+
 ### Fixed
+
+- Fixed detached node badges in large Sigma flowcharts when the layout replaces preview links with routed segments.
+
+- A newer edit queued during a slow, failed save gets another automatic save attempt after its debounce expires.
 
 - Hidden relationships no longer reserve parallel-edge lanes. Visible edges recenter immediately after style or visibility changes, and restoring hidden edges restores their separation without relayout.
 
