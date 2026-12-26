@@ -3,13 +3,13 @@ import type {
 	ViewportPoint,
 } from './sigma-parallel-edge-layer';
 
-/** Screen-space quadratic lanes. All consumers use the same sampled route. */
+/** Screen-space quadratic lanes. Sample for hits and labels, paint the exact Bézier. */
 export function createParallelCurveRoute(
 	source: ViewportPoint,
 	target: ViewportPoint,
 	sourceRadius: number,
 	targetRadius: number,
-	laneOffset: number,
+	curveOffset: number,
 ): ParallelCanvasRoute | undefined {
 	const dx = target.x - source.x;
 	const dy = target.y - source.y;
@@ -20,46 +20,51 @@ export function createParallelCurveRoute(
 		length <= sourceRadius + targetRadius
 	)
 		return undefined;
-	const bow = laneOffset * 4;
-	const control = {
-		x: (source.x + target.x) / 2 - (dy / length) * bow,
-		y: (source.y + target.y) / 2 + (dx / length) * bow,
-	};
-	const direction = (a: ViewportPoint, b: ViewportPoint) => {
-		const distance = Math.hypot(b.x - a.x, b.y - a.y);
-		return { x: (b.x - a.x) / distance, y: (b.y - a.y) / distance };
-	};
-	const startDirection = direction(source, control);
-	const endDirection = direction(control, target);
+	// Match G6's Quadratic: clip the chord to both circles first, then
+	// displace the control point along the counterclockwise screen normal.
+	const ux = dx / length,
+		uy = dy / length;
 	const start = {
-		x: source.x + startDirection.x * sourceRadius,
-		y: source.y + startDirection.y * sourceRadius,
+		x: source.x + ux * sourceRadius,
+		y: source.y + uy * sourceRadius,
 	};
 	const end = {
-		x: target.x - endDirection.x * targetRadius,
-		y: target.y - endDirection.y * targetRadius,
+		x: target.x - ux * targetRadius,
+		y: target.y - uy * targetRadius,
+	};
+	const control = {
+		x: (start.x + end.x) / 2 + uy * curveOffset,
+		y: (start.y + end.y) / 2 - ux * curveOffset,
+	};
+	const tangentLength = Math.hypot(end.x - control.x, end.y - control.y);
+	const endDirection = {
+		x: (end.x - control.x) / tangentLength,
+		y: (end.y - control.y) / tangentLength,
 	};
 	// Bound tessellation work; error scales with curvature rather than length.
 	const segments = Math.min(
 		64,
-		Math.max(8, Math.ceil(Math.sqrt(Math.abs(bow) * 4))),
+		Math.max(8, 2 * Math.ceil(Math.sqrt(Math.abs(curveOffset)))),
 	);
+	let left = Infinity,
+		top = Infinity,
+		right = -Infinity,
+		bottom = -Infinity;
 	const points = Array.from({ length: segments + 1 }, (_, i) => {
 		const t = i / segments,
 			u = 1 - t;
-		return {
-			x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
-			y: u * u * start.y + 2 * u * t * control.y + t * t * end.y,
-		};
+		const x = u * u * start.x + 2 * u * t * control.x + t * t * end.x;
+		const y = u * u * start.y + 2 * u * t * control.y + t * t * end.y;
+		left = Math.min(left, x);
+		right = Math.max(right, x);
+		top = Math.min(top, y);
+		bottom = Math.max(bottom, y);
+		return { x, y };
 	});
 	return {
 		points,
+		control,
 		arrowDirection: endDirection,
-		bounds: {
-			left: Math.min(...points.map((p) => p.x)),
-			right: Math.max(...points.map((p) => p.x)),
-			top: Math.min(...points.map((p) => p.y)),
-			bottom: Math.max(...points.map((p) => p.y)),
-		},
+		bounds: { left, right, top, bottom },
 	};
 }

@@ -52,6 +52,12 @@ void main() {
 		normalLength,
 		u_minEdgeThickness * u_sizeRatio
 	);
+	// Center the antialiasing ramp on the nominal stroke boundary. A
+	// one-pixel line otherwise loses most of its ink to inward feathering.
+	float feather = min(u_feather / u_pixelRatio, pixelsThickness / u_sizeRatio);
+	#ifndef PICKING_MODE
+	pixelsThickness += feather * u_sizeRatio;
+	#endif
 	float webGLThickness = pixelsThickness * u_correctionRatio / u_sizeRatio;
 	vec2 startClip = (u_matrix * vec3(a_positionStart, 1.0)).xy;
 	vec2 endClip = (u_matrix * vec3(a_positionEnd, 1.0)).xy;
@@ -79,7 +85,7 @@ void main() {
 	v_normal = unitNormal;
 	v_thickness = webGLThickness / u_zoomRatio;
 	v_feather =
-		u_feather * u_correctionRatio / u_zoomRatio / u_pixelRatio * 2.0;
+		max(feather, 0.0001) * u_correctionRatio / u_zoomRatio * 2.0;
 
 	#ifdef PICKING_MODE
 	v_color = a_id;

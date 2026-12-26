@@ -39,8 +39,6 @@ export interface EdgeVisualMetricsOptions {
 	lineStyle?: RuntimeEdgeAttributes['lineStyle'];
 	scaleSize: (size: number) => number;
 	minEdgeThickness: number;
-	antiAliasingFeather?: number;
-	pixelRatio?: number;
 }
 
 /**
@@ -68,18 +66,8 @@ export function resolveEdgeVisualMetrics(
 		scaledArrowEdgeSize,
 		minEdgeThickness,
 	);
-	const pixelRatio = positiveFinite(options.pixelRatio, 1);
-	const antiAliasingFeather = nonNegativeFinite(
-		options.antiAliasingFeather,
-		0,
-	);
-	// Sigma feathers the native WebGL rectangle inward on both sides. Canvas
-	// stroke coverage preserves its complete nominal width, so compensate by the
-	// alpha-equivalent feather width. Keep at least one physical pixel visible.
-	const lineWidth = Math.max(
-		1 / pixelRatio,
-		nominalLineWidth - antiAliasingFeather / pixelRatio,
-	);
+	// WebGL now centers its feather on the stroke like Canvas and SVG.
+	const lineWidth = nominalLineWidth;
 	const zoomScale = positiveFinite(options.scaleSize(1), 1);
 	const arrowScale = Math.max(0.25, positiveFinite(options.arrowSize, 1));
 	const arrowRatios =
@@ -122,15 +110,6 @@ export function getScaledDashPattern(
 
 function positiveFinite(value: number | undefined, fallback: number): number {
 	return typeof value === 'number' && Number.isFinite(value) && value > 0
-		? value
-		: fallback;
-}
-
-function nonNegativeFinite(
-	value: number | undefined,
-	fallback: number,
-): number {
-	return typeof value === 'number' && Number.isFinite(value) && value >= 0
 		? value
 		: fallback;
 }

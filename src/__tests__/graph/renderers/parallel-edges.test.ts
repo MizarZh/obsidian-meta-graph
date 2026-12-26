@@ -393,26 +393,22 @@ describe('parallel edge visual metrics', () => {
 		}
 	});
 
-	it('matches Sigma feathered ink coverage across pixel ratios', () => {
-		for (const pixelRatio of [1, 1.5, 2, 3]) {
-			const metrics = resolveEdgeVisualMetrics({
-				edgeSize: 2,
-				arrowSize: 1,
-				arrowStyle: 'filled',
-				lineStyle: 'solid',
-				scaleSize: (size) => size,
-				minEdgeThickness: 1.7,
-				antiAliasingFeather: 1,
-				pixelRatio,
-			});
+	it('uses the full nominal stroke width for canvas curves', () => {
+		const metrics = resolveEdgeVisualMetrics({
+			edgeSize: 2,
+			arrowSize: 1,
+			arrowStyle: 'filled',
+			lineStyle: 'solid',
+			scaleSize: (size) => size,
+			minEdgeThickness: 1.7,
+		});
 
-			expect(metrics.nominalLineWidth).toBe(2);
-			expect(metrics.lineWidth).toBeCloseTo(2 - 1 / pixelRatio);
-			// Arrow and lane geometry remain based on nominal width.
-			expect(metrics.arrowLength).toBe(5);
-			expect(metrics.arrowHalfWidth).toBe(2);
-			expect(metrics.laneStep).toBe(8);
-		}
+		expect(metrics.nominalLineWidth).toBe(2);
+		expect(metrics.lineWidth).toBeCloseTo(2);
+		// Arrow and lane geometry remain based on nominal width.
+		expect(metrics.arrowLength).toBe(5);
+		expect(metrics.arrowHalfWidth).toBe(2);
+		expect(metrics.laneStep).toBe(8);
 	});
 
 	it('applies Sigma zoom scaling and minimum thickness consistently', () => {
