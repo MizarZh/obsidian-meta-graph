@@ -226,6 +226,13 @@ export function setCubeFaceOpacityInState(
 	return setDisplayValue(state, 'cubeFaceOpacity', opacity);
 }
 
+export function setMergeReciprocalEdgesInState(
+	state: WorkspaceState,
+	value: boolean,
+): WorkspaceState {
+	return setDisplayValue(state, 'mergeReciprocalEdges', value);
+}
+
 export function setParallelEdgeStyleInState(
 	state: WorkspaceState,
 	value: 'straight' | 'curve',
@@ -250,6 +257,13 @@ export function setCubeFreeCameraInState(
 	cubeFreeCamera: boolean,
 ): WorkspaceState {
 	return setDisplayValue(state, 'cubeFreeCamera', cubeFreeCamera);
+}
+
+export function setAvoidLabelOverlapInState(
+	state: WorkspaceState,
+	value: boolean,
+): WorkspaceState {
+	return setDisplayValue(state, 'avoidLabelOverlap', value);
 }
 
 export function setForceLabelsInState(

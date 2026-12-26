@@ -39,10 +39,12 @@ type ActiveChartStateFields = Pick<
 	| 'labelDarkBackgroundOpacity'
 	| 'labelDensity'
 	| 'cubeFaceOpacity'
+	| 'mergeReciprocalEdges'
 	| 'parallelEdgeStyle'
 	| 'cubeSize'
 	| 'cubeFreeCamera'
 	| 'forceLabels'
+	| 'avoidLabelOverlap'
 	| 'nodeBadges'
 	| 'showLegend'
 	| 'showMinimap'
@@ -155,10 +157,14 @@ function createActiveChartStateFields(
 		labelDarkBackgroundOpacity: chart.display.labelDarkBackgroundOpacity,
 		labelDensity: chart.display.labelDensity,
 		cubeFaceOpacity: chart.display.cubeFaceOpacity,
-		parallelEdgeStyle: chart.display.parallelEdgeStyle ?? 'straight',
+		mergeReciprocalEdges: chart.display.mergeReciprocalEdges ?? false,
+		parallelEdgeStyle:
+			chart.display.parallelEdgeStyle ??
+			(chart.type === 'graph' ? 'curve' : 'straight'),
 		cubeSize: chart.display.cubeSize,
 		cubeFreeCamera: chart.display.cubeFreeCamera,
 		forceLabels: chart.display.forceLabels,
+		avoidLabelOverlap: chart.display.avoidLabelOverlap,
 		nodeBadges: chart.display.nodeBadges,
 		showLegend: chart.display.showLegend,
 		showMinimap: chart.display.showMinimap,

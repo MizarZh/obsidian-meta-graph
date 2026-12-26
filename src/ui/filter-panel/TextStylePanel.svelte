@@ -46,6 +46,7 @@
 		onLabelMaxWidth,
 		scaleLabelsWithZoom,
 		forceLabels,
+		avoidLabelOverlap,
 		arcLabelAngle,
 		threeLabelResolution,
 		labelBold,
@@ -61,6 +62,7 @@
 		onLabelSize,
 		onScaleLabelsWithZoom,
 		onForceLabels,
+		onAvoidLabelOverlap,
 		onArcLabelAngle,
 		onThreeLabelResolution,
 		onLabelBold,
@@ -80,6 +82,7 @@
 		onLabelMaxWidth: (value: number) => void;
 		scaleLabelsWithZoom: boolean;
 		forceLabels: boolean;
+		avoidLabelOverlap: boolean;
 		arcLabelAngle: ArcLabelAngle;
 		threeLabelResolution: ThreeLabelResolution;
 		labelBold: boolean;
@@ -95,6 +98,7 @@
 		onLabelSize: (value: number) => void;
 		onScaleLabelsWithZoom: (value: boolean) => void;
 		onForceLabels: (value: boolean) => void;
+		onAvoidLabelOverlap: (value: boolean) => void;
 		onArcLabelAngle: (value: ArcLabelAngle) => void;
 		onThreeLabelResolution: (value: ThreeLabelResolution) => void;
 		onLabelBold: (value: boolean) => void;
@@ -142,6 +146,15 @@
 				label="Scale text with zoom"
 				value={scaleLabelsWithZoom}
 				onChange={onScaleLabelsWithZoom}
+			/>
+			<ToggleSetting
+				label="Avoid label overlap"
+				description={forceLabels
+					? 'Turn off “Always show labels” to use this setting.'
+					: 'Move or hide crowded labels.'}
+				value={avoidLabelOverlap && !forceLabels}
+				disabled={forceLabels}
+				onChange={onAvoidLabelOverlap}
 			/>
 		{/if}
 		<ToggleSetting

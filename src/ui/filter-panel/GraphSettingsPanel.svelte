@@ -33,7 +33,9 @@
 		fadeDistance,
 		labelDensity,
 		cubeFaceOpacity,
-		parallelEdgeStyle = 'straight',
+		mergeReciprocalEdges = false,
+		onMergeReciprocalEdges,
+		parallelEdgeStyle = 'curve',
 		onParallelEdgeStyle,
 		cubeSize,
 		cubeFreeCamera,
@@ -94,6 +96,8 @@
 		fadeDistance: number;
 		labelDensity: number;
 		cubeFaceOpacity: number;
+		mergeReciprocalEdges?: boolean;
+		onMergeReciprocalEdges: (value: boolean) => void;
 		parallelEdgeStyle?: 'straight' | 'curve';
 		onParallelEdgeStyle: (value: 'straight' | 'curve') => void;
 		cubeSize: number;
@@ -306,17 +310,25 @@
 <section>
 	<header><h3>Graph settings</h3></header>
 
-	{#if mode === 'graph' && renderer === 'sigma'}
+	{#if mode === 'graph' || mode === 'free'}
 		<SettingsSection title="Edges">
-			<SegmentedSetting
-				label="Parallel edges"
-				value={parallelEdgeStyle}
-				options={[
-					{ value: 'straight', label: 'Straight' },
-					{ value: 'curve', label: 'Curved' },
-				]}
-				onChange={onParallelEdgeStyle}
+			<ToggleSetting
+				label="Merge reciprocal links"
+				description="Combine matching related links and next / prerequisite pairs with the same style."
+				value={mergeReciprocalEdges}
+				onChange={onMergeReciprocalEdges}
 			/>
+			{#if mode === 'graph' && renderer === 'sigma'}
+				<SegmentedSetting
+					label="Parallel edges"
+					value={parallelEdgeStyle}
+					options={[
+						{ value: 'straight', label: 'Straight' },
+						{ value: 'curve', label: 'Curved' },
+					]}
+					onChange={onParallelEdgeStyle}
+				/>
+			{/if}
 		</SettingsSection>
 	{/if}
 	<SettingsSection title="Query" bind:open={queryOpen}>

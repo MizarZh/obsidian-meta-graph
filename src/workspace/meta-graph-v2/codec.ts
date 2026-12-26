@@ -525,9 +525,21 @@ function chartExtensionsToV2(
 	if (chart.type === 'graph' && chart.layout.stableLayout)
 		namespace.stableLayout = true;
 	delete namespace.renderer;
-	delete namespace.parallelEdgeStyle;
-	if (chart.display.parallelEdgeStyle === 'curve')
+	if (
+		(chart.type === 'graph' || chart.type === 'free') &&
+		chart.display.mergeReciprocalEdges
+	)
+		namespace.mergeReciprocalEdges = true;
+	else delete namespace.mergeReciprocalEdges;
+	const parallelStyle = chart.display.parallelEdgeStyle;
+	if (chart.type === 'graph' && parallelStyle === 'straight')
+		namespace.parallelEdgeStyle = 'straight';
+	else if (
+		parallelStyle === 'curve' &&
+		(chart.type !== 'graph' || namespace.parallelEdgeStyle === 'curve')
+	)
 		namespace.parallelEdgeStyle = 'curve';
+	else delete namespace.parallelEdgeStyle;
 	if (supportsPlanarRenderer(chart.type) && chart.renderer === 'g6') {
 		namespace.renderer = 'g6';
 	}
@@ -877,6 +889,7 @@ function displayToV2(chart: MetaGraphChart): PersistedDisplayV2 {
 			DEFAULT_LABEL_DARK_BACKGROUND_OPACITY
 				? display.labelDarkBackgroundOpacity
 				: undefined,
+		avoidOverlap: display.avoidLabelOverlap === false ? false : undefined,
 		density:
 			display.labelDensity !== DEFAULT_LABEL_DENSITY
 				? display.labelDensity
@@ -1261,6 +1274,7 @@ function v2ChartToLegacyRecord(
 			showTrace: display.showTrace,
 			overlayLayout: display.overlayLayout,
 			timeline: display.timeline,
+			mergeReciprocalEdges: readMergeReciprocalEdges(value.extensions),
 			parallelEdgeStyle: readChartParallelEdgeStyle(value.extensions),
 			labelSize: labels.size,
 			scaleLabelsWithZoom: labels.scaleWithZoom,
@@ -1278,6 +1292,7 @@ function v2ChartToLegacyRecord(
 			labelDarkBackgroundOpacity: labels.darkBackgroundOpacity,
 			labelDensity: labels.density,
 			forceLabels: labels.force,
+			avoidLabelOverlap: labels.avoidOverlap,
 			cubeFaceOpacity: cube.faceOpacity,
 			cubeSize: cube.size,
 			cubeFreeCamera: cube.freeCamera,
@@ -1310,12 +1325,17 @@ function v2ChartToLegacyRecord(
 	};
 }
 
-function readChartParallelEdgeStyle(extensions: unknown): 'straight' | 'curve' {
-	if (!isRecord(extensions)) return 'straight';
+function readMergeReciprocalEdges(extensions: unknown): boolean {
+	const namespace = isRecord(extensions)
+		? extensions[META_GRAPH_EXTENSION_KEY]
+		: undefined;
+	return isRecord(namespace) && namespace.mergeReciprocalEdges === true;
+}
+
+function readChartParallelEdgeStyle(extensions: unknown): unknown {
+	if (!isRecord(extensions)) return undefined;
 	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) && namespace.parallelEdgeStyle === 'curve'
-		? 'curve'
-		: 'straight';
+	return isRecord(namespace) ? namespace.parallelEdgeStyle : undefined;
 }
 
 function readFlowTextNodes(extensions: unknown): boolean {

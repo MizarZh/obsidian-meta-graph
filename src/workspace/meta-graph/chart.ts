@@ -117,7 +117,8 @@ export function createDefaultChart(
 			labelDarkBackgroundColor: DEFAULT_LABEL_DARK_BACKGROUND_COLOR,
 			labelDarkBackgroundOpacity: DEFAULT_LABEL_DARK_BACKGROUND_OPACITY,
 			labelDensity: DEFAULT_LABEL_DENSITY,
-			parallelEdgeStyle: 'straight',
+			mergeReciprocalEdges: false,
+			parallelEdgeStyle: type === 'graph' ? 'curve' : 'straight',
 			cubeFaceOpacity: DEFAULT_CUBE_FACE_OPACITY,
 			cubeSize: DEFAULT_CUBE_SIZE,
 			cubeFreeCamera: DEFAULT_CUBE_FREE_CAMERA,
@@ -128,6 +129,7 @@ export function createDefaultChart(
 			overlayLayout: createOverlayLayout(),
 			timeline: normalizeTimeline(),
 			forceLabels: DEFAULT_FORCE_LABELS,
+			avoidLabelOverlap: true,
 			enableForceLayout: false,
 			showInspector: true,
 			showFilters: true,
@@ -300,8 +302,12 @@ export function normalizeChart(
 				0,
 				1,
 			),
+			mergeReciprocalEdges: display.mergeReciprocalEdges === true,
 			parallelEdgeStyle:
-				display.parallelEdgeStyle === 'curve' ? 'curve' : 'straight',
+				display.parallelEdgeStyle === 'curve' ||
+				display.parallelEdgeStyle === 'straight'
+					? display.parallelEdgeStyle
+					: fallback.display.parallelEdgeStyle,
 			cubeFaceOpacity: clampNumber(
 				readFiniteNumber(
 					display.cubeFaceOpacity,
@@ -327,6 +333,10 @@ export function normalizeChart(
 			showLegend: readBoolean(
 				display.showLegend,
 				fallback.display.showLegend,
+			),
+			avoidLabelOverlap: readBoolean(
+				display.avoidLabelOverlap,
+				fallback.display.avoidLabelOverlap,
 			),
 			forceLabels: readBoolean(
 				display.forceLabels,

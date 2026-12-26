@@ -61,6 +61,7 @@ import {
 	setFlowRelationRulesInState,
 	setFlowSpacingInState,
 	setForceLabelsInState,
+	setAvoidLabelOverlapInState,
 	setShowLegendInState,
 	setShowMinimapInState,
 	setShowTraceInState,
@@ -89,6 +90,7 @@ import {
 	setThreeLabelResolutionInState,
 	setLayoutNodeSortInState,
 	setLayoutSortDirectionInState,
+	setMergeReciprocalEdgesInState,
 	setParallelEdgeStyleInState,
 	type GraphForceSettingKey,
 } from '@/workspace/state/chart-settings';
@@ -531,6 +533,12 @@ export class WorkspaceController {
 		);
 	}
 
+	setMergeReciprocalEdges(value: boolean): void {
+		this.setWorkspaceState(
+			setMergeReciprocalEdgesInState(this.state, value),
+		);
+	}
+
 	setParallelEdgeStyle(value: 'straight' | 'curve'): void {
 		this.setWorkspaceState(setParallelEdgeStyleInState(this.state, value));
 	}
@@ -549,6 +557,10 @@ export class WorkspaceController {
 		this.setWorkspaceState(
 			setCubeFreeCameraInState(this.state, cubeFreeCamera),
 		);
+	}
+
+	setAvoidLabelOverlap(value: boolean): void {
+		this.setWorkspaceState(setAvoidLabelOverlapInState(this.state, value));
 	}
 
 	setForceLabels(forceLabels: boolean): void {

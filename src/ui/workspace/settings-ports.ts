@@ -54,6 +54,7 @@ export interface WorkspaceGraphSettingsView {
 	fadeDistance: number;
 	labelDensity: number;
 	cubeFaceOpacity: number;
+	mergeReciprocalEdges: boolean;
 	parallelEdgeStyle?: 'straight' | 'curve';
 	cubeSize: number;
 	cubeFreeCamera: boolean;
@@ -99,6 +100,7 @@ export interface WorkspaceLabelSettingsView {
 	labelDarkBackgroundColor: string;
 	labelDarkBackgroundOpacity: number;
 	forceLabels: boolean;
+	avoidLabelOverlap: boolean;
 	arcLabelAngle: ArcLabelAngle;
 }
 
@@ -155,6 +157,7 @@ export interface WorkspaceGraphSettingsActions {
 	setOverlayLayout(value: import('@/core/types/overlay').OverlayLayout): void;
 	setRenderer(value: PlanarRendererKind): void;
 	setFlowEdgeStyle(value: FlowEdgeStyle): void;
+	setMergeReciprocalEdges(value: boolean): void;
 	setParallelEdgeStyle(value: 'straight' | 'curve'): void;
 	setFlowDirection(value: FlowDirection): void;
 	setFlowCornerRadius(value: number): void;
@@ -201,6 +204,7 @@ export interface WorkspaceLabelSettingsActions {
 	setLabelDarkBackgroundColor(value: string): void;
 	setLabelDarkBackgroundOpacity(value: number): void;
 	setForceLabels(value: boolean): void;
+	setAvoidLabelOverlap(value: boolean): void;
 	setArcLabelAngle(value: ArcLabelAngle): void;
 }
 
@@ -266,7 +270,10 @@ export function createWorkspaceSettingsView(
 			fadeDistance: state.fadeDistance,
 			labelDensity: state.labelDensity,
 			cubeFaceOpacity: state.cubeFaceOpacity,
-			parallelEdgeStyle: state.parallelEdgeStyle ?? 'straight',
+			mergeReciprocalEdges: state.mergeReciprocalEdges ?? false,
+			parallelEdgeStyle:
+				state.parallelEdgeStyle ??
+				(state.mode === 'graph' ? 'curve' : 'straight'),
 			cubeSize: state.cubeSize,
 			cubeFreeCamera: state.cubeFreeCamera,
 			stableLayout: isStableNetworkEnabled(state),
@@ -310,6 +317,7 @@ export function createWorkspaceSettingsView(
 			labelDarkBackgroundColor: state.labelDarkBackgroundColor,
 			labelDarkBackgroundOpacity: state.labelDarkBackgroundOpacity,
 			forceLabels: state.forceLabels,
+			avoidLabelOverlap: state.avoidLabelOverlap,
 			arcLabelAngle: state.arcLabelAngle,
 		},
 		query: {
@@ -371,6 +379,8 @@ export function createWorkspaceSettingsActions(
 				controller.setTimeline({ enabled: value }),
 			resetGraphForces: () => controller.resetGraphForces(),
 			setFlowEdgeStyle: (value) => controller.setFlowEdgeStyle(value),
+			setMergeReciprocalEdges: (value) =>
+				controller.setMergeReciprocalEdges(value),
 			setParallelEdgeStyle: (value) =>
 				controller.setParallelEdgeStyle(value),
 			setFlowDirection: (value) => controller.setFlowDirection(value),
@@ -433,6 +443,8 @@ export function createWorkspaceSettingsActions(
 			setLabelDarkBackgroundOpacity: (value) =>
 				controller.setLabelDarkBackgroundOpacity(value),
 			setForceLabels: (value) => controller.setForceLabels(value),
+			setAvoidLabelOverlap: (value) =>
+				controller.setAvoidLabelOverlap(value),
 			setArcLabelAngle: (value) => controller.setArcLabelAngle(value),
 		},
 		query: {

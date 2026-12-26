@@ -182,6 +182,7 @@ export interface ChartDisplayConfig {
 	showMinimap: boolean;
 	showTrace: boolean;
 	overlayLayout: OverlayLayout;
+	mergeReciprocalEdges?: boolean;
 	parallelEdgeStyle?: 'straight' | 'curve';
 	fadeDistance: number;
 	labelSize: number;
@@ -203,6 +204,7 @@ export interface ChartDisplayConfig {
 	cubeSize: number;
 	cubeFreeCamera: boolean;
 	forceLabels: boolean;
+	avoidLabelOverlap: boolean;
 	enableForceLayout: boolean;
 	showInspector: boolean;
 	showFilters: boolean;
@@ -273,6 +275,7 @@ export interface MetaGraphDocument {
 }
 
 export interface WorkspaceState {
+	mergeReciprocalEdges?: boolean;
 	parallelEdgeStyle?: 'straight' | 'curve';
 	charts: MetaGraphChart[];
 	activeChartId: string;
@@ -307,6 +310,7 @@ export interface WorkspaceState {
 	cubeSize: number;
 	cubeFreeCamera: boolean;
 	forceLabels: boolean;
+	avoidLabelOverlap: boolean;
 	enableForceLayout: boolean;
 	nodeBadges: NodeBadgeSettings;
 	showLegend: boolean;

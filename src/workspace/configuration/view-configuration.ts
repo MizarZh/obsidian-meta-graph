@@ -34,6 +34,7 @@ export const DEFAULT_CONFIGURATION_SELECTION: ConfigurationSelection = {
 };
 const STYLE_DISPLAY = [
 	'nodeBadges',
+	'mergeReciprocalEdges',
 	'parallelEdgeStyle',
 	'fadeDistance',
 	'labelSize',
@@ -53,6 +54,7 @@ const STYLE_DISPLAY = [
 	'labelDensity',
 	'cubeFaceOpacity',
 	'forceLabels',
+	'avoidLabelOverlap',
 ] as const;
 const LAYOUT_DISPLAY = [
 	'cubeSize',

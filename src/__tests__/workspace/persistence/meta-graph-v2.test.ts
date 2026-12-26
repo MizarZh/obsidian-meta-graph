@@ -6,9 +6,15 @@ import {
 	serializeRuntimeDocumentV2,
 	serializeWorkspaceStateV2,
 } from '@/workspace/meta-graph-v2/codec';
-import { createDefaultMetaGraphDocument } from '@/workspace/meta-graph-model';
+import {
+	createDefaultChart,
+	createDefaultMetaGraphDocument,
+} from '@/workspace/meta-graph-model';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
-import { setLabelMaxWidthInState } from '@/workspace/state/chart-settings';
+import {
+	setAvoidLabelOverlapInState,
+	setLabelMaxWidthInState,
+} from '@/workspace/state/chart-settings';
 import { setShowLegendInState } from '@/workspace/state/chart-settings';
 import {
 	analyzeWorkspaceStateChanges,
@@ -22,9 +28,36 @@ import {
 } from '@/workspace/workspace-session';
 
 describe('Meta Graph v2 persistence', () => {
+	it('keeps automatic label avoidance per chart and omits the enabled default', () => {
+		const document = createDefaultMetaGraphDocument(200, 1.5);
+		const initial = createWorkspaceState(200, 1.5, document);
+		const context = createPersistenceContextFromV1(document);
+		expect(initial.avoidLabelOverlap).toBe(true);
+		const off = setAvoidLabelOverlapInState(initial, false);
+		const saved = serializeWorkspaceStateV2(off, context);
+		expect(saved.charts[0]?.display?.labels?.avoidOverlap).toBe(false);
+		const parsed = parsePersistedMetaGraphDocumentV2(
+			saved,
+			200,
+			1.5,
+		).document;
+		expect(parsed.charts[0]?.display.avoidLabelOverlap).toBe(false);
+		expect(parsed.charts[1]?.display.avoidLabelOverlap).toBe(true);
+		expect(
+			serializeWorkspaceStateV2(
+				setAvoidLabelOverlapInState(off, true),
+				context,
+			).charts[0]?.display?.labels?.avoidOverlap,
+		).toBeUndefined();
+	});
 	it('round-trips spline routing', () => {
 		const document = createDefaultMetaGraphDocument(200, 1.5);
 		document.charts[0]!.type = 'flow';
+		document.charts[0]!.display = createDefaultChart(
+			'flow',
+			200,
+			1.5,
+		).display;
 		document.charts[0]!.layout.edgeStyle = 'spline';
 		const saved = serializeWorkspaceStateV2(
 			createWorkspaceState(200, 1.5, document),
@@ -38,6 +71,11 @@ describe('Meta Graph v2 persistence', () => {
 	it('persists the Flow choice only in extensions and defaults unknown algorithms', () => {
 		const document = createDefaultMetaGraphDocument(200, 1.5);
 		document.charts[0]!.type = 'flow';
+		document.charts[0]!.display = createDefaultChart(
+			'flow',
+			200,
+			1.5,
+		).display;
 		document.charts[0]!.layout.flowLayout = 'elk-interactive';
 		const saved = serializeWorkspaceStateV2(
 			createWorkspaceState(200, 1.5, document),
@@ -220,6 +258,7 @@ describe('Meta Graph v2 persistence', () => {
 			if (!chart) throw new Error('Expected default chart.');
 			chart.renderer = 'g6';
 			chart.type = type;
+			chart.display = createDefaultChart(type, 200, 1.5).display;
 			const context = createPersistenceContextFromV1(document);
 			context.chartExtensions = {
 				[chart.id]: {

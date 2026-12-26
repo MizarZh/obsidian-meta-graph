@@ -41,7 +41,9 @@
 			fadeDistance={view.graph.fadeDistance}
 			labelDensity={view.graph.labelDensity}
 			cubeFaceOpacity={view.graph.cubeFaceOpacity}
-			parallelEdgeStyle={view.graph.parallelEdgeStyle ?? 'straight'}
+			mergeReciprocalEdges={view.graph.mergeReciprocalEdges}
+			onMergeReciprocalEdges={actions.graph.setMergeReciprocalEdges}
+			parallelEdgeStyle={view.graph.parallelEdgeStyle}
 			onParallelEdgeStyle={actions.graph.setParallelEdgeStyle}
 			cubeSize={view.graph.cubeSize}
 			cubeFreeCamera={view.graph.cubeFreeCamera}
@@ -100,6 +102,7 @@
 			labelSize={view.labels.labelSize}
 			scaleLabelsWithZoom={view.labels.scaleLabelsWithZoom}
 			forceLabels={view.labels.forceLabels}
+			avoidLabelOverlap={view.labels.avoidLabelOverlap}
 			arcLabelAngle={view.labels.arcLabelAngle}
 			threeLabelResolution={view.labels.threeLabelResolution}
 			labelBold={view.labels.labelBold}
@@ -118,6 +121,7 @@
 			onLabelSize={actions.labels.setLabelSize}
 			onScaleLabelsWithZoom={actions.labels.setScaleLabelsWithZoom}
 			onForceLabels={actions.labels.setForceLabels}
+			onAvoidLabelOverlap={actions.labels.setAvoidLabelOverlap}
 			onArcLabelAngle={actions.labels.setArcLabelAngle}
 			onThreeLabelResolution={actions.labels.setThreeLabelResolution}
 			onLabelBold={actions.labels.setLabelBold}

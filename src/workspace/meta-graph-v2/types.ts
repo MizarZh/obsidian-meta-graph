@@ -197,6 +197,7 @@ export interface PersistedDisplayV2 {
 		backgroundOpacity?: number;
 		density?: number;
 		force?: boolean;
+		avoidOverlap?: boolean;
 	};
 	cube?: {
 		faceOpacity?: number;
