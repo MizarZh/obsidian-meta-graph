@@ -389,6 +389,7 @@
 			{/if}
 			<ToggleSetting
 				label="Force layout"
+				description="Let the network settle naturally and pull nearby nodes along when dragging."
 				value={enableForceLayout}
 				onChange={onEnableForceLayout}
 			/>

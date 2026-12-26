@@ -106,6 +106,25 @@ when links change, so cluster stability is not guaranteed. Its all-pairs solver
 uses quadratic memory and cubic factorization time; large graphs take longer,
 with calculation yielding periodically to keep the interface responsive.
 
+### Interactive Network forces (experimental)
+
+In **Graph settings → Layout**, choose **ForceAtlas2**, turn **Stable** off
+and enable **Force layout**. Sigma and G6 start with the same ForceAtlas2
+coordinates, then let the graph settle. Links within neighborhoods with shared
+neighbors prefer shorter lengths than bridges. Dragging pulls directly linked
+nodes, moves their neighbors more gently and lets nearby nodes move aside.
+Release the node to let the springs settle. The positions are temporary.
+
+Adding or removing links warms the affected neighborhoods. Changing a force
+slider applies to the whole graph. Stable and Multilevel stress preserve
+their initial layout on open. You can still drag with forces enabled.
+Turn off Force layout to disable the simulation.
+
+At 1,000 simulated nodes the plugin runs repulsion in a worker when supported.
+The main thread still handles links, collisions, groups and drawing. It limits
+simulation steps to approximately 30 per second, or 25 from 4,000 nodes.
+The solver and its worker stop when the graph settles.
+
 ### Stable ForceAtlas2 initialization (experimental)
 
 Enable **Graph settings -> Layout -> Stable** to keep ForceAtlas2's full-graph

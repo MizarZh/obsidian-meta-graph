@@ -1,3 +1,4 @@
+import Graph from 'graphology';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceState } from '@/core/types';
 import {
@@ -549,7 +550,7 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(setRenderPending.mock.calls).toEqual([[true], [false]]);
 	});
 
-	it('does not start sigma force layout automatically after render', async () => {
+	function createNetworkFixture() {
 		vi.mocked(getModeCapabilities).mockReturnValue({
 			rendererKind: 'sigma',
 			usesExternal2DForceSimulation: true,
@@ -557,13 +558,28 @@ describe('WorkspaceRendererLifecycle', () => {
 			supportsGroups: false,
 			supportsManualGroups: false,
 		});
-		const state = { ...createState(), enableForceLayout: true };
-		const renderer = createRenderer();
+		const state = createState();
+		state.mode = 'graph';
+		state.enableForceLayout = true;
+		const layout = state.charts.find(
+			(chart) => chart.id === state.activeChartId,
+		)!.layout;
+		layout.stableLayout = false;
+		layout.networkLayout = 'force-atlas';
+		const graph = new Graph();
+		graph.addNode('a');
+		graph.addNode('b');
+		vi.mocked(createWorkspaceRuntimeGraph).mockReturnValue(graph as never);
+		const renderer = Object.assign(createRenderer(), {
+			runtimeGraph: graph,
+		});
 		vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(renderer);
 
+		const canvas = createTestCanvas();
+		Object.assign(canvas.ownerDocument, { defaultView: {} });
 		const lifecycle = new WorkspaceRendererLifecycle({
 			readState: () => state,
-			readCanvas: () => createTestCanvas(),
+			readCanvas: () => canvas,
 			readLayoutSnapshot: () => createLayoutSnapshot(),
 			readContainerSize: () => ({ width: 800, height: 600 }),
 			waitForCanvasSize: async () => true,
@@ -572,10 +588,63 @@ describe('WorkspaceRendererLifecycle', () => {
 			setRendererDebugState: vi.fn(),
 		});
 
-		await lifecycle.rebuild();
+		return { state, layout, renderer, graph, lifecycle };
+	}
 
-		expect(D3ForceSimulation).not.toHaveBeenCalled();
+	it('starts Network motion after fit and restarts only for a changed topology', async () => {
+		const { renderer, graph, lifecycle } = createNetworkFixture();
+		await lifecycle.rebuild();
+		const simulation = vi.mocked(lifecycle.getForceLayoutSimulation()!);
+		expect(
+			vi.mocked(renderer).fit.mock.invocationCallOrder[0],
+		).toBeLessThan(simulation.start.mock.invocationCallOrder[0]!);
+		await lifecycle.rebuild(true);
+		expect(simulation.stop.mock.calls).toHaveLength(1);
+		expect(D3ForceSimulation).toHaveBeenCalledTimes(1);
+
+		const expanded = graph.copy();
+		expanded.addNode('c');
+		vi.mocked(createWorkspaceRuntimeGraph).mockReturnValue(
+			expanded as never,
+		);
+		await lifecycle.rebuild(true);
+		expect(
+			vi.mocked(lifecycle.getForceLayoutSimulation()!).start.mock.calls,
+		).toHaveLength(1);
+		expect(D3ForceSimulation).toHaveBeenCalledTimes(2);
+		lifecycle.dispose();
 	});
+
+	it('restarts Network motion for an edge-only refresh', async () => {
+		const { graph, lifecycle } = createNetworkFixture();
+		await lifecycle.rebuild();
+		const connected = graph.copy();
+		connected.addEdge('a', 'b');
+		vi.mocked(createWorkspaceRuntimeGraph).mockReturnValue(
+			connected as never,
+		);
+		await lifecycle.rebuild();
+		expect(D3ForceSimulation).toHaveBeenCalledTimes(2);
+		expect(
+			vi.mocked(lifecycle.getForceLayoutSimulation()!).start.mock.calls,
+		).toEqual([[new Set(['a', 'b'])]]);
+		lifecycle.dispose();
+	});
+
+	it.each(['off', 'stable', 'multilevel', 'free'])(
+		'preserves the %s layout after fit',
+		async (variant) => {
+			const { state, layout, lifecycle } = createNetworkFixture();
+			if (variant === 'off') state.enableForceLayout = false;
+			if (variant === 'stable') layout.stableLayout = true;
+			if (variant === 'multilevel')
+				layout.networkLayout = 'multilevel-stress';
+			if (variant === 'free') state.mode = 'free';
+			await lifecycle.rebuild();
+			expect(D3ForceSimulation).not.toHaveBeenCalled();
+			lifecycle.dispose();
+		},
+	);
 
 	it('starts group force dragging from displayed positions only when enabled', async () => {
 		const state = { ...createState(), enableForceLayout: true };

@@ -10,6 +10,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Added
 
+- With Force layout enabled, Network settles after opening and responds locally to dragging and link changes. Stable and Multilevel stress retain their initial placement. Large networks can compute repulsion in a worker.
+
 - Sigma draws parallel links as smooth quadratic curves with tangent arrows and full-width antialiased strokes. With automatic label avoidance enabled, labels try another side before covering nearby nodes.
 
 - Sigma Network charts now default to G6-style curves for parallel relationships. Opposite directions remain independently selectable. Choose Straight to restore the earlier appearance.

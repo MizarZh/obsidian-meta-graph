@@ -83,6 +83,7 @@ interface RendererLifetimeToken {
 
 export class WorkspaceRendererLifecycle {
 	private currentRenderer: GraphRenderer | undefined;
+	private currentChartId?: string;
 	private currentRendererMode?: WorkspaceState['mode'];
 	private rendererHost: HTMLDivElement | undefined;
 	private unbindEvents: (() => void) | undefined;
@@ -521,6 +522,20 @@ export class WorkspaceRendererLifecycle {
 		}
 
 		const firstRender = !this.currentRenderer || progressiveFirstRender;
+		// Compare before setGraph replaces the displayed topology. Snapshot
+		// positions also retain removed nodes, so they cannot detect re-entry.
+		const interactive = isInteractiveNetwork(state);
+		const changedNodes =
+			interactive &&
+			this.currentRenderer &&
+			!progressiveFirstRender &&
+			this.currentRendererMode === state.mode &&
+			this.currentChartId === state.activeChartId &&
+			!forceLayout
+				? changedNetworkNodes(this.currentRenderer.runtimeGraph, graph)
+				: undefined;
+		const startNetworkMotion =
+			interactive && (!changedNodes || changedNodes.size > 0);
 		const rendererStartedAt = performance.now();
 		if (this.currentRenderer) {
 			this.unbindEvents?.();
@@ -574,6 +589,7 @@ export class WorkspaceRendererLifecycle {
 			this.currentRendererMode = state.mode;
 			this.unbindEvents = this.options.bindEvents(nextRenderer);
 		}
+		this.currentChartId = state.activeChartId;
 		this.options.recordPerformance?.(
 			'render.apply',
 			performance.now() - rendererStartedAt,
@@ -616,6 +632,18 @@ export class WorkspaceRendererLifecycle {
 				this.currentRenderer.fit({ layoutReference: true });
 			else this.currentRenderer.fit();
 		}
+		// The simulation captures viewport bounds, so fit before starting it.
+		if (startNetworkMotion && version === this.renderVersion) {
+			const latest = this.options.readState();
+			if (
+				latest.activeChartId === state.activeChartId &&
+				isInteractiveNetwork(latest) &&
+				isForceSimulationRenderer(this.currentRenderer)
+			)
+				this.getOrCreateForceLayoutSimulation(
+					this.currentRenderer,
+				).start(changedNodes);
+		}
 		this.setDebugState(() => ({
 			status: 'rendered',
 			mode: state.mode,
@@ -650,6 +678,7 @@ export class WorkspaceRendererLifecycle {
 		} finally {
 			this.currentRenderer = undefined;
 			this.currentRendererMode = undefined;
+			this.currentChartId = undefined;
 			this.rendererHost?.remove();
 			this.rendererHost = undefined;
 		}
@@ -739,6 +768,43 @@ export class WorkspaceRendererLifecycle {
 		}
 		this.options.setRendererDebugState(createState());
 	}
+}
+
+function isInteractiveNetwork(state: WorkspaceState): boolean {
+	return (
+		state.mode === 'graph' &&
+		state.enableForceLayout &&
+		getModeCapabilities(state.mode).usesExternal2DForceSimulation &&
+		getNetworkLayout(state) === 'force-atlas' &&
+		!isStableNetworkEnabled(state)
+	);
+}
+
+// Only warm affected neighborhoods for an incremental change. Removed
+// edges contribute their surviving endpoints so those nodes can relax.
+function changedNetworkNodes(
+	previous: RuntimeGraph,
+	next: RuntimeGraph,
+): Set<string> {
+	const changed = new Set<string>();
+	next.forEachNode((id) => {
+		if (!previous.hasNode(id)) changed.add(id);
+	});
+	const collect = (from: RuntimeGraph, to: RuntimeGraph) => {
+		from.forEachEdge((id, _edge, source, target) => {
+			if (
+				to.hasEdge(id) &&
+				to.source(id) === source &&
+				to.target(id) === target
+			)
+				return;
+			if (next.hasNode(source)) changed.add(source);
+			if (next.hasNode(target)) changed.add(target);
+		});
+	};
+	collect(previous, next);
+	collect(next, previous);
+	return changed;
 }
 
 function canRenderProjection(state: WorkspaceState): boolean {
