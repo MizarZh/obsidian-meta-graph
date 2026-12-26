@@ -191,10 +191,7 @@ export class WorkspaceIndexService {
 		const records = changedFiles.map((file) =>
 			indexer.buildFileRecord(file, entry.filePaths),
 		);
-		for (const record of records) {
-			applyRecordDelta(entry, record);
-		}
-		finalizeRecordBatch(entry, records);
+		applyRecordBatch(entry, records);
 		// Do not acknowledge a newer invalidation, even for the same TFile.
 		if (revision === this.revision) {
 			for (const record of records) entry.dirtyFiles.delete(record.path);
@@ -253,23 +250,60 @@ function applyRecordDelta(
 	incrementValues(entry.domainCounts, record.node.domains);
 }
 
-function finalizeRecordBatch(
+function applyRecordBatch(
 	entry: WorkspaceIndexCacheEntry,
 	records: readonly MetadataIndexRecord[],
 ): void {
-	if (records.length === 0) return;
-	const changedPaths = new Set(records.map((record) => record.path));
-	entry.snapshot.unresolvedLinks = entry.snapshot.unresolvedLinks
-		.filter((link) => !changedPaths.has(normalizePath(link.sourcePath)))
-		.concat(records.flatMap((record) => record.unresolvedLinks));
-	entry.snapshot.metadataSources = entry.snapshot.metadataSources
-		.filter((source) => !changedPaths.has(normalizePath(source.path)))
-		.concat(records.flatMap((record) => record.metadataSources));
-	entry.snapshot.availableTags = [...entry.tagCounts.keys()].sort(
-		(left, right) => left.localeCompare(right),
-	);
-	entry.snapshot.availableDomains = [...entry.domainCounts.keys()].sort(
-		(left, right) => left.localeCompare(right),
+	let updateLinks = false;
+	let updateSources = false;
+	let updateTags = false;
+	let updateDomains = false;
+	for (const record of records) {
+		const previous = entry.records.get(record.path);
+		updateLinks ||= !!(
+			record.unresolvedLinks.length || previous?.unresolvedLinks.length
+		);
+		updateSources ||= !!(
+			record.metadataSources.length || previous?.metadataSources.length
+		);
+		updateTags ||=
+			!previous || !sameValues(record.node.tags, previous.node.tags);
+		updateDomains ||=
+			!previous ||
+			!sameValues(record.node.domains, previous.node.domains);
+		applyRecordDelta(entry, record);
+	}
+	const changedPaths =
+		updateLinks || updateSources
+			? new Set(records.map((record) => record.path))
+			: undefined;
+	if (updateLinks && changedPaths) {
+		entry.snapshot.unresolvedLinks = entry.snapshot.unresolvedLinks
+			.filter((link) => !changedPaths.has(normalizePath(link.sourcePath)))
+			.concat(records.flatMap((record) => record.unresolvedLinks));
+	}
+	if (updateSources && changedPaths) {
+		entry.snapshot.metadataSources = entry.snapshot.metadataSources
+			.filter((source) => !changedPaths.has(normalizePath(source.path)))
+			.concat(records.flatMap((record) => record.metadataSources));
+	}
+	if (updateTags)
+		entry.snapshot.availableTags = [...entry.tagCounts.keys()].sort(
+			(left, right) => left.localeCompare(right),
+		);
+	if (updateDomains)
+		entry.snapshot.availableDomains = [...entry.domainCounts.keys()].sort(
+			(left, right) => left.localeCompare(right),
+		);
+}
+
+function sameValues(
+	left: readonly string[],
+	right: readonly string[],
+): boolean {
+	return (
+		left.length === right.length &&
+		left.every((value, i) => value === right[i])
 	);
 }
 

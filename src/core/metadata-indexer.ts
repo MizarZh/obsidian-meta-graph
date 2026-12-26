@@ -22,6 +22,10 @@ import type {
 } from '@/core/types';
 import { normalizeTags } from '@/core/tags';
 
+const compareMetadata = new Intl.Collator(undefined, {
+	sensitivity: 'base',
+}).compare;
+
 export class MetadataIndexer {
 	private readonly resolver: ObsidianLinkResolver;
 
@@ -142,20 +146,15 @@ export class MetadataIndexer {
 	): KnowledgeNode {
 		const frontmatter = asFrontmatter(cache?.frontmatter);
 		const metadataFields = Object.keys(frontmatter ?? {}).sort(
-			(left, right) =>
-				left.localeCompare(right, undefined, { sensitivity: 'base' }),
+			compareMetadata,
 		);
 		const links = uniqueStrings([
 			...(cache?.links ?? []).map((link) => link.link),
 			...(cache?.frontmatterLinks ?? []).map((link) => link.link),
-		]).sort((left, right) =>
-			left.localeCompare(right, undefined, { sensitivity: 'base' }),
-		);
+		]).sort(compareMetadata);
 		const embeds = uniqueStrings(
 			(cache?.embeds ?? []).map((embed) => embed.link),
-		).sort((left, right) =>
-			left.localeCompare(right, undefined, { sensitivity: 'base' }),
-		);
+		).sort(compareMetadata);
 		const tags = normalizeTags([
 			...toStringArray(frontmatter?.tags),
 			...(cache?.tags ?? []).map((tag) => tag.tag),

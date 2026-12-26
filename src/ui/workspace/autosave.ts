@@ -1,11 +1,18 @@
 import type { MetaGraphDocument, WorkspaceState } from '@/core/types';
 import { serializeMetaGraphState } from '@/workspace/meta-graph-model';
 
-const INTERACTION_KEYS = new Set<keyof WorkspaceState>([
+const TRANSIENT_KEYS = new Set<keyof WorkspaceState>([
 	'selectedNodeId',
 	'selectedEdgeId',
 	'selectedGroupId',
 	'hoveredNodeId',
+	// Index refresh results are absent from both document and session data.
+	// Pruning a file or a group override also changes charts, which must save.
+	'projection',
+	'availableFolders',
+	'availableTags',
+	'availableDomains',
+	'layoutRevision',
 ]);
 
 export function isWorkspaceInteractionOnlyChange(
@@ -17,9 +24,21 @@ export function isWorkspaceInteractionOnlyChange(
 		...Object.keys(previous),
 		...Object.keys(next),
 	] as Array<keyof WorkspaceState>);
-	return [...keys].every(
-		(key) => INTERACTION_KEYS.has(key) || next[key] === previous[key],
-	);
+	for (const key of keys) {
+		if (TRANSIENT_KEYS.has(key) || next[key] === previous[key]) continue;
+		// A refresh can rebind these mirrors to the same persisted chart.
+		if (
+			(key === 'curated' || key === 'grouping') &&
+			next.charts === previous.charts
+		) {
+			const active = next.charts.find(
+				(chart) => chart.id === next.activeChartId,
+			);
+			if (active && next[key] === active[key]) continue;
+		}
+		return false;
+	}
+	return true;
 }
 
 interface AutoSaveTimers {
@@ -56,7 +75,9 @@ export class WorkspaceAutoSave<DocumentType = MetaGraphDocument> {
 		this.pendingState = state;
 		this.clearTimer();
 		this.timer = this.timers.setTimeout(() => {
-			void this.flush().catch(this.onError);
+			this.timer = undefined;
+			// The active writer drains pending edits and owns its error report.
+			if (!this.inFlight) void this.flush().catch(this.onError);
 		}, this.delayMs);
 	}
 
@@ -94,7 +115,12 @@ export class WorkspaceAutoSave<DocumentType = MetaGraphDocument> {
 				}
 			} catch (error) {
 				// A newer edit takes precedence over the failed snapshot.
-				this.pendingState ??= state;
+				if (!this.pendingState) {
+					this.pendingState = state;
+				} else if (this.timer === undefined) {
+					// Only rearm a newer edit whose debounce already expired.
+					this.schedule(this.pendingState);
+				}
 				throw error;
 			}
 		}

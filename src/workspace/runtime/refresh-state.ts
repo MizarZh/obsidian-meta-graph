@@ -15,15 +15,19 @@ export function applyWorkspaceIndexSnapshotToState(
 	indexSnapshot: WorkspaceIndexSnapshot,
 	forceLayout: boolean,
 ): WorkspaceState {
-	const charts = pruneMissingCuratedFiles(
+	const pruned = pruneMissingCuratedFiles(
 		state.charts,
-		new Set(indexSnapshot.index.nodes.keys()),
-	).map((chart) => {
+		indexSnapshot.index.nodes,
+	);
+	let charts = pruned;
+	pruned.forEach((chart, index) => {
 		const grouping = cleanGroupingOverrides(
 			chart.grouping,
 			indexSnapshot.index.nodes,
 		);
-		return grouping === chart.grouping ? chart : { ...chart, grouping };
+		if (grouping === chart.grouping) return;
+		if (charts === pruned) charts = pruned.slice();
+		charts[index] = { ...chart, grouping };
 	});
 	const activeChart = charts.find(
 		(chart) => chart.id === state.activeChartId,

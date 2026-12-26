@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { isWorkspaceInteractionOnlyChange } from '@/ui/workspace/autosave';
+import { describe, expect, it, vi } from 'vitest';
 import type { GraphProjection, KnowledgeIndex } from '@/core/types';
 import {
 	applyWorkspaceIndexSnapshotToState,
@@ -15,6 +16,35 @@ import { setActiveChartTypeInState } from '@/workspace/state/chart-state';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
 
 describe('workspace refresh state', () => {
+	it('refreshes index and projection without enumerating paths or scheduling a document save', () => {
+		const state = addCuratedFileInState(
+			createWorkspaceState(100),
+			'Existing.md',
+		).state;
+		const index = createIndex(['Existing.md']);
+		const keys = vi.spyOn(index.nodes, 'keys');
+		const snapshot = {
+			index,
+			unresolvedLinks: [],
+			metadataSources: [],
+			availableFolders: ['Folder'],
+			availableTags: ['tag'],
+			availableDomains: ['domain'],
+		};
+		const refreshed = applyWorkspaceIndexSnapshotToState(
+			state,
+			snapshot,
+			true,
+		);
+		const projected = applyWorkspaceProjectionToState(
+			refreshed,
+			createProjection(['Existing.md']),
+		);
+		expect(keys).not.toHaveBeenCalled();
+		expect(projected.charts).toBe(state.charts);
+		expect(isWorkspaceInteractionOnlyChange(projected, state)).toBe(true);
+	});
+
 	it('applies index metadata and prunes missing curated files', () => {
 		const state = addCuratedFileInState(
 			createWorkspaceState(100),
@@ -35,6 +65,7 @@ describe('workspace refresh state', () => {
 			true,
 		);
 
+		expect(isWorkspaceInteractionOnlyChange(nextState, state)).toBe(false);
 		expect(nextState.curated.files).toEqual([]);
 		expect(nextState.layoutRevision).toBe(state.layoutRevision + 1);
 		expect(nextState.availableFolders).toEqual(['Folder']);
@@ -62,6 +93,7 @@ describe('workspace refresh state', () => {
 			},
 			false,
 		);
+		expect(isWorkspaceInteractionOnlyChange(next, state)).toBe(false);
 		expect(next.grouping.overrides).toEqual({});
 		expect(
 			next.charts.find((chart) => chart.id === next.activeChartId)

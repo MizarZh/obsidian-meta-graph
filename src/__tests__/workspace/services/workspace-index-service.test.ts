@@ -9,6 +9,26 @@ beforeAll(async () => {
 });
 
 describe('workspace index service', () => {
+	it('preserves base-sensitive locale order for fields, links and embeds', async () => {
+		const file = createFile('Note.md');
+		const values = ['Zulu', 'éclair', 'Eclair', 'alpha', '中文', 'Alpha'];
+		const references = values.map((link) => ({ link }));
+		const { app } = createApp([file], () => ({
+			frontmatter: Object.fromEntries(values.map((key) => [key, true])),
+			links: references,
+			embeds: references,
+		}));
+		const snapshot = await new WorkspaceIndexService(app).read(false, []);
+		const expected = [...values].sort((left, right) =>
+			left.localeCompare(right, undefined, { sensitivity: 'base' }),
+		);
+		expect(snapshot.index.nodes.get(file.path)).toMatchObject({
+			metadataFields: expected,
+			links: expected,
+			embeds: expected,
+		});
+	});
+
 	it('detects empty notes and updates their status when body content changes', async () => {
 		const files = [
 			'Zero.md',
@@ -259,6 +279,38 @@ describe('workspace index service', () => {
 		expect(second).not.toBe(first);
 		expect(third).toBe(second);
 		expect(getMarkdownFiles).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps unrelated metadata arrays and clears entries when their source changes', async () => {
+		const source = createFile('Source.md');
+		const body = createFile('Body.md');
+		let linked = true;
+		const { app } = createApp([source, body], (file) =>
+			file === source && linked
+				? { frontmatter: { related: '[[Missing]]' } }
+				: null,
+		);
+		const service = new WorkspaceIndexService(app);
+		service.setLargeVaultMode('on');
+		const {
+			metadataSources,
+			unresolvedLinks,
+			availableTags,
+			availableDomains,
+		} = await service.read(false, ['related']);
+		expect(metadataSources).toHaveLength(1);
+		expect(unresolvedLinks).toHaveLength(1);
+		service.invalidateFile(body);
+		const snapshot = await service.read(false, ['related']);
+		expect(snapshot.availableTags).toBe(availableTags);
+		expect(snapshot.availableDomains).toBe(availableDomains);
+		expect(snapshot.metadataSources).toBe(metadataSources);
+		expect(snapshot.unresolvedLinks).toBe(unresolvedLinks);
+		linked = false;
+		service.invalidateFile(source);
+		const cleared = await service.read(false, ['related']);
+		expect(cleared.metadataSources).toEqual([]);
+		expect(cleared.unresolvedLinks).toEqual([]);
 	});
 
 	it('reindexes only a changed file in Large Vault mode', async () => {

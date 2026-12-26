@@ -220,6 +220,47 @@ describe('WorkspaceAutoSave', () => {
 		expect(onSave).toHaveBeenLastCalledWith(serializeMetaGraphState(state));
 	});
 
+	it.each([false, true])(
+		'resumes an expired debounce once after a slow failure (second write fails: %s)',
+		async (secondFails) => {
+			vi.useFakeTimers();
+			const state = createWorkspaceState(200);
+			let fail!: (error: Error) => void;
+			const first = new Promise<void>((_resolve, reject) => {
+				fail = reject;
+			});
+			const error = new Error('Disk unavailable');
+			const onSave = vi
+				.fn<(document: MetaGraphDocument) => Promise<void>>()
+				.mockReturnValueOnce(first);
+			if (secondFails) onSave.mockRejectedValue(error);
+			else onSave.mockResolvedValue(undefined);
+			const onError = vi.fn();
+			const saver = new WorkspaceAutoSave(
+				onSave,
+				350,
+				timerHost(),
+				serializeMetaGraphState,
+				onError,
+			);
+			saver.initialize(state);
+			saver.schedule({ ...state, activeConnectionField: 'related' });
+			await vi.advanceTimersByTimeAsync(350);
+			const latest = { ...state, activeConnectionField: 'latest' };
+			saver.schedule(latest);
+			await vi.advanceTimersByTimeAsync(350);
+			expect(onSave).toHaveBeenCalledOnce();
+			fail(error);
+			await vi.advanceTimersByTimeAsync(3500);
+			expect(onError).toHaveBeenCalledTimes(secondFails ? 2 : 1);
+			expect(onSave).toHaveBeenCalledTimes(2);
+			expect(onSave).toHaveBeenLastCalledWith(
+				serializeMetaGraphState(latest),
+			);
+			expect(vi.getTimerCount()).toBe(0);
+		},
+	);
+
 	it('keeps newer edits when an in-flight save fails', async () => {
 		vi.useFakeTimers();
 		const state = createWorkspaceState(200);

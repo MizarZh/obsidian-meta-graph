@@ -263,7 +263,7 @@ export function updateCuratedFilePathInState(
 
 export function pruneMissingCuratedFiles(
 	charts: MetaGraphChart[],
-	existingPaths: Set<string>,
+	existingPaths: Pick<ReadonlySet<NodeId>, 'has'>,
 ): MetaGraphChart[] {
 	let changed = false;
 	const nextCharts = charts.map((chart) => {
@@ -345,7 +345,7 @@ function renameGroupOverride(
 
 function pruneGroupOverrides(
 	chart: MetaGraphChart,
-	existingPaths: ReadonlySet<NodeId>,
+	existingPaths: Pick<ReadonlySet<NodeId>, 'has'>,
 ): MetaGraphChart['grouping'] {
 	if (chart.type === 'cube') {
 		return chart.grouping;
