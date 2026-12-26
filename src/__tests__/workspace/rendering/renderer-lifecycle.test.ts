@@ -679,43 +679,54 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(beginGroupDrag).toHaveBeenCalledOnce();
 	});
 
-	it('creates a progressive first frame before large graph layout', async () => {
-		const state = createState();
-		const renderer = createRenderer();
-		const yieldToMainThread = vi.fn(async () => undefined);
-		vi.mocked(createWorkspaceRuntimeGraph).mockReturnValue({
-			order: 200,
-			size: 0,
-			nodes: () => ['a'],
-		} as never);
-		vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(renderer);
+	it.each(['graph', 'arc'] as const)(
+		'times the first large %s frame around layout',
+		async (mode) => {
+			const state = { ...createState(), mode };
+			const renderer = createRenderer();
+			const yieldToMainThread = vi.fn(async () => undefined);
+			vi.mocked(createWorkspaceRuntimeGraph).mockReturnValue({
+				order: 200,
+				size: 0,
+				nodes: () => ['a'],
+			} as never);
+			vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(renderer);
 
-		const lifecycle = new WorkspaceRendererLifecycle({
-			readState: () => state,
-			readCanvas: () => createTestCanvas(),
-			readLayoutSnapshot: () => createLayoutSnapshot(),
-			readContainerSize: () => ({ width: 800, height: 600 }),
-			waitForCanvasSize: async () => true,
-			bindEvents: () => vi.fn(),
-			syncRendererGroups: vi.fn(),
-			setRendererDebugState: vi.fn(),
-			isLargeVaultModeActive: () => true,
-			yieldToMainThread,
-		});
+			const lifecycle = new WorkspaceRendererLifecycle({
+				readState: () => state,
+				readCanvas: () => createTestCanvas(),
+				readLayoutSnapshot: () => createLayoutSnapshot(),
+				readContainerSize: () => ({ width: 800, height: 600 }),
+				waitForCanvasSize: async () => true,
+				bindEvents: () => vi.fn(),
+				syncRendererGroups: vi.fn(),
+				setRendererDebugState: vi.fn(),
+				isLargeVaultModeActive: () => true,
+				yieldToMainThread,
+			});
 
-		await lifecycle.rebuild();
+			await lifecycle.rebuild();
 
-		expect(createWorkspaceGraphRenderer).toHaveBeenCalledOnce();
-		expect(
-			vi.mocked(createWorkspaceGraphRenderer).mock.invocationCallOrder[0],
-		).toBeLessThan(
-			vi.mocked(applyStableLayout).mock.invocationCallOrder[0] ?? 0,
-		);
-		expect(renderer.setGraph).toHaveBeenCalledWith(
-			vi.mocked(createWorkspaceRuntimeGraph).mock.results[0]?.value,
-		);
-		expect(yieldToMainThread).toHaveBeenCalled();
-	});
+			expect(createWorkspaceGraphRenderer).toHaveBeenCalledOnce();
+			const layout = vi.mocked(applyStableLayout).mock;
+			expect(layout.calls[0]?.[3]).toMatchObject({
+				useLayoutWorker: true,
+			});
+			const renderOrder = vi.mocked(createWorkspaceGraphRenderer).mock
+				.invocationCallOrder[0];
+			const layoutOrder = layout.invocationCallOrder[0] ?? 0;
+			if (mode === 'graph') {
+				expect(renderOrder).toBeGreaterThan(layoutOrder);
+			} else {
+				expect(renderOrder).toBeLessThan(layoutOrder);
+				expect(renderer.setGraph).toHaveBeenCalledWith(
+					vi.mocked(createWorkspaceRuntimeGraph).mock.results[0]
+						?.value,
+				);
+			}
+			expect(yieldToMainThread).toHaveBeenCalled();
+		},
+	);
 
 	it('creates a cube renderer for an empty projection', async () => {
 		const state = {

@@ -375,9 +375,12 @@ export class WorkspaceRendererLifecycle {
 			container: this.options.readContainerSize(),
 			runtimeGraph: serializeRuntimeGraph(graph),
 		}));
+		// Network solvers mutate the seed graph in place. Attaching a renderer
+		// now would expose the seed circle and every intermediate worker update.
 		let progressiveFirstRender = false;
 		if (
 			!this.currentRenderer &&
+			state.mode !== 'graph' &&
 			!state.timeline.enabled &&
 			(this.options.isLargeVaultModeActive?.() ?? false) &&
 			graph.order >= 200

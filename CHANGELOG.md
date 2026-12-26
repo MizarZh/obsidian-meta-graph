@@ -34,6 +34,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Fixed
 
+- Large Network views wait for initial placement before drawing, so the seed circle and intermediate layout jumps stay off screen.
+
 - Fixed detached node badges in large Sigma flowcharts when the layout replaces preview links with routed segments.
 
 - A newer edit queued during a slow, failed save gets another automatic save attempt after its debounce expires.
