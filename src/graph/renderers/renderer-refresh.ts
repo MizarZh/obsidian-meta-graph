@@ -28,7 +28,10 @@ export function setRendererManualLayout(
 	renderer.setManualLayout(manualLayout);
 }
 
-export function refreshRendererGraphStyles(renderer: GraphRenderer): void {
+export function refreshRendererGraphStyles(
+	renderer: GraphRenderer,
+	changedNodeIds?: readonly string[],
+): void {
 	if (isForce3DRenderer(renderer)) {
 		renderer.refreshGraphStyles();
 		return;
@@ -38,7 +41,8 @@ export function refreshRendererGraphStyles(renderer: GraphRenderer): void {
 		return;
 	}
 	if (isPlanarRenderer(renderer)) {
-		renderer.refreshGraphStyles();
+		if (changedNodeIds?.length === 0) return;
+		renderer.refreshGraphStyles(changedNodeIds);
 	}
 }
 

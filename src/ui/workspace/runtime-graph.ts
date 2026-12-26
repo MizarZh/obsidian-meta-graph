@@ -40,6 +40,7 @@ import {
 } from '@/graph/styles/style-rules';
 
 interface RuntimeVisibilityIndex {
+	revision: number;
 	edgeIdsByNode: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -50,60 +51,30 @@ export interface RuntimeVisibilityChanges {
 
 const visibilityIndexes = new WeakMap<RuntimeGraph, RuntimeVisibilityIndex>();
 
-export function createWorkspaceRuntimeGraph(
-	projection: GraphProjection,
-	positions: ReadonlyMap<string, GraphPosition>,
-	state: WorkspaceState,
-	palette: GraphPalette,
-): RuntimeGraph {
-	const graph = new GraphologyAdapter(
-		palette,
-		getActiveDefaultNodeStyle(state, palette.node),
-		{
-			...getActiveDefaultLinkStyle(state, palette.edge),
-			arrowStyle: getActiveDefaultLinkArrowStyle(state),
-			opacity: getActiveDefaultLinkOpacity(state),
-			arrowSize: getActiveDefaultLinkArrowSize(state),
-		},
-		getActiveNodeStyleRules(state),
-		getActiveLinkStyleRules(state),
-		resolveNodeStyleContexts(projection.nodes, state.grouping),
-		{
-			...getActivePlainLinkStyle(state, palette.mutedEdge),
-			arrowStyle: getActivePlainLinkArrowStyle(state),
-			opacity: getActivePlainLinkOpacity(state),
-			arrowSize: getActivePlainLinkArrowSize(state),
-		},
-		getActiveUnresolvedNodeStyle(state, palette.mutedNode),
-		{
-			...getActiveUnresolvedLinkStyle(state, palette.mutedEdge),
-			arrowStyle: getActiveUnresolvedLinkArrowStyle(state),
-			opacity: getActiveUnresolvedLinkOpacity(state),
-			arrowSize: getActiveUnresolvedLinkArrowSize(state),
-		},
-	).fromProjection(projection, positions);
-	if (hasFlowTextNodes(state)) {
-		graph.forEachNode((_id, node) => {
-			node.flowTextBox = createFlowTextBox(
-				node.label,
-				state,
-				(text) => text.length * state.labelSize * 0.6,
-			);
-		});
-		graph.forEachEdge((_id, edge) => {
-			edge.flowTextBoxEdge = true;
-		});
+// Only direct edges can be reused. Routed layouts may replace edges with
+// segments, and tracing changes their opacity outside the normal style rules.
+const edgeBaselines = new WeakMap<
+	RuntimeGraph,
+	{
+		edges: GraphProjection['edges'];
+		signature: string;
+		visibility: number;
 	}
-	applyGraphTrace(graph, projection, state.trace);
-	return graph;
+>();
+
+function mergeEnabled(state: WorkspaceState): boolean {
+	return (
+		(state.mode === 'graph' || state.mode === 'free') &&
+		!!state.mergeReciprocalEdges &&
+		!state.trace
+	);
 }
 
-export function syncWorkspaceRuntimeGraphStyles(
-	graph: RuntimeGraph,
+function readRuntimeStyles(
 	projection: GraphProjection,
 	state: WorkspaceState,
 	palette: GraphPalette,
-): void {
+) {
 	const defaultNodeStyle = getActiveDefaultNodeStyle(state, palette.node);
 	const defaultLinkStyle = {
 		...getActiveDefaultLinkStyle(state, palette.edge),
@@ -129,11 +100,109 @@ export function syncWorkspaceRuntimeGraphStyles(
 	};
 	const nodeRules = getActiveNodeStyleRules(state);
 	const linkRules = getActiveLinkStyleRules(state);
-	const nodeStyleContexts = resolveNodeStyleContexts(
-		projection.nodes,
-		state.grouping,
-	);
 
+	const nodeStyleContexts = nodeRules.some((rule) => rule.field === 'group')
+		? resolveNodeStyleContexts(projection.nodes, state.grouping)
+		: undefined;
+	const edgeSignature =
+		!state.trace && (state.mode === 'graph' || state.mode === 'free')
+			? JSON.stringify([
+					mergeEnabled(state),
+					defaultLinkStyle,
+					plainLinkStyle,
+					unresolvedLinkStyle,
+					linkRules,
+					palette.edge,
+				])
+			: undefined;
+	return {
+		defaultNodeStyle,
+		defaultLinkStyle,
+		plainLinkStyle,
+		unresolvedNodeStyle,
+		unresolvedLinkStyle,
+		nodeRules,
+		linkRules,
+		nodeStyleContexts,
+		edgeSignature,
+	};
+}
+
+function rememberEdgeStyles(
+	graph: RuntimeGraph,
+	projection: GraphProjection,
+	signature: string | undefined,
+) {
+	if (signature === undefined) edgeBaselines.delete(graph);
+	else
+		edgeBaselines.set(graph, {
+			edges: projection.edges,
+			signature,
+			visibility: runtimeVisibilityRevision(graph),
+		});
+}
+
+export function createWorkspaceRuntimeGraph(
+	projection: GraphProjection,
+	positions: ReadonlyMap<string, GraphPosition>,
+	state: WorkspaceState,
+	palette: GraphPalette,
+): RuntimeGraph {
+	const styles = readRuntimeStyles(projection, state, palette);
+	const graph = new GraphologyAdapter(
+		palette,
+		styles.defaultNodeStyle,
+		styles.defaultLinkStyle,
+		styles.nodeRules,
+		styles.linkRules,
+		styles.nodeStyleContexts,
+		styles.plainLinkStyle,
+		styles.unresolvedNodeStyle,
+		styles.unresolvedLinkStyle,
+	).fromProjection(projection, positions, mergeEnabled(state));
+	rememberEdgeStyles(graph, projection, styles.edgeSignature);
+	if (hasFlowTextNodes(state)) {
+		graph.forEachNode((_id, node) => {
+			node.flowTextBox = createFlowTextBox(
+				node.label,
+				state,
+				(text) => text.length * state.labelSize * 0.6,
+			);
+		});
+		graph.forEachEdge((_id, edge) => {
+			edge.flowTextBoxEdge = true;
+		});
+	} else if (state.mode === 'flow') {
+		graph.forEachNode((_id, node) => {
+			node.flowLabel = true;
+		});
+	}
+	applyGraphTrace(graph, projection, state.trace);
+	return graph;
+}
+
+/** Return the exact color/opacity writes, or undefined when other attributes
+ * may have affected geometry, visibility, routing or interaction state. */
+export function syncWorkspaceRuntimeGraphStyles(
+	graph: RuntimeGraph,
+	projection: GraphProjection,
+	state: WorkspaceState,
+	palette: GraphPalette,
+): string[] | undefined {
+	const {
+		defaultNodeStyle,
+		defaultLinkStyle,
+		plainLinkStyle,
+		unresolvedNodeStyle,
+		unresolvedLinkStyle,
+		nodeRules,
+		linkRules,
+		nodeStyleContexts,
+		edgeSignature,
+	} = readRuntimeStyles(projection, state, palette);
+	let visibilityChanged = false;
+	let paintChanges: string[] | undefined =
+		edgeSignature === undefined ? undefined : [];
 	for (const node of projection.nodes) {
 		if (!graph.hasNode(node.id)) {
 			continue;
@@ -145,15 +214,44 @@ export function syncWorkspaceRuntimeGraphStyles(
 			defaultNodeStyle,
 			unresolvedNodeStyle,
 			palette,
-			nodeStyleContexts.get(node.id),
+			nodeStyleContexts?.get(node.id),
 		);
+		const current = graph.getNodeAttributes(node.id);
+		const hidden = projection.hiddenNodeIds?.has(node.id) ?? false;
+		if (current.hidden !== hidden) visibilityChanged = true;
+		if (
+			current.type !== style.type ||
+			current.size !== style.size ||
+			current.kind !== node.kind ||
+			current.isEmpty !== node.isEmpty ||
+			current.hidden !== hidden
+		) {
+			paintChanges = undefined;
+		} else if (
+			current.color === style.color &&
+			current.opacity === style.opacity
+		) {
+			continue;
+		}
+		paintChanges?.push(node.id);
 		graph.mergeNodeAttributes(node.id, {
 			...style,
 			kind: node.kind,
 			isEmpty: node.isEmpty,
-			hidden: projection.hiddenNodeIds?.has(node.id) ?? false,
+			hidden,
 		});
 	}
+
+	const baseline = edgeBaselines.get(graph);
+	if (
+		!visibilityChanged &&
+		baseline &&
+		baseline.edges === projection.edges &&
+		baseline.signature === edgeSignature &&
+		baseline.visibility === runtimeVisibilityRevision(graph) &&
+		graph.size === projection.edges.length
+	)
+		return paintChanges;
 
 	const segmentsByLogicalEdge = new Map<string, string[]>();
 	graph.forEachEdge((runtimeEdgeId, attributes) => {
@@ -225,8 +323,16 @@ export function syncWorkspaceRuntimeGraphStyles(
 			});
 		}
 	}
+	graph.setAttribute('mergeReciprocalEdges', mergeEnabled(state));
 	assignParallelEdgeLanes(graph);
 	applyGraphTrace(graph, projection, state.trace);
+	rememberEdgeStyles(graph, projection, edgeSignature);
+	return undefined;
+}
+
+// Timeline updates deliberately bypass Graphology attribute events.
+export function runtimeVisibilityRevision(graph: RuntimeGraph): number {
+	return visibilityIndexes.get(graph)?.revision ?? 0;
 }
 
 export function prepareWorkspaceRuntimeGraphVisibilityIndex(
@@ -241,7 +347,10 @@ export function prepareWorkspaceRuntimeGraphVisibilityIndex(
 			appendEdgeId(edgeIdsByNode, logicalTarget, edgeId);
 		}
 	});
-	visibilityIndexes.set(graph, { edgeIdsByNode });
+	visibilityIndexes.set(graph, {
+		edgeIdsByNode,
+		revision: runtimeVisibilityRevision(graph),
+	});
 }
 
 export function syncWorkspaceRuntimeGraphVisibility(
@@ -298,6 +407,7 @@ export function syncWorkspaceRuntimeGraphVisibility(
 			changedEdges.push(edgeId);
 		}
 	}
+	if (index && (changedNodes.length || changedEdges.length)) index.revision++;
 	const laneChanges = changedEdges.length
 		? assignParallelEdgeLanes(graph)
 		: [];

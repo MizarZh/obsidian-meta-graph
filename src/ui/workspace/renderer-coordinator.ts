@@ -96,13 +96,20 @@ export class WorkspaceRenderCoordinator {
 					nextState.projection,
 				);
 			} else if (plan.runtimeGraphSync === 'styles') {
-				syncWorkspaceRuntimeGraphStyles(
+				const paintChanges = syncWorkspaceRuntimeGraphStyles(
 					renderer.runtimeGraph,
 					nextState.projection,
 					nextState,
 					readGraphPalette(canvas),
 				);
-				refreshRendererGraphStyles(renderer);
+				refreshRendererGraphStyles(
+					renderer,
+					plan.syncGroupsBeforeRuntime ||
+						plan.syncDisplay ||
+						changes.graphVisibilityChanged
+						? undefined
+						: paintChanges,
+				);
 			}
 			if (plan.syncStyleBaseline) {
 				syncWorkspaceRenderBaselineStyles(this.baseline, nextState);

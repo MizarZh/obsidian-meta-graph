@@ -46,7 +46,9 @@ export interface PlanarRenderer {
 	): void;
 	setPalette(palette: GraphPalette): void;
 	refresh(): void;
-	refreshGraphStyles(): void;
+	/** IDs are supplied only after color/opacity merges on the live graph.
+	 * Undefined requires a full style refresh. */
+	refreshGraphStyles(changedNodeIds?: readonly string[]): void;
 	refreshGraphVisibility(changes: {
 		nodeIds: readonly string[];
 		edgeIds: readonly string[];
@@ -97,6 +99,7 @@ export interface PlanarRenderer {
 	setLabelTheme(labelTheme: LabelThemeConfig): void;
 	setLabelDensity(labelDensity: number): void;
 	setForceLabels(forceLabels: boolean): void;
+	setAvoidLabelOverlap(avoidLabelOverlap: boolean): void;
 	togglePinnedHover(nodeId: string): void;
 	clearPinnedHover(): void;
 	focusNode(nodeId: string): void;
