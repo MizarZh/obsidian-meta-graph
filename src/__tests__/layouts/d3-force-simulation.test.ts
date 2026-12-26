@@ -88,8 +88,8 @@ describe('D3ForceSimulation', () => {
 	it('does not interrupt a held node after four seconds', () => {
 		vi.useFakeTimers();
 		vi.stubGlobal('window', {
-			clearTimeout: globalThis.clearTimeout,
-			setTimeout: globalThis.setTimeout,
+			clearTimeout,
+			setTimeout,
 		});
 		const graph = new Graph<
 			RuntimeNodeAttributes,
@@ -122,8 +122,8 @@ describe('D3ForceSimulation', () => {
 	it('starts rebuilt simulations at interaction heat instead of full heat', () => {
 		vi.useFakeTimers();
 		vi.stubGlobal('window', {
-			clearTimeout: globalThis.clearTimeout,
-			setTimeout: globalThis.setTimeout,
+			clearTimeout,
+			setTimeout,
 		});
 		const graph = new Graph<
 			RuntimeNodeAttributes,
@@ -138,7 +138,7 @@ describe('D3ForceSimulation', () => {
 		const simulation = new D3ForceSimulation(graph, renderer);
 		simulation.start();
 
-		expect(readSimulationAlpha(simulation)).toBeCloseTo(0.12);
+		expect(readSimulationAlpha(simulation)).toBeCloseTo(0.22);
 		expect(renderer.beginForceMotion).toHaveBeenCalledOnce();
 	});
 
@@ -156,16 +156,16 @@ describe('D3ForceSimulation', () => {
 		const simulation = new D3ForceSimulation(graph, renderer);
 		const charge = readChargeForce(simulation);
 
-		expect(charge.strength()({ id: 'A' })).toBeCloseTo(-0.75);
+		expect(charge.strength()({ id: 'A' })).toBeCloseTo(-0.125);
 		expect(charge.distanceMin()).toBeCloseTo(0.625);
-		expect(charge.distanceMax()).toBeCloseTo(15);
+		expect(charge.distanceMax()).toBeCloseTo(7.5);
 	});
 
 	it('reprojects dragged nodes from viewport targets on ticks', () => {
 		vi.useFakeTimers();
 		vi.stubGlobal('window', {
-			clearTimeout: globalThis.clearTimeout,
-			setTimeout: globalThis.setTimeout,
+			clearTimeout,
+			setTimeout,
 		});
 		const graph = new Graph<
 			RuntimeNodeAttributes,
@@ -257,8 +257,8 @@ describe('D3ForceSimulation', () => {
 	it('restores the full-quality frame after consecutive stable ticks', () => {
 		vi.useFakeTimers();
 		vi.stubGlobal('window', {
-			clearTimeout: globalThis.clearTimeout,
-			setTimeout: globalThis.setTimeout,
+			clearTimeout,
+			setTimeout,
 		});
 		const graph = new Graph<
 			RuntimeNodeAttributes,
@@ -282,14 +282,14 @@ function createRenderer(
 		x: number;
 		y: number;
 	} = () => ({ x: 0, y: 0 }),
-): ForceSimulationRenderer {
+) {
 	return {
 		runtimeGraph: {} as never,
 		viewportToGraphPosition: vi.fn(viewportToGraph),
 		clearHeldBounds: vi.fn(),
 		beginForceMotion: vi.fn(),
 		endForceMotion: vi.fn(),
-	};
+	} satisfies ForceSimulationRenderer;
 }
 
 function readSimulationAlpha(simulation: D3ForceSimulation): number {

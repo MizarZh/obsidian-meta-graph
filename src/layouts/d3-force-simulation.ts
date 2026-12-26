@@ -1,7 +1,6 @@
 import {
 	forceCollide,
 	forceLink,
-	forceManyBody,
 	forceSimulation,
 	forceX,
 	forceY,
@@ -10,6 +9,7 @@ import {
 	type SimulationLinkDatum,
 	type SimulationNodeDatum,
 } from 'd3-force';
+import { createRepulsion, type Repulsion } from '@/layouts/force-repulsion';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import {
 	getPlanarPerformance,
@@ -34,6 +34,7 @@ interface ForceLink extends SimulationLinkDatum<ForceNode> {
 	source: string | ForceNode;
 	target: string | ForceNode;
 	isGroup?: boolean;
+	span?: number;
 }
 
 const COOLING_DELAY_MS = 12000;
@@ -42,6 +43,10 @@ const ALPHA_STOP_THRESHOLD = 0.0015;
 
 export class D3ForceSimulation {
 	private simulation?: Simulation<ForceNode, ForceLink>;
+	private repulsion?: Repulsion<ForceNode>;
+	private dragHeat = 0;
+	private lastPointerTime = 0;
+	private mobility?: Map<string, number>;
 	private nodes: ForceNode[] = [];
 	private readonly nodesById = new Map<string, ForceNode>();
 	private readonly neighborsById = new Map<string, Set<string>>();
@@ -52,6 +57,7 @@ export class D3ForceSimulation {
 		y: number;
 	};
 	private settleTimer?: number;
+	private physicsTimer?: number;
 	private stableFrameCount = 0;
 	private forceMotionActive = false;
 	private readonly draggedGroupNodes = new Set<string>();
@@ -74,27 +80,57 @@ export class D3ForceSimulation {
 		this.rebuild();
 	}
 
-	start(): void {
+	start(changedNodes?: ReadonlySet<string>): void {
 		this.ensureSimulation();
+		if (!this.draggedNodePosition && !this.draggedGroupNodes.size)
+			this.mobility = changedNodes
+				? this.localMobility(changedNodes)
+				: undefined;
 		(this.timerWindow ?? window).clearTimeout(this.settleTimer);
 		const simulation = this.simulation;
 		if (!simulation) {
 			return;
 		}
 		simulation
-			.alpha(Math.max(simulation.alpha(), 0.12))
-			.alphaTarget(
-				this.draggedNodePosition || this.draggedGroupNodes.size
-					? 0.12
-					: 0,
+			.alpha(
+				Math.max(
+					simulation.alpha(),
+					this.draggedNodePosition ? this.dragHeat : 0.22,
+				),
 			)
-			.restart();
+			.alphaTarget(
+				this.draggedNodePosition
+					? 0.19
+					: this.draggedGroupNodes.size
+						? 0.12
+						: 0,
+			);
+		this.resume();
 		this.stableFrameCount = 0;
 		if (!this.forceMotionActive) {
 			this.forceMotionActive = true;
 			this.renderer.beginForceMotion();
 		}
 		this.scheduleStop();
+	}
+
+	// Keep distant clusters at rest. A second ring transmits a weaker pull,
+	// while spatial neighbors still move aside as the pointer crosses them.
+	private localMobility(ids: Iterable<string>): Map<string, number> {
+		const first = new Set(ids);
+		const mobility = new Map<string, number>();
+		for (const id of first) {
+			mobility.set(id, 1);
+			for (const n of this.neighborsById.get(id) ?? [])
+				mobility.set(n, 1);
+		}
+		// Snapshot the first ring before appending the second.
+		for (const id of Array.from(mobility.keys())) {
+			for (const n of this.neighborsById.get(id) ?? []) {
+				if (!mobility.has(n)) mobility.set(n, 0.64);
+			}
+		}
+		return mobility;
 	}
 
 	drag(
@@ -106,6 +142,34 @@ export class D3ForceSimulation {
 		const node = this.nodesById.get(nodeId);
 		if (!node) {
 			return;
+		}
+		const now = performance.now();
+		const continuing = this.draggedNodePosition?.nodeId === nodeId;
+		if (!continuing) this.mobility = this.localMobility([nodeId]);
+		const dx = position.x - (node.x ?? position.x);
+		const dy = position.y - (node.y ?? position.y);
+		const distance =
+			this.spacing * Math.max(0.1, this.forceSettings.linkDistance / 100);
+		const step = Math.hypot(dx, dy) / distance;
+		if (step > 1) this.repulsion?.invalidate();
+		const speed =
+			(step * 16) /
+			(continuing ? Math.max(8, now - this.lastPointerTime) : 16);
+		this.dragHeat = 0.21 + Math.min(0.23, speed * 0.65);
+		this.lastPointerTime = now;
+		// Give linked nodes a bounded impulse along the pointer path, even
+		// before a stretched spring has time to propagate through the graph.
+		const gain =
+			Math.min(0.18, 0.055 / Math.max(step, 0.001)) *
+			Math.min(
+				1.5,
+				this.forceSettings.dragLinkForce * this.forceSettings.linkForce,
+			);
+		for (const id of this.neighborsById.get(nodeId) ?? []) {
+			const neighbor = this.nodesById.get(id);
+			if (!neighbor || neighbor.fx != null) continue;
+			neighbor.vx = (neighbor.vx ?? 0) + dx * gain;
+			neighbor.vy = (neighbor.vy ?? 0) + dy * gain;
 		}
 		this.draggedNodePosition = { nodeId, x: position.x, y: position.y };
 		this.draggedNodeViewportTarget = viewportPosition
@@ -119,7 +183,7 @@ export class D3ForceSimulation {
 		node.vy = 0;
 		this.start();
 		// Publish immediately; pointer tracking must not wait for a physics tick.
-		this.applyTick();
+		this.applyTick(false, node);
 	}
 
 	beginGroupDrag(
@@ -140,6 +204,7 @@ export class D3ForceSimulation {
 			node.vx = node.vy = 0;
 		}
 		if (!this.draggedGroupNodes.size) return;
+		this.mobility = undefined;
 		this.start();
 		this.applyTick();
 	}
@@ -170,7 +235,8 @@ export class D3ForceSimulation {
 				this.graph.setNodeAttribute(id, 'fixed', false);
 		}
 		this.draggedGroupNodes.clear();
-		this.simulation?.alphaTarget(0).restart();
+		this.simulation?.alphaTarget(0);
+		this.resume();
 		this.scheduleStop();
 	}
 
@@ -190,14 +256,22 @@ export class D3ForceSimulation {
 		if (this.draggedNodeViewportTarget?.nodeId === nodeId) {
 			this.draggedNodeViewportTarget = undefined;
 		}
-		this.simulation?.alphaTarget(0).restart();
+		this.simulation?.alphaTarget(0);
+		this.resume();
 		this.scheduleStop();
 	}
 
 	stop(): void {
 		(this.timerWindow ?? window).clearTimeout(this.settleTimer);
 		this.settleTimer = undefined;
+		if (this.physicsTimer !== undefined) {
+			(this.timerWindow ?? window).clearTimeout(this.physicsTimer);
+			this.physicsTimer = undefined;
+		}
 		this.simulation?.stop();
+		this.repulsion?.dispose();
+		this.repulsion = undefined;
+		this.mobility = undefined;
 		this.simulation = undefined;
 		for (const id of this.draggedGroupNodes) {
 			if (this.graph.hasNode(id))
@@ -222,6 +296,38 @@ export class D3ForceSimulation {
 			this.renderer.endForceMotion();
 		}
 		this.renderer.clearHeldBounds();
+	}
+
+	// Let small scenes run at display cadence. Large ones get a bounded
+	// tick budget and a yield between steps even when a frame overruns.
+	private resume(): void {
+		const simulation = this.simulation;
+		if (!simulation) return;
+		if (this.nodes.length < 1000) {
+			simulation.restart();
+			return;
+		}
+		if (this.physicsTimer !== undefined) return;
+		const host = this.timerWindow ?? window;
+		const period = this.nodes.length >= 4000 ? 40 : 1000 / 30;
+		const advance = () => {
+			if (this.simulation !== simulation) return;
+			this.physicsTimer = undefined;
+			const start = performance.now();
+			simulation.tick();
+			// Manual D3 ticks bypass events. Use the same publication and
+			// stopping logic as the built-in simulation timer.
+			simulation.on('tick')?.call(simulation);
+			if (
+				this.simulation === simulation &&
+				this.physicsTimer === undefined
+			)
+				this.physicsTimer = host.setTimeout(
+					advance,
+					Math.max(4, period - (performance.now() - start)),
+				);
+		};
+		this.physicsTimer = host.setTimeout(advance, 0);
 	}
 
 	private ensureSimulation(): void {
@@ -286,7 +392,13 @@ export class D3ForceSimulation {
 			addNeighbor(this.neighborsById, link.target, link.source);
 		}
 		const links: ForceLink[] = [
-			...graphLinks,
+			...graphLinks.map((link) => ({
+				...link,
+				span: linkSpan(
+					this.neighborsById.get(link.source)!,
+					this.neighborsById.get(link.target)!,
+				),
+			})),
 			...createGraphGroupLinks(
 				this.groupByNode,
 				this.nodesById.keys(),
@@ -300,12 +412,20 @@ export class D3ForceSimulation {
 		const center = getGraphCenter(this.nodes);
 		const distance =
 			Math.max(this.forceSettings.linkDistance / 100, 0.1) * this.spacing;
-		const centerStrength = this.forceSettings.centerForce * 0.006;
+		// Short-range repulsion leaves space between communities without
+		// pushing the whole graph beyond the original ForceAtlas viewport.
+		const centerStrength = this.forceSettings.centerForce * 0.004;
 		const linkStrength = Math.min(this.forceSettings.linkForce * 0.25, 1);
 		const repelStrength =
-			-this.forceSettings.repelForce * distance * distance * 0.012;
+			-this.forceSettings.repelForce * distance * distance * 0.002;
 		const repelMinDistance = distance * 0.25;
-		const repelMaxDistance = distance * 6;
+		const repelMaxDistance = distance * 3;
+		const charge = createRepulsion<ForceNode>(
+			repelStrength,
+			repelMinDistance,
+			repelMaxDistance,
+		);
+		this.repulsion = charge;
 		let solving: PlanarPerformance | undefined;
 		let solveStarted = 0;
 		this.simulation = forceSimulation<ForceNode, ForceLink>(this.nodes)
@@ -320,7 +440,9 @@ export class D3ForceSimulation {
 				forceLink<ForceNode, ForceLink>(links)
 					.id((node) => node.id)
 					.distance((link) =>
-						link.isGroup ? distance * 0.65 : distance,
+						link.isGroup
+							? distance * 0.65
+							: distance * (link.span ?? 1),
 					)
 					.strength((link) =>
 						link.isGroup
@@ -345,39 +467,52 @@ export class D3ForceSimulation {
 								),
 					),
 			)
-			.force(
-				'charge',
-				forceManyBody()
-					.strength(repelStrength)
-					.distanceMin(repelMinDistance)
-					.distanceMax(repelMaxDistance),
-			)
+			.force('charge', charge)
 			.force(
 				'collide',
 				forceCollide<ForceNode>()
-					.radius(Math.max(distance * 0.08, 0.01))
+					.radius(Math.max(distance * 0.18, 0.01))
 					.strength(0.7)
 					.iterations(2),
 			)
 			.force('x', forceX(center.x).strength(centerStrength))
-			.force('y', forceY(center.y).strength(centerStrength * 2))
+			.force('y', forceY(center.y).strength(centerStrength))
 			.force(
 				'group',
 				createGraphGroupCohesionForce(this.groupByNode, distance),
 			)
 			.force('speed-limit', () => {
-				// Bound free-node motion in graph units, independent of graph size.
+				const held =
+					!!this.draggedNodePosition || !!this.draggedGroupNodes.size;
+				const maximum = distance * (held ? 0.22 : 0.092);
+				const pointer = this.draggedNodePosition;
 				for (const node of this.nodes) {
-					const speed = Math.hypot(node.vx ?? 0, node.vy ?? 0);
-					if (speed <= distance * 0.12) continue;
-					const ratio = (distance * 0.12) / speed;
-					node.vx = (node.vx ?? 0) * ratio;
-					node.vy = (node.vy ?? 0) * ratio;
+					let mobility =
+						this.mobility?.get(node.id) ?? (this.mobility ? 0 : 1);
+					if (pointer && mobility < 1) {
+						const separation = Math.hypot(
+							(node.x ?? 0) - pointer.x,
+							(node.y ?? 0) - pointer.y,
+						);
+						mobility = Math.max(
+							mobility,
+							Math.min(1, 1.4 - separation / distance),
+						);
+					}
+					const vx = node.vx ?? 0,
+						vy = node.vy ?? 0;
+					const speed = Math.hypot(vx, vy);
+					const scale =
+						speed > maximum
+							? Math.min(mobility, maximum / speed)
+							: mobility;
+					node.vx = vx * scale;
+					node.vy = vy * scale;
 				}
 			})
-			.alphaDecay(0.025)
+			.alphaDecay(0.048)
 			.alphaMin(ALPHA_STOP_THRESHOLD)
-			.velocityDecay(0.45)
+			.velocityDecay(0.29)
 			.stop()
 			.alpha(0)
 			.on('tick', () => {
@@ -392,7 +527,7 @@ export class D3ForceSimulation {
 			.on('end', () => this.finishSettling());
 	}
 
-	private applyTick(simulationTick = false): void {
+	private applyTick(simulationTick = false, pointerNode?: ForceNode): void {
 		const diagnostics = getPlanarPerformance(this.renderer);
 		const started = diagnostics ? performance.now() : 0;
 		diagnostics?.record(
@@ -403,40 +538,59 @@ export class D3ForceSimulation {
 					: 'releasedTick',
 		);
 		this.syncDraggedNodeToViewportTarget();
-		const positions = new Map<string, { x: number; y: number }>();
-		let maxDisplacement = 0;
-		for (const node of this.nodes) {
-			const x = node.x;
-			const y = node.y;
+		// Pointer events only move the pinned node. D3 publishes the other
+		// positions once on the next simulation tick.
+		if (pointerNode) {
+			const { id, x, y } = pointerNode;
 			if (
-				typeof x !== 'number' ||
-				typeof y !== 'number' ||
-				!Number.isFinite(x) ||
-				!Number.isFinite(y)
+				x !== undefined &&
+				y !== undefined &&
+				Number.isFinite(x) &&
+				Number.isFinite(y) &&
+				this.graph.hasNode(id)
 			) {
-				continue;
+				this.graph.mergeNodeAttributes(id, { x, y, fixed: true });
+				this.onPosition?.(id, { x, y });
+				this.renderer.syncForcePositions?.(undefined);
 			}
-			positions.set(node.id, { x, y });
-			if (this.graph.hasNode(node.id)) {
-				const attributes = this.graph.getNodeAttributes(node.id);
+			diagnostics?.record(
+				'simulationPublish',
+				performance.now() - started,
+			);
+			return;
+		}
+		let maxDisplacement = 0;
+		this.graph.updateEachNodeAttributes(
+			(nodeId, attributes) => {
+				const node = this.nodesById.get(nodeId);
+				const x = node?.x,
+					y = node?.y;
+				if (
+					x == null ||
+					y == null ||
+					!Number.isFinite(x) ||
+					!Number.isFinite(y)
+				)
+					return attributes;
+				const held =
+					nodeId === this.draggedNodePosition?.nodeId ||
+					this.draggedGroupNodes.has(nodeId);
+				if (
+					x === attributes.x &&
+					y === attributes.y &&
+					(!held || attributes.fixed)
+				)
+					return attributes;
 				maxDisplacement = Math.max(
 					maxDisplacement,
 					Math.hypot(x - attributes.x, y - attributes.y),
 				);
-			}
-			this.onPosition?.(node.id, { x, y });
-		}
-		this.graph.updateEachNodeAttributes(
-			(nodeId, attributes) => {
-				const position = positions.get(nodeId);
-				if (!position) return attributes;
+				this.onPosition?.(nodeId, { x, y });
 				return {
 					...attributes,
-					...position,
-					...(nodeId === this.draggedNodePosition?.nodeId ||
-					this.draggedGroupNodes.has(nodeId)
-						? { fixed: true }
-						: {}),
+					x,
+					y,
+					...(held ? { fixed: true } : {}),
 				};
 			},
 			{ attributes: ['x', 'y', 'fixed'] },
@@ -463,6 +617,7 @@ export class D3ForceSimulation {
 		node.fy = position.y;
 		node.x = position.x;
 		node.y = position.y;
+		this.draggedNodePosition = { nodeId: target.nodeId, ...position };
 	}
 
 	private scheduleStop(): void {
@@ -500,6 +655,18 @@ export class D3ForceSimulation {
 		if (!this.simulation && !this.forceMotionActive) return;
 		this.stop();
 	}
+}
+
+// Keep tightly linked neighborhoods together and give bridges more room.
+// Bound intersection work on hub-to-hub links in dense graphs.
+function linkSpan(a: Set<string>, b: Set<string>): number {
+	const [small, large] = a.size < b.size ? [a, b] : [b, a];
+	if (small.size <= 1) return 0.9;
+	if (small.size > 32) return 1;
+	let common = 0;
+	for (const id of small) if (large.has(id)) common++;
+	if (!common) return 1.35;
+	return 0.94 - (0.34 * common) / (small.size - 1);
 }
 
 function getGraphCenter(nodes: ForceNode[]): { x: number; y: number } {

@@ -265,4 +265,111 @@ describe('force interaction tuning', () => {
 			Math.abs(compact.settleTicks - spread.settleTicks),
 		).toBeLessThanOrEqual(5);
 	});
+	it('publishes only the pointer target until the next tick and keeps distant clusters still', () => {
+		const graph = createGraph('chain', 12);
+		const other = { ...graph.getNodeAttributes('11') };
+		const controller = new D3ForceSimulation(graph, {
+			runtimeGraph: graph,
+			beginForceMotion: vi.fn(),
+			endForceMotion: vi.fn(),
+			clearHeldBounds: vi.fn(),
+			viewportToGraphPosition: (p) => p,
+		});
+		const internal = controller as unknown as Internals;
+		const batch = vi.fn();
+		graph.on('eachNodeAttributesUpdated', batch);
+		try {
+			const initial = graph.getNodeAttribute('1', 'x');
+			controller.drag('0', { x: 6, y: 0 });
+			expect(batch).not.toHaveBeenCalled();
+			expect(graph.getNodeAttributes('0')).toMatchObject({
+				fixed: true,
+				x: 6,
+				y: 0,
+			});
+			const solver = internal.simulation!.stop();
+			for (let step = 0; step < 15; step++) {
+				solver.tick();
+				internal.applyTick();
+			}
+			expect(graph.getNodeAttribute('1', 'x')).toBeGreaterThan(initial);
+			expect(graph.getNodeAttributes('11')).toEqual(other);
+			controller.release('0');
+			solver.tick();
+			internal.applyTick();
+			expect(graph.getNodeAttribute('0', 'x')).toBeLessThan(6);
+			expect(graph.getNodeAttributes('11')).toEqual(other);
+		} finally {
+			controller.stop();
+		}
+	});
+
+	it('uses a longer resting length for a bridge between two dense neighborhoods', () => {
+		const graph = createGraph('clusters');
+		const controller = new D3ForceSimulation(graph, {
+			runtimeGraph: graph,
+			beginForceMotion: vi.fn(),
+			endForceMotion: vi.fn(),
+			clearHeldBounds: vi.fn(),
+			viewportToGraphPosition: (p) => p,
+		});
+		try {
+			const solver = (controller as unknown as Internals).simulation!;
+			const link = solver.force('link') as import('d3-force').ForceLink<
+				Node,
+				SimulationLinkDatum<Node>
+			>;
+			const lengths = link.links().map(link.distance());
+			expect(lengths.at(-1)).toBeGreaterThan(lengths[0]!);
+		} finally {
+			controller.stop();
+		}
+	});
+
+	it('limits topology relaxation to the changed neighborhood', () => {
+		const graph = createGraph('chain', 10);
+		const controller = new D3ForceSimulation(graph, {
+			runtimeGraph: graph,
+			beginForceMotion: vi.fn(),
+			endForceMotion: vi.fn(),
+			clearHeldBounds: vi.fn(),
+			viewportToGraphPosition: (p) => p,
+		});
+		try {
+			const initial = graph.getNodeAttribute('9', 'x');
+			controller.start(new Set(['0']));
+			const internal = controller as unknown as Internals;
+			internal.simulation!.stop().tick(4);
+			internal.applyTick();
+			expect(graph.getNodeAttribute('9', 'x')).toBe(initial);
+			expect(graph.getNodeAttribute('0', 'x')).not.toBe(1);
+		} finally {
+			controller.stop();
+		}
+	});
+
+	it('cancels pending paced steps on a large scene and ignores stale callbacks', () => {
+		const graph = createGraph('chain', 1000);
+		const sync = vi.fn();
+		const controller = new D3ForceSimulation(graph, {
+			runtimeGraph: graph,
+			beginForceMotion: vi.fn(),
+			endForceMotion: vi.fn(),
+			clearHeldBounds: vi.fn(),
+			viewportToGraphPosition: (p) => p,
+			syncForcePositions: sync,
+		});
+		const timer = vi.fn<(callback: () => void) => number>();
+		vi.stubGlobal('window', { setTimeout: timer, clearTimeout: vi.fn() });
+		timer.mockReturnValue(42);
+		controller.start();
+		const advance = timer.mock.calls[0]![0];
+		advance();
+		expect(sync).toHaveBeenCalledOnce();
+		const stale = timer.mock.calls.at(-1)![0];
+		controller.stop();
+		expect(window.clearTimeout).toHaveBeenCalledWith(42);
+		stale();
+		expect(sync).toHaveBeenCalledOnce();
+	});
 });
