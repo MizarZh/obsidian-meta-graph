@@ -142,7 +142,11 @@ function createLayoutSnapshot(): LayoutSnapshot {
 	};
 }
 
-function createTestCanvas(): HTMLDivElement {
+function createTestCanvas(
+	context?: Pick<CanvasRenderingContext2D, 'font'> & {
+		measureText: (text: string) => { width: number };
+	},
+): HTMLDivElement {
 	const children: Array<
 		HTMLDivElement & { remove: ReturnType<typeof vi.fn> }
 	> = [];
@@ -151,7 +155,9 @@ function createTestCanvas(): HTMLDivElement {
 		style: { position: '' },
 		getBoundingClientRect: () => ({ width: 800, height: 600 }),
 		ownerDocument: {
-			createElement: () => {
+			createElement: (tag: string) => {
+				if (tag === 'canvas' && context)
+					return { getContext: () => context };
 				const host = {
 					className: '',
 					isConnected: false,
@@ -268,7 +274,58 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(renderer.setZoomLevel).toHaveBeenCalledWith(175);
 	});
 
-	it('does not turn Flow node labels into global ELK node footprints', async () => {
+	it('measures ungrouped Flow labels on first layout and explicit refresh only', async () => {
+		const state = createState();
+		state.mode = 'flow';
+		state.forceLabels = true;
+		state.labelPosition = 'right';
+		state.labelSize = 20;
+		state.labelMaxWidth = 0;
+		const snapshot = createLayoutSnapshot();
+		const measureText = vi.fn((text: string) => ({
+			width: text.length * 20,
+		}));
+		const context = { font: '', measureText };
+		const canvas = createTestCanvas(context);
+		vi.mocked(createWorkspaceRuntimeGraph).mockReturnValue({
+			nodes: () => ['a'],
+			forEachNode: (visit: (id: string, attributes: object) => void) =>
+				visit('a', { label: '标题文字很长需要测量全部内容', size: 6 }),
+		} as never);
+		vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(
+			createRenderer(),
+		);
+		const lifecycle = new WorkspaceRendererLifecycle({
+			readState: () => state,
+			readCanvas: () => canvas,
+			readLayoutSnapshot: () => snapshot,
+			readContainerSize: () => ({ width: 800, height: 600 }),
+			waitForCanvasSize: async () => true,
+			bindEvents: () => vi.fn(),
+			syncRendererGroups: vi.fn(),
+			setRendererDebugState: vi.fn(),
+		});
+		const footprint = () =>
+			vi
+				.mocked(applyStableLayout)
+				.mock.calls.at(-1)![3]
+				.flowNodeFootprints?.get('a');
+		await lifecycle.rebuild();
+		expect(footprint()?.width).toBeGreaterThan(120);
+		expect(footprint()?.height).toBeGreaterThan(44);
+		snapshot.positions.set('a', { x: 100, y: 200 });
+		measureText.mockClear();
+		state.labelMaxWidth = 60;
+		await lifecycle.rebuild();
+		expect(measureText).not.toHaveBeenCalled();
+		expect(footprint()).toBeUndefined();
+		await lifecycle.rebuild(false, true);
+		expect(measureText).toHaveBeenCalled();
+		expect(footprint()?.height).toBe(44);
+		expect(footprint()?.width).toBeLessThan(200);
+	});
+
+	it('falls back to default Flow dimensions without a canvas measurement context', async () => {
 		const state = createState();
 		state.mode = 'flow';
 		state.labelSize = 80;

@@ -30,6 +30,7 @@ export interface RendererBaseOptions {
 	labelDarkBackgroundOpacity: number;
 	labelDensity: number;
 	forceLabels: boolean;
+	avoidLabelOverlap?: boolean;
 	threeLabelResolution: ThreeLabelResolution;
 	isStale: () => boolean;
 	edgeRoutes?: ReadonlyMap<string, PlanarEdgeRoute>;

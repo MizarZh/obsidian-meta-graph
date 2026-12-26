@@ -83,6 +83,7 @@ function readRendererBaseOptions(
 		labelDarkBackgroundOpacity: options.labelDarkBackgroundOpacity,
 		labelDensity: options.labelDensity,
 		forceLabels: options.forceLabels,
+		avoidLabelOverlap: options.avoidLabelOverlap,
 		threeLabelResolution: options.threeLabelResolution,
 		isStale: options.isStale,
 	};

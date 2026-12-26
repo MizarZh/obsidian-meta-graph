@@ -94,22 +94,26 @@ describe('experimental Flow text nodes', () => {
 			},
 		) as {
 			hitGrid: Map<string, unknown>;
-			indexRoute(route: unknown): void;
+			indexRoute(route: unknown, width: number, height: number): void;
 			getEdgeAtViewportPosition(
 				position: GraphPosition,
 			): string | undefined;
 		};
-		layer.indexRoute({
-			visual: { edgeId: 'edge' },
-			route: {
-				points: [
-					{ x: -100000, y: 20 },
-					{ x: 200, y: 20 },
-					{ x: 200, y: 100000 },
-				],
+		layer.indexRoute(
+			{
+				visual: { edgeId: 'edge' },
+				route: {
+					points: [
+						{ x: -100000, y: 20 },
+						{ x: 200, y: 20 },
+						{ x: 200, y: 100000 },
+					],
+				},
+				metrics: { hitWidth: 8 },
 			},
-			metrics: { hitWidth: 8 },
-		});
+			256,
+			256,
+		);
 		expect(layer.hitGrid.size).toBeLessThanOrEqual(25);
 		expect(layer.getEdgeAtViewportPosition({ x: 100, y: 22 })).toBe('edge');
 		expect(layer.getEdgeAtViewportPosition({ x: 198, y: 150 })).toBe(

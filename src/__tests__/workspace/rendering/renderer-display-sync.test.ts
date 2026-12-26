@@ -10,6 +10,7 @@ describe('renderer display sync', () => {
 			...createWorkspaceState(200),
 			fadeDistance: 2,
 			labelSize: 18,
+			avoidLabelOverlap: false,
 			scaleLabelsWithZoom: true,
 			threeLabelResolution: 'high' as const,
 			labelItalic: true,
@@ -19,11 +20,13 @@ describe('renderer display sync', () => {
 			...noChanges(),
 			fadeDistanceChanged: true,
 			labelSizeChanged: true,
+			avoidLabelOverlapChanged: true,
 			scaleLabelsWithZoomChanged: true,
 			threeLabelResolutionChanged: true,
 			labelItalicChanged: true,
 		});
 
+		expect(renderer.setAvoidLabelOverlap).toHaveBeenCalledWith(false);
 		expect(renderer.setFadeDistance).toHaveBeenCalledWith(2);
 		expect(renderer.setLabelSize).toHaveBeenCalledWith(18);
 		expect(renderer.setScaleLabelsWithZoom).toHaveBeenCalledWith(true);
@@ -49,6 +52,7 @@ function createRenderer() {
 		setCubeSize: vi.fn(),
 		setCubeFreeCamera: vi.fn(),
 		setForceLabels: vi.fn(),
+		setAvoidLabelOverlap: vi.fn(),
 	};
 }
 
@@ -70,6 +74,7 @@ function noChanges(): WorkspaceStateChanges {
 		cubeSizeChanged: false,
 		cubeFreeCameraChanged: false,
 		forceLabelsChanged: false,
+		avoidLabelOverlapChanged: false,
 		graphForceSettingsChanged: false,
 		forceLayoutChanged: false,
 		styleRulesChanged: false,

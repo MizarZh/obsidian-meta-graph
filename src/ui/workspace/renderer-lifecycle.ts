@@ -1,5 +1,8 @@
 import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
-import { createFlowTextBoxFootprints } from '@/layouts/flow-node-footprints';
+import {
+	createFlowNodeFootprints,
+	createFlowTextBoxFootprints,
+} from '@/layouts/flow-node-footprints';
 import { syncFlowTextBoxes } from '@/graph/flow-text-box';
 import type {
 	GraphProjection,
@@ -411,22 +414,37 @@ export class WorkspaceRendererLifecycle {
 				this.options.readCanvas()?.ownerDocument,
 			);
 		let flowTitleTextWidths;
-		if (state.mode === 'flow' && state.grouping.groups.length) {
-			const canvas = this.options.readCanvas();
-			const context = canvas?.ownerDocument
+		let flowNodeFootprints = hasFlowTextNodes(state)
+			? createFlowTextBoxFootprints(graph)
+			: undefined;
+		const flowLayout = getFlowLayout(state);
+		if (
+			state.mode === 'flow' &&
+			(forceLayout || !positions.size || flowLayout === 'elk-interactive')
+		) {
+			const context = canvas.ownerDocument
 				.createElement('canvas')
 				.getContext?.('2d');
 			if (context) {
 				const family =
-					canvas?.ownerDocument.defaultView?.getComputedStyle(canvas)
+					canvas.ownerDocument.defaultView?.getComputedStyle(canvas)
 						.fontFamily || 'sans-serif';
-				context.font = `${state.labelItalic ? 'italic ' : ''}${state.labelBold ? '600' : '400'} ${state.labelSize}px ${family}`;
-			}
-
-			if (context) {
-				const family =
-					canvas?.ownerDocument.defaultView?.getComputedStyle(canvas)
-						.fontFamily || 'sans-serif';
+				if (
+					!flowNodeFootprints &&
+					(state.forceLabels || state.labelDensity > 0)
+				) {
+					context.font = `${state.labelItalic ? 'italic ' : ''}${state.labelBold ? '600' : '400'} ${state.labelSize}px ${family}`;
+					flowNodeFootprints = createFlowNodeFootprints(
+						graph,
+						state.labelSize,
+						state.labelOffset,
+						(text) => context.measureText(text).width,
+						state.labelPosition,
+						state.scaleLabelsWithZoom,
+						true,
+						state.labelMaxWidth,
+					);
+				}
 				context.font = `600 12px ${family}`;
 				flowTitleTextWidths = new Map(
 					state.grouping.groups.map((group) => [
@@ -440,14 +458,19 @@ export class WorkspaceRendererLifecycle {
 			mode: state.mode,
 			stableLayout: isStableNetworkEnabled(state),
 			networkLayout: getNetworkLayout(state),
-			flowLayout: getFlowLayout(state),
-			yieldControl: () =>
-				new Promise<void>((resolve) =>
-					(canvas?.ownerDocument.defaultView ?? window).setTimeout(
-						resolve,
-						0,
-					),
-				),
+			flowLayout,
+			yieldControl: () => {
+				const host = canvas?.ownerDocument.defaultView ?? window;
+				const scheduler = (
+					host as Window & {
+						scheduler?: { yield?: () => Promise<void> };
+					}
+				).scheduler;
+				return (
+					scheduler?.yield?.() ??
+					new Promise<void>((resolve) => host.setTimeout(resolve, 0))
+				);
+			},
 			forceLayout,
 			graphSpacing: state.graphSpacing,
 			graphForceSettings: getWorkspaceGraphForceSettings(state),
@@ -458,9 +481,7 @@ export class WorkspaceRendererLifecycle {
 			flowLaneSpacing: state.flowLaneSpacing,
 			flowCornerRadius: state.flowCornerRadius,
 			flowTitleTextWidths,
-			...(hasFlowTextNodes(state)
-				? { flowNodeFootprints: createFlowTextBoxFootprints(graph) }
-				: {}),
+			...(flowNodeFootprints ? { flowNodeFootprints } : {}),
 			arcSpacing: state.arcSpacing,
 			arcDirection: state.arcDirection,
 			arcLabelAngle: state.arcLabelAngle,

@@ -27,6 +27,7 @@ interface DisplayRenderer {
 	): void;
 	setLabelDensity(value: number): void;
 	setForceLabels(value: boolean): void;
+	setAvoidLabelOverlap?(value: boolean): void;
 	setCubeFaceOpacity?(value: number): void;
 	setCubeSize?(value: number): void;
 	setCubeFreeCamera?(value: boolean): void;
@@ -40,7 +41,7 @@ export function syncRendererDisplaySettings(
 	if (changes.parallelEdgeStyleChanged)
 		renderer?.setParallelEdgeStyle?.(
 			state.mode === 'graph'
-				? (state.parallelEdgeStyle ?? 'straight')
+				? (state.parallelEdgeStyle ?? 'curve')
 				: 'straight',
 		);
 	if (changes.fadeDistanceChanged) {
@@ -87,6 +88,8 @@ export function syncRendererDisplaySettings(
 	if (changes.cubeFreeCameraChanged && renderer?.setCubeFreeCamera) {
 		renderer.setCubeFreeCamera(state.cubeFreeCamera);
 	}
+	if (changes.avoidLabelOverlapChanged)
+		renderer?.setAvoidLabelOverlap?.(state.avoidLabelOverlap);
 	if (changes.forceLabelsChanged) {
 		renderer?.setForceLabels(state.forceLabels);
 	}

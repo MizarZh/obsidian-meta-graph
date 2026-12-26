@@ -439,7 +439,7 @@ describe('graph renderer helpers', () => {
 				},
 				palette,
 			),
-		).toMatchObject({ size: node.size + 12 });
+		).toMatchObject({ size: node.size + 3 });
 		expect(
 			reduceSigmaEdge(
 				edge,

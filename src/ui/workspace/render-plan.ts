@@ -17,6 +17,7 @@ const DISPLAY_CHANGE_KEYS = [
 	'cubeSizeChanged',
 	'cubeFreeCameraChanged',
 	'forceLabelsChanged',
+	'avoidLabelOverlapChanged',
 ] as const satisfies readonly (keyof WorkspaceStateChanges)[];
 
 export type RuntimeGraphSync = 'none' | 'visibility' | 'styles';

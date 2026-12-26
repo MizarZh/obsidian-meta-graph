@@ -93,6 +93,7 @@ function changes(
 		cubeSizeChanged: false,
 		cubeFreeCameraChanged: false,
 		forceLabelsChanged: false,
+		avoidLabelOverlapChanged: false,
 		graphForceSettingsChanged: false,
 		forceLayoutChanged: false,
 		styleRulesChanged: false,

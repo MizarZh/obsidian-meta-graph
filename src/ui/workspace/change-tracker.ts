@@ -14,6 +14,7 @@ import { resolveChartGroupOwnership } from '@/query/group-ownership';
 export interface WorkspaceRenderBaseline {
 	flowTextNodes?: boolean;
 	chartStyle?: ChartStyleConfig;
+	mergeReciprocalEdges?: boolean;
 	trace?: WorkspaceState['trace'];
 	projection?: WorkspaceState['projection'];
 	projectionSignature?: string;
@@ -59,6 +60,7 @@ export interface WorkspaceStateChanges {
 	cubeSizeChanged: boolean;
 	cubeFreeCameraChanged: boolean;
 	forceLabelsChanged: boolean;
+	avoidLabelOverlapChanged: boolean;
 	graphForceSettingsChanged: boolean;
 	forceLayoutChanged: boolean;
 	styleRulesChanged: boolean;
@@ -87,6 +89,7 @@ const GRAPH_FORCE_SETTING_KEYS = [
 ] as const satisfies readonly WorkspaceStateKey[];
 
 const STYLE_RULE_KEYS = [
+	'mergeReciprocalEdges',
 	'trace',
 	'defaultNodeStyle',
 	'defaultLinkStyle',
@@ -304,6 +307,11 @@ export function analyzeWorkspaceStateChanges(
 		cubeSizeChanged: nextState.cubeSize !== currentState.cubeSize,
 		cubeFreeCameraChanged:
 			nextState.cubeFreeCamera !== currentState.cubeFreeCamera,
+		avoidLabelOverlapChanged: stateValueChanged(
+			nextState,
+			currentState,
+			'avoidLabelOverlap',
+		),
 		forceLabelsChanged: stateValueChanged(
 			nextState,
 			currentState,
@@ -494,6 +502,7 @@ export function createWorkspaceRenderBaseline(
 	return {
 		flowTextNodes: hasFlowTextNodes(state),
 		chartStyle: getActiveChartStyle(state),
+		mergeReciprocalEdges: state.mergeReciprocalEdges,
 		projection: state.projection,
 		projectionSignature: readProjectionSignature(state),
 		projectionGroupSignature: readProjectionGroupSignature(state),

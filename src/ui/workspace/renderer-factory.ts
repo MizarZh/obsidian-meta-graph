@@ -61,12 +61,13 @@ export function createWorkspaceGraphRenderer(
 		cubeFaceOpacity: state.cubeFaceOpacity,
 		parallelEdgeStyle:
 			state.mode === 'graph'
-				? (state.parallelEdgeStyle ?? 'straight')
+				? (state.parallelEdgeStyle ?? 'curve')
 				: 'straight',
 		cubeSize: state.cubeSize,
 		cubeFreeCamera: state.cubeFreeCamera,
 		enableForceLayout: state.enableForceLayout,
 		forceLabels: state.forceLabels,
+		avoidLabelOverlap: state.avoidLabelOverlap,
 		isStale,
 		edgeRoutes: options.edgeRoutes,
 	});
