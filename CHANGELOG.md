@@ -20,6 +20,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Performance
 
+- Network dragging now uses elapsed time for spring motion. Fast pointer moves pull neighbors less, and released nodes recover more quickly.
+
 - Large G6 scenes reuse the current canvas during short zoom and pan gestures. The camera remains live and the full scene redraws when motion stops.
 - G6 label avoidance now remeasures changed owners and reuses collision cells. Sigma skips invisible labels and clips offscreen labels after positioning.
 - Stable Network layouts reuse the last matching automatic solution in the current workspace. Explicit relayout still recomputes it.

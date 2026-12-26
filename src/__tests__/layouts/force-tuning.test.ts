@@ -372,4 +372,85 @@ describe('force interaction tuning', () => {
 		stale();
 		expect(sync).toHaveBeenCalledOnce();
 	});
+	it('pulls neighbors through springs without adding velocity on pointer events', () => {
+		const graph = createGraph('chain', 5);
+		const controller = new D3ForceSimulation(graph, {
+			runtimeGraph: graph,
+			beginForceMotion: vi.fn(),
+			endForceMotion: vi.fn(),
+			clearHeldBounds: vi.fn(),
+			viewportToGraphPosition: (p) => p,
+		});
+		try {
+			const solver = (controller as unknown as Internals).simulation!;
+			const other = solver.nodes()[1]!;
+			controller.drag('0', { x: 3, y: 0 });
+			controller.drag('0', { x: 6, y: 0 });
+			expect(other.vx).toBe(0);
+			expect(other.vy).toBe(0);
+			solver.stop().tick();
+			expect(other.vx).toBeGreaterThan(0);
+		} finally {
+			controller.stop();
+		}
+	});
+
+	it('advances by elapsed time, caps catch-up and discards stale animation callbacks', () => {
+		const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+		const requestAnimationFrame = vi.fn<
+			(cb: FrameRequestCallback) => number
+		>(() => 17);
+		const cancelAnimationFrame = vi.fn();
+		const host = {
+			requestAnimationFrame,
+			cancelAnimationFrame,
+			setTimeout: vi.fn(),
+			clearTimeout: vi.fn(),
+		};
+		const run = (times: number[]) => {
+			now.mockReturnValue(0);
+			const graph = createGraph('chain', 12);
+			const sync = vi.fn();
+			const c = new D3ForceSimulation(
+				graph,
+				{
+					runtimeGraph: graph,
+					beginForceMotion: vi.fn(),
+					endForceMotion: vi.fn(),
+					clearHeldBounds: vi.fn(),
+					viewportToGraphPosition: (p) => p,
+					syncForcePositions: sync,
+				},
+				1,
+				DEFAULT_GRAPH_FORCE_SETTINGS,
+				new Map(),
+				undefined,
+				host,
+			);
+			try {
+				c.drag('0', { x: 6, y: 0 });
+				c.release('0');
+				for (const t of times) {
+					now.mockReturnValue(t);
+					requestAnimationFrame.mock.calls.at(-1)![0](t);
+				}
+				const snapshot = graph.mapNodes((_id, a) => [a.x, a.y]);
+				const stale = requestAnimationFrame.mock.calls.at(-1)![0];
+				c.stop();
+				expect(cancelAnimationFrame).toHaveBeenCalledWith(17);
+				sync.mockClear();
+				stale(1000);
+				expect(sync).not.toHaveBeenCalled();
+				return snapshot;
+			} finally {
+				c.stop();
+			}
+		};
+		try {
+			expect(run([4, 12, 24, 36, 46, 57, 68])).toEqual(run([34, 68]));
+			expect(run([1000])).toEqual(run([46]));
+		} finally {
+			now.mockRestore();
+		}
+	});
 });

@@ -113,7 +113,9 @@ and enable **Force layout**. Sigma and G6 start with the same ForceAtlas2
 coordinates, then let the graph settle. Links within neighborhoods with shared
 neighbors prefer shorter lengths than bridges. Dragging pulls directly linked
 nodes, moves their neighbors more gently and lets nearby nodes move aside.
-Release the node to let the springs settle. The positions are temporary.
+On release the node springs back relative to its moving neighbors. Hold it
+still before releasing for a gentler return. Adjust **Forces → Link force**
+to change the response. The positions are temporary.
 
 Adding or removing links warms the affected neighborhoods. Changing a force
 slider applies to the whole graph. Stable and Multilevel stress preserve
@@ -122,7 +124,9 @@ Turn off Force layout to disable the simulation.
 
 At 1,000 simulated nodes the plugin runs repulsion in a worker when supported.
 The main thread still handles links, collisions, groups and drawing. It limits
-simulation steps to approximately 30 per second, or 25 from 4,000 nodes.
+automatic position updates to about 30 per second, or 25 from 4,000 nodes.
+Node drag and release use elapsed time with a 90 Hz physics step. Each update
+can combine up to four steps, discarding long delays after tab suspension.
 The solver and its worker stop when the graph settles.
 
 ### Stable ForceAtlas2 initialization (experimental)
@@ -208,8 +212,8 @@ Summaries contain counts/timings only, never note text or paths; idle windows do
 not log. A final partial summary is emitted when an instrumented view closes.
 
 `simulationSolve` measures D3's force evaluation and velocity/position integration
-on actual timer ticks, before position publication; it excludes alpha adjustment,
-scheduling waits and rendering. Pointer-only publication does not increment it.
+before position publication. It includes catch-up steps within the same update
+and excludes scheduling waits and rendering. Pointer-only publication does not increment it.
 It is available for both Sigma and G6, following the global logging toggle.
 `simulationPublish` measures copying simulation positions to the runtime graph,
 not the force solver itself. G6 `translateSync` measures synchronous element
