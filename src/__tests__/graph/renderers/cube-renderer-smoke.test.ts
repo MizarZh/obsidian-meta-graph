@@ -174,9 +174,14 @@ class MeshBasicMaterial extends Material {
 	}
 }
 
+const frameColors: string[] = [];
+const labelCorner = vi.fn();
+const labelText = vi.fn();
+const labelScale = vi.fn();
 class LineBasicMaterial extends Material {
-	constructor(_options?: unknown) {
+	constructor(options: { color: string }) {
 		super();
+		frameColors.push(options.color);
 	}
 }
 
@@ -370,15 +375,16 @@ function createContainer(): HTMLElement {
 						fill: vi.fn(),
 						moveTo: vi.fn(),
 						lineTo: vi.fn(),
+						quadraticCurveTo: labelCorner,
 						closePath: vi.fn(),
 						font: '',
 						measureText: (text: string) => ({
 							width: text.length * 6,
 						}),
-						scale: vi.fn(),
+						scale: labelScale,
 						textBaseline: '',
 						fillRect: vi.fn(),
-						fillText: vi.fn(),
+						fillText: labelText,
 					}),
 				};
 			}
@@ -442,9 +448,47 @@ function createGraph(nodeIds: string[]): RuntimeGraph {
 	} as unknown as RuntimeGraph;
 }
 
+function rendererOptions(
+	container: HTMLElement,
+): Parameters<typeof Cube3DRenderer.create>[0] {
+	return {
+		graph: createGraph(['A.md', 'B.md']),
+		container,
+		palette,
+		manualLayout: {
+			nodes: { 'A.md': { x: 1, y: 1, groupId: 'cube-front' } },
+			groups: [],
+		},
+		fadeDistance: 1.5,
+		labelSize: 14,
+		labelBold: false,
+		labelItalic: false,
+		labelPosition: 'right',
+		labelOffset: 1,
+		labelLightTextColor: '#111111',
+		labelLightBackgroundColor: '#ffffff',
+		labelLightBackgroundOpacity: 0.82,
+		labelDarkTextColor: '#ffffff',
+		labelDarkBackgroundColor: '#000000',
+		labelDarkBackgroundOpacity: 0.62,
+		labelDensity: 0.8,
+		forceLabels: false,
+		threeLabelResolution: 'standard',
+		cubeFaceOpacity: 0.55,
+		cubeSize: 180,
+		cubeFreeCamera: true,
+		enableForceLayout: false,
+		isStale: () => false,
+	};
+}
+
 describe('Cube3DRenderer smoke', () => {
 	beforeEach(() => {
 		canvasTextures.length = 0;
+		frameColors.length = 0;
+		labelScale.mockClear();
+		labelText.mockClear();
+		labelCorner.mockClear();
 		vi.stubGlobal('window', {
 			devicePixelRatio: 1,
 			requestAnimationFrame: (callback: FrameRequestCallback) => {
@@ -464,37 +508,23 @@ describe('Cube3DRenderer smoke', () => {
 	});
 
 	it('creates, updates graph and layout, then destroys without throwing', async () => {
-		const renderer = await Cube3DRenderer.create({
-			graph: createGraph(['A.md', 'B.md']),
-			container: createContainer(),
-			palette,
-			manualLayout: { nodes: {}, groups: [] },
-			fadeDistance: 1.5,
-			labelSize: 14,
-			labelBold: false,
-			labelItalic: false,
-			labelPosition: 'right',
-			labelOffset: 1,
-			labelLightTextColor: '#111111',
-			labelLightBackgroundColor: '#ffffff',
-			labelLightBackgroundOpacity: 0.82,
-			labelDarkTextColor: '#ffffff',
-			labelDarkBackgroundColor: '#000000',
-			labelDarkBackgroundOpacity: 0.62,
-			labelDensity: 0.8,
-			forceLabels: false,
-			threeLabelResolution: 'standard',
-			cubeFaceOpacity: 0.55,
-			cubeSize: 180,
-			cubeFreeCamera: true,
-			enableForceLayout: false,
-			isStale: () => false,
-		});
+		const renderer = await Cube3DRenderer.create(
+			rendererOptions(createContainer()),
+		);
 
 		expect(renderer).toBeDefined();
+		expect(labelCorner).toHaveBeenCalledWith(0, 0, 4, 0);
+		expect(labelText).toHaveBeenCalledWith('A.md', 5, 10);
+		expect(labelScale).toHaveBeenCalledWith(1, 1);
+		expect(frameColors.slice(-6)).toEqual(Array(6).fill(palette.edge));
+		renderer?.setPalette({ ...palette, edge: '#abcdef' });
+		expect(frameColors.slice(-6)).toEqual(Array(6).fill('#abcdef'));
+		renderer?.setSelectedGroup('cube-front');
+		expect(frameColors.slice(-6)).toContain(palette.selected);
 		const initialTextures = [...canvasTextures];
 		expect(() => {
 			renderer?.setThreeLabelResolution('ultra');
+			expect(labelScale).toHaveBeenCalledWith(4, 4);
 			renderer?.setGraph(createGraph(['C.md']));
 			expect(
 				initialTextures.some(
@@ -514,33 +544,92 @@ describe('Cube3DRenderer smoke', () => {
 		}).not.toThrow();
 	});
 
+	it('fits the projected frame and node sprites on open, resize and Fit without resetting manual zoom or pan on resize', async () => {
+		const three = await vi.importActual<typeof import('three')>('three');
+		const container = createContainer();
+		let width = 1102,
+			height = 541;
+		container.getBoundingClientRect = () => ({ width, height }) as DOMRect;
+		const renderer = await Cube3DRenderer.create(
+			rendererOptions(container),
+		);
+		if (!renderer) throw new Error('Missing renderer');
+		const { camera, cubeGroup, nodeObjects } = renderer as unknown as {
+			camera: PerspectiveCamera & { far: number };
+			cubeGroup: Group;
+			nodeObjects: Map<string, { mesh: Sprite }>;
+		};
+		function checkProjection(size: number) {
+			expect(renderer?.getZoomLevel()).toBeCloseTo(100);
+			expect(camera.aspect).toBeCloseTo(width / height);
+			const view = new three.PerspectiveCamera(
+				camera.fov,
+				camera.aspect,
+				1,
+				camera.far,
+			);
+			view.position.z = camera.position.z;
+			view.updateMatrixWorld();
+			const rotation = new three.Euler(-0.4, 0.65, 0);
+			const visible = (point: import('three').Vector3) => {
+				const projected = point.project(view);
+				expect(
+					Math.max(Math.abs(projected.x), Math.abs(projected.y)),
+				).toBeLessThan(0.95);
+				expect(Math.abs(projected.z)).toBeLessThan(1);
+			};
+			for (const x of [-size, size])
+				for (const y of [-size, size])
+					for (const z of [-size, size]) {
+						visible(
+							new three.Vector3(x, y, z).applyEuler(rotation),
+						);
+					}
+			for (const { mesh } of nodeObjects.values()) {
+				const { x, y, z } = mesh.position;
+				const center = new three.Vector3(x, y, z).applyEuler(rotation);
+				const radius = mesh.scale.x / 2;
+				for (const sign of [-1, 1])
+					visible(
+						center
+							.clone()
+							.add(
+								new three.Vector3(
+									sign * radius,
+									sign * radius,
+									0,
+								),
+							),
+					);
+			}
+		}
+		checkProjection(180);
+		renderer.pan(18, 20);
+		const offset = cubeGroup.position.clone();
+		renderer.setZoomLevel(150);
+		width = 310;
+		height = 800;
+		renderer.resize();
+		expect(renderer.getZoomLevel()).toBeCloseTo(150);
+		expect(cubeGroup.position).toEqual(offset);
+		renderer.setCubeSize(320);
+		expect(renderer.getZoomLevel()).toBeCloseTo(150);
+		renderer.fit();
+		expect(cubeGroup.position).toEqual(new Vector3());
+		checkProjection(320);
+		width = 1050;
+		height = 500;
+		renderer.resize();
+		checkProjection(320);
+		renderer.setCubeSize(120);
+		checkProjection(120);
+		renderer.kill();
+	});
+
 	it('colors selection without fading other nodes', async () => {
-		const renderer = await Cube3DRenderer.create({
-			graph: createGraph(['A.md', 'B.md']),
-			container: createContainer(),
-			palette,
-			manualLayout: { nodes: {}, groups: [] },
-			fadeDistance: 1.5,
-			labelSize: 14,
-			labelBold: false,
-			labelItalic: false,
-			labelPosition: 'right',
-			labelOffset: 1,
-			labelLightTextColor: '#111111',
-			labelLightBackgroundColor: '#ffffff',
-			labelLightBackgroundOpacity: 0.82,
-			labelDarkTextColor: '#ffffff',
-			labelDarkBackgroundColor: '#000000',
-			labelDarkBackgroundOpacity: 0.62,
-			labelDensity: 0.8,
-			forceLabels: false,
-			threeLabelResolution: 'standard',
-			cubeFaceOpacity: 0.55,
-			cubeSize: 180,
-			cubeFreeCamera: true,
-			enableForceLayout: false,
-			isStale: () => false,
-		});
+		const renderer = await Cube3DRenderer.create(
+			rendererOptions(createContainer()),
+		);
 		const nodes = (
 			renderer as unknown as {
 				nodeObjects: Map<string, { mesh: Sprite; color: string }>;

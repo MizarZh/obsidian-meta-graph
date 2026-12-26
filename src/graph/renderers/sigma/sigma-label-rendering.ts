@@ -1,3 +1,8 @@
+import {
+	LABEL_PADDING_X,
+	LABEL_PADDING_Y,
+	LABEL_CORNER_RADIUS,
+} from '@/graph/renderers/renderer-label-style';
 import { FLOW_TEXT_FONT, type FlowTextBox } from '@/graph/flow-text-box';
 import { type NodeHoverDrawingFunction } from 'sigma/rendering';
 import { truncateLabel, wrapFlowLabel } from '@/graph/label-text';
@@ -76,8 +81,8 @@ export function createNodeLabelDrawer(
 		const labelSize = getRenderedLabelSize(settings.labelSize);
 		const labelStyle = getLabelStyle();
 		const font = `${labelStyle} ${settings.labelWeight} ${labelSize}px ${settings.labelFont}`;
-		const paddingX = 5;
-		const paddingY = 3;
+		const paddingX = LABEL_PADDING_X;
+		const paddingY = LABEL_PADDING_Y;
 		context.save();
 		context.font = font;
 		context.textBaseline = 'middle';
@@ -191,8 +196,8 @@ export function createNodeHoverDrawer(
 		context.shadowBlur = 8;
 		context.shadowColor = 'rgba(0,0,0,0.4)';
 
-		const paddingX = 5;
-		const paddingY = 3;
+		const paddingX = LABEL_PADDING_X;
+		const paddingY = LABEL_PADDING_Y;
 		const measure = (text: string) =>
 			textWidthCache.measure(context, text, {
 				family: font,
@@ -377,7 +382,14 @@ function drawNodeLabel(
 		context.textBaseline = 'middle';
 		context.textAlign = box.textAlign;
 		context.beginPath();
-		drawRoundedRect(context, box.x, box.y, width, height, 4);
+		drawRoundedRect(
+			context,
+			box.x,
+			box.y,
+			width,
+			height,
+			LABEL_CORNER_RADIUS,
+		);
 		context.fillStyle = labelBackground;
 		context.fill();
 		context.shadowBlur = 0;
@@ -414,14 +426,15 @@ function drawNodeLabel(
 	)
 		return;
 	if (occupancy) {
+		const fixedFlowLabel = data.flowLabel && labelPosition !== 'auto';
 		const place = (candidate: typeof box) =>
 			occupancy.place(
 				{ x: candidate.x, y: candidate.y, width, height },
 				data.key,
-				!data.flowLabel,
+				!fixedFlowLabel,
 			);
 		if (!place(box)) {
-			if (data.flowLabel || labelPosition === 'center') return;
+			if (fixedFlowLabel || labelPosition === 'center') return;
 			let found = false;
 			for (const side of ['right', 'left', 'top', 'bottom'] as const) {
 				if (
@@ -441,7 +454,7 @@ function drawNodeLabel(
 	context.textBaseline = 'middle';
 	context.textAlign = box.textAlign;
 	context.beginPath();
-	drawRoundedRect(context, box.x, box.y, width, height, 4);
+	drawRoundedRect(context, box.x, box.y, width, height, LABEL_CORNER_RADIUS);
 	context.fillStyle = labelBackground;
 	context.fill();
 	context.shadowBlur = 0;

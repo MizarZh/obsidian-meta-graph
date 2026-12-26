@@ -1,6 +1,11 @@
 import type * as Three from 'three';
 import { truncateLabel } from '@/graph/label-text';
 import type { ThreeLabelResolution } from '@/core/types';
+import {
+	LABEL_PADDING_X,
+	LABEL_PADDING_Y,
+	LABEL_CORNER_RADIUS,
+} from '@/graph/renderers/renderer-label-style';
 
 export interface ThreeLabelRuntime {
 	CanvasTexture: typeof Three.CanvasTexture;
@@ -17,11 +22,8 @@ export interface ThreeTextSpriteOptions {
 	textColor: string;
 	backgroundColor: string;
 	ownerDocument: Document;
-	paddingX?: number;
-	paddingY?: number;
 	scale?: number;
 	scaleMultiplier?: number;
-	roundRadius?: number;
 	pixelRatio?: number;
 }
 
@@ -30,10 +32,6 @@ export function createThreeTextSprite(
 	options: ThreeTextSpriteOptions,
 ): Three.Sprite {
 	const fontSize = Math.max(1, options.fontSize);
-	const paddingX =
-		options.paddingX ?? Math.max(8, Math.round(fontSize * 0.55));
-	const paddingY =
-		options.paddingY ?? Math.max(4, Math.round(fontSize * 0.32));
 	const canvas = options.ownerDocument.createElement('canvas');
 	const context = canvas.getContext('2d');
 	if (!context) {
@@ -57,9 +55,9 @@ export function createThreeTextSprite(
 	);
 	const width = Math.max(
 		1,
-		Math.ceil(context.measureText(text).width + paddingX * 2),
+		Math.ceil(context.measureText(text).width + LABEL_PADDING_X * 2),
 	);
-	const height = Math.max(1, Math.ceil(fontSize + paddingY * 2));
+	const height = Math.max(1, Math.ceil(fontSize + LABEL_PADDING_Y * 2));
 	const pixelRatio = Math.max(
 		1,
 		options.pixelRatio ??
@@ -76,15 +74,10 @@ export function createThreeTextSprite(
 	context.font = `${fontStyle} ${fontWeight} ${fontSize}px sans-serif`;
 	context.textBaseline = 'middle';
 	context.fillStyle = options.backgroundColor;
-	const radius = options.roundRadius ?? 0;
-	if (radius > 0) {
-		drawRoundRect(context, 0, 0, width, height, radius);
-		context.fill();
-	} else {
-		context.fillRect(0, 0, width, height);
-	}
+	drawRoundRect(context, 0, 0, width, height, LABEL_CORNER_RADIUS);
+	context.fill();
 	context.fillStyle = options.textColor;
-	context.fillText(text, paddingX, height / 2);
+	context.fillText(text, LABEL_PADDING_X, height / 2);
 
 	const texture = new three.CanvasTexture(canvas);
 	texture.needsUpdate = true;

@@ -1,3 +1,4 @@
+import { deferredProgram } from './deferred-program';
 import { installSigmaWheel } from './sigma-wheel';
 import { withAlpha } from '@/graph/styles/graph-styles';
 import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
@@ -149,7 +150,7 @@ export class SigmaRenderer {
 			if (
 				attributes.isBend ||
 				attributes.flowTextBox ||
-				attributes.flowLabel
+				(attributes.flowLabel && this.labelPosition !== 'auto')
 			)
 				return;
 			const data = instance.getNodeDisplayData(id);
@@ -256,29 +257,37 @@ export class SigmaRenderer {
 				doubleClickZoomingRatio: 1,
 				defaultEdgeType: 'line',
 				edgeProgramClasses: {
-					line: SolidEdgeProgram,
-					arrow: ArrowEdgeProgram,
-					dashed: DashedEdgeProgram,
-					'dashed-arrow': DashedArrowEdgeProgram,
-					'chevron-arrow': ChevronArrowEdgeProgram,
-					'dashed-chevron-arrow': DashedChevronArrowEdgeProgram,
-					dotted: DottedEdgeProgram,
-					'dotted-arrow': DottedArrowEdgeProgram,
-					'dotted-chevron-arrow': DottedChevronArrowEdgeProgram,
-					'dash-dot': DashDotEdgeProgram,
-					'dash-dot-arrow': DashDotArrowEdgeProgram,
-					'dash-dot-chevron-arrow': DashDotChevronArrowEdgeProgram,
+					line: deferredProgram(SolidEdgeProgram),
+					arrow: deferredProgram(ArrowEdgeProgram),
+					dashed: deferredProgram(DashedEdgeProgram),
+					'dashed-arrow': deferredProgram(DashedArrowEdgeProgram),
+					'chevron-arrow': deferredProgram(ChevronArrowEdgeProgram),
+					'dashed-chevron-arrow': deferredProgram(
+						DashedChevronArrowEdgeProgram,
+					),
+					dotted: deferredProgram(DottedEdgeProgram),
+					'dotted-arrow': deferredProgram(DottedArrowEdgeProgram),
+					'dotted-chevron-arrow': deferredProgram(
+						DottedChevronArrowEdgeProgram,
+					),
+					'dash-dot': deferredProgram(DashDotEdgeProgram),
+					'dash-dot-arrow': deferredProgram(DashDotArrowEdgeProgram),
+					'dash-dot-chevron-arrow': deferredProgram(
+						DashDotChevronArrowEdgeProgram,
+					),
 				},
 				nodeProgramClasses: {
-					'flow-text-box': createFlowTextNodeProgram(() =>
-						this.scaleTextBoxSize(1),
+					'flow-text-box': deferredProgram(
+						createFlowTextNodeProgram(() =>
+							this.scaleTextBoxSize(1),
+						),
 					),
-					circle: AlphaNodeCircleProgram,
-					square: NodeSquareProgram,
-					diamond: NodeDiamondProgram,
-					triangle: NodeTriangleProgram,
-					hexagon: NodeHexagonProgram,
-					star: NodeStarProgram,
+					circle: deferredProgram(AlphaNodeCircleProgram),
+					square: deferredProgram(NodeSquareProgram),
+					diamond: deferredProgram(NodeDiamondProgram),
+					triangle: deferredProgram(NodeTriangleProgram),
+					hexagon: deferredProgram(NodeHexagonProgram),
+					star: deferredProgram(NodeStarProgram),
 				},
 				nodeReducer: (node, data) => {
 					this.sizeIndex.update(
@@ -599,6 +608,13 @@ export class SigmaRenderer {
 	}
 
 	setPalette(palette: GraphPalette): void {
+		// A chart switch supplies a fresh object just before setGraph. Avoid
+		// painting the outgoing graph again when the theme has not changed.
+		const keys = Object.keys({
+			...this.palette,
+			...palette,
+		}) as (keyof GraphPalette)[];
+		if (keys.every((key) => this.palette[key] === palette[key])) return;
 		this.palette = palette;
 		this.instance.setSetting('labelColor', { color: this.getLabelColor() });
 		this.refresh();
@@ -1086,7 +1102,14 @@ export class SigmaRenderer {
 			this.clearHeldBounds();
 		}
 		this.syncFlowTitleReference();
-		void this.instance.getCamera().animatedReset({ duration: 350 });
+		const camera = this.instance.getCamera();
+		// An idle reset would bypass indexed hover picking for the first 350 ms.
+		if (
+			!camera.isAnimated() &&
+			camera.hasState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 })
+		)
+			return;
+		void camera.animatedReset({ duration: 350 });
 	}
 
 	async prepareExport(

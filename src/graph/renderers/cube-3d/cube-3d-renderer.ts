@@ -24,6 +24,7 @@ import {
 } from '@/graph/renderers/cube-3d/cube-display';
 import {
 	clamp,
+	cubeFitDistance,
 	getCubeLocalLabelPosition,
 	getCubeLocalPosition,
 	getFaceVisibilityOpacity as readFaceVisibilityOpacity,
@@ -107,6 +108,7 @@ export class Cube3DRenderer {
 		InstanceType<ThreeModule['LineMaterial']>
 	>();
 	private cubeSize: number;
+	private fitDistance: number;
 	private cubeFreeCamera: boolean;
 	private selectedNodeId?: string;
 	private selectedGroupId?: string;
@@ -178,7 +180,12 @@ export class Cube3DRenderer {
 			this.palette.background ?? '#202020',
 		);
 		this.camera = new this.three.PerspectiveCamera(45, 1, 1, 2000);
-		this.camera.position.set(0, 0, this.defaultCameraDistance());
+		this.fitDistance = cubeFitDistance(
+			Math.sqrt(3) * this.cubeSize,
+			this.camera.fov,
+			1,
+		);
+		this.camera.position.set(0, 0, this.fitDistance);
 		this.webgl = new this.three.WebGLRenderer({
 			antialias: true,
 			alpha: true,
@@ -215,8 +222,9 @@ export class Cube3DRenderer {
 		this.resizeObserver = new ResizeObserver(() => this.resize());
 		this.resizeObserver.observe(this.container);
 		this.buildFaces();
-		this.resize();
+		this.setCubeRotation(-0.4, 0.65, 0);
 		this.setGraph(options.graph);
+		this.resize();
 	}
 
 	get runtimeGraph(): RuntimeGraph {
@@ -354,15 +362,10 @@ export class Cube3DRenderer {
 		if (nextSize === this.cubeSize) {
 			return;
 		}
-		const scale = nextSize / this.cubeSize;
 		this.cubeSize = nextSize;
-		this.camera.position.z = clamp(
-			this.camera.position.z * scale,
-			this.minCameraDistance(),
-			this.maxCameraDistance(),
-		);
 		this.buildFaces();
 		this.rebuildGraphObjects();
+		this.updateFitDistance();
 		this.scheduleRender();
 	}
 
@@ -470,7 +473,7 @@ export class Cube3DRenderer {
 			return;
 		}
 		this.camera.aspect = width / height;
-		this.camera.updateProjectionMatrix();
+		this.updateFitDistance();
 		this.webgl.setSize(width, height, false);
 		this.updateEdgeLineResolutions(width, height);
 		this.scheduleRender();
@@ -478,7 +481,8 @@ export class Cube3DRenderer {
 
 	fit(): void {
 		this.cancelZoomAnimation();
-		this.camera.position.set(0, 0, this.defaultCameraDistance());
+		this.updateFitDistance();
+		this.camera.position.set(0, 0, this.fitDistance);
 		this.cubeGroup.position.set(0, 0, 0);
 		this.setCubeRotation(-0.4, 0.65, 0);
 		this.scheduleRender();
@@ -659,13 +663,13 @@ export class Cube3DRenderer {
 	}
 
 	getZoomLevel(): number {
-		return (this.defaultCameraDistance() / this.camera.position.z) * 100;
+		return (this.fitDistance / this.camera.position.z) * 100;
 	}
 
 	setZoomLevel(level: number): void {
 		this.cancelZoomAnimation();
 		this.camera.position.z = clamp(
-			(this.defaultCameraDistance() * 100) / level,
+			(this.fitDistance * 100) / level,
 			this.minCameraDistance(),
 			this.maxCameraDistance(),
 		);
@@ -794,7 +798,9 @@ export class Cube3DRenderer {
 				this.createFaceBorderGeometry(),
 				new this.three.LineBasicMaterial({
 					color:
-						selected || hovered ? this.palette.selected : '#000000',
+						selected || hovered
+							? this.palette.selected
+							: this.palette.edge,
 					transparent: true,
 					opacity: selected ? 1 : hovered ? 0.95 : 0.9,
 					linewidth: 3,
@@ -1206,8 +1212,6 @@ export class Cube3DRenderer {
 				this.threeLabelResolution,
 				this.container.ownerDocument.defaultView?.devicePixelRatio ?? 1,
 			),
-			paddingX: Math.ceil(fontSize * 0.45),
-			paddingY: Math.ceil(fontSize * 0.45),
 			scale,
 			scaleMultiplier: 0.28,
 		});
@@ -1250,8 +1254,34 @@ export class Cube3DRenderer {
 		}
 	}
 
-	private defaultCameraDistance(): number {
-		return this.cubeSize * 3.45;
+	private updateFitDistance(): void {
+		const size = this.cubeSize;
+		// Face borders sit one unit outside the cube. Include billboard
+		// extents too, especially large nodes at the corners of small cubes.
+		let radius = Math.hypot(size + 1, size, size);
+		for (const { mesh } of this.nodeObjects.values()) {
+			const { x, y, z } = mesh.position;
+			radius = Math.max(radius, Math.hypot(x, y, z) + mesh.scale.x / 2);
+		}
+		const distance = cubeFitDistance(
+			radius,
+			this.camera.fov,
+			this.camera.aspect,
+		);
+		if (distance !== this.fitDistance) {
+			this.cancelZoomAnimation();
+			const zoom = this.getZoomLevel();
+			this.fitDistance = distance;
+			this.camera.position.z = clamp(
+				(distance * 100) / zoom,
+				this.minCameraDistance(),
+				this.maxCameraDistance(),
+			);
+			if (Math.abs(this.getZoomLevel() - zoom) > 0.001)
+				this.emitZoomLevel();
+		}
+		this.camera.far = Math.max(2000, this.maxCameraDistance() + radius + 1);
+		this.camera.updateProjectionMatrix();
 	}
 
 	private minCameraDistance(): number {
@@ -1259,7 +1289,7 @@ export class Cube3DRenderer {
 	}
 
 	private maxCameraDistance(): number {
-		return this.cubeSize * 6.7;
+		return this.fitDistance * 2;
 	}
 
 	private rotateFreeCamera(deltaX: number, deltaY: number): void {

@@ -1191,7 +1191,6 @@ export class Force3DRenderer {
 			),
 			scale: scaleFactor,
 			scaleMultiplier: 0.24,
-			roundRadius: 4,
 		});
 	}
 

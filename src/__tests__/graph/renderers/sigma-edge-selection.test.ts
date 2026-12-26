@@ -109,6 +109,22 @@ describe('Sigma logical edge selection', () => {
 		expect(harness.clearHoveredEdge).toHaveBeenCalledWith('logical-edge');
 	});
 
+	it('ignores late leave events from a previous segment of the hovered route', () => {
+		const harness = createHarness();
+		bindGraphEvents(harness.renderer, createCallbacks());
+		harness.getLogicalEdgeId.mockReturnValue('route');
+		const enter = harness.sigmaHandlers.get('enterEdge')!;
+		const leave = harness.sigmaHandlers.get('leaveEdge')!;
+		enter({ edge: 'segment-1' });
+		enter({ edge: 'segment-2' });
+		leave({ edge: 'segment-1' });
+		expect(harness.clearHoveredEdge).not.toHaveBeenCalled();
+		leave({ edge: 'segment-2' });
+		expect(harness.clearHoveredEdge).toHaveBeenCalledExactlyOnceWith(
+			'route',
+		);
+	});
+
 	it('reuses Sigma hover events instead of picking nodes again on mouse move', () => {
 		const harness = createHarness();
 		bindGraphEvents(harness.renderer, createCallbacks());
@@ -250,8 +266,8 @@ function createHarness() {
 		}),
 		getSetting: vi.fn(),
 		setSetting: vi.fn(),
-		viewportToGraph: vi.fn((point) => point),
-		graphToViewport: vi.fn((point) => point),
+		viewportToGraph: vi.fn((point: { x: number; y: number }) => point),
+		graphToViewport: vi.fn((point: { x: number; y: number }) => point),
 	};
 	const renderer = {
 		instance: sigma,

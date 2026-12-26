@@ -5,6 +5,18 @@ import {
 	CUBE_FACE_POSITION_SCALE,
 } from '@/graph/renderers/cube-3d/cube-constants';
 
+// A sphere fits when its tangent ray lies inside the narrower half-FOV.
+// Reserve 3% per side for the frame and antialiasing, at any rotation.
+export function cubeFitDistance(
+	radius: number,
+	verticalFov: number,
+	aspect: number,
+): number {
+	const slope =
+		Math.tan((verticalFov * Math.PI) / 360) * Math.min(1, aspect) * 0.94;
+	return radius * Math.hypot(1, 1 / slope);
+}
+
 export function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value));
 }

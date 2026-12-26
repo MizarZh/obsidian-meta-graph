@@ -13,7 +13,7 @@ export function bindGraphEvents(
 	let connectionDrag: ConnectionDragState | undefined;
 	let draggedNodeId: string | undefined;
 	let hoveredNodeId: string | undefined;
-	let hoveredNativeEdgeId: string | undefined;
+	let hoveredNativeEdge: { segment: string; logicalId: string } | undefined;
 	let draggedNodeStart: { x: number; y: number } | undefined;
 	let draggedNodeViewportOffset: { x: number; y: number } | undefined;
 	let hasDraggedNode = false;
@@ -205,18 +205,16 @@ export function bindGraphEvents(
 	const enterEdge = ({ edge }: { edge: string }) => {
 		const logicalEdgeId = renderer.getLogicalEdgeId(edge);
 		if (logicalEdgeId) {
-			hoveredNativeEdgeId = logicalEdgeId;
+			hoveredNativeEdge = { segment: edge, logicalId: logicalEdgeId };
 			renderer.setHoveredEdge(logicalEdgeId);
 		}
 	};
 	const leaveEdge = ({ edge }: { edge: string }) => {
-		const logicalEdgeId = renderer.getLogicalEdgeId(edge);
-		if (logicalEdgeId) {
-			if (hoveredNativeEdgeId === logicalEdgeId) {
-				hoveredNativeEdgeId = undefined;
-			}
-			renderer.clearHoveredEdge(logicalEdgeId);
-		}
+		// Consecutive Flow segments can belong to the same logical route.
+		if (hoveredNativeEdge?.segment !== edge) return;
+		const { logicalId } = hoveredNativeEdge;
+		hoveredNativeEdge = undefined;
+		renderer.clearHoveredEdge(logicalId);
 	};
 	const downNode = ({
 		node,
@@ -322,7 +320,7 @@ export function bindGraphEvents(
 			const position = { x: event.x, y: event.y };
 			const hasHigherPriorityTarget = Boolean(
 				hoveredNodeId ??
-				hoveredNativeEdgeId ??
+				hoveredNativeEdge ??
 				renderer.getEdgeAtViewportPosition(position),
 			);
 			renderer.setHoveredGroup(

@@ -60,15 +60,16 @@ describe('Flow circle labels', () => {
 			}).labelText,
 		).toBe(label);
 	});
-	it('moves ordinary labels past nodes while preserving forced, Flow and disabled placement', () => {
+	it('avoids nodes for automatic Flow labels while preserving explicit, forced and disabled placement', () => {
 		let avoid = true;
+		let position: 'right' | 'auto' = 'right';
 		const grid = new SigmaLabelOccupancy((index) =>
 			index.reserveNode('neighbor', 130, 100, 7),
 		);
 		const draw = createNodeLabelDrawer(
 			(size) => size,
 			() => 1,
-			() => 'right',
+			() => position,
 			() => 1,
 			() => '#000',
 			() => '#fff',
@@ -84,7 +85,7 @@ describe('Flow circle labels', () => {
 			save: vi.fn(),
 			restore: vi.fn(),
 			fillText: vi.fn(),
-			measureText: vi.fn(() => ({ width: 80 })),
+			measureText: vi.fn(() => ({ width: 700 })),
 			beginPath: vi.fn(),
 			fill: vi.fn(),
 			moveTo: vi.fn(),
@@ -92,10 +93,10 @@ describe('Flow circle labels', () => {
 			quadraticCurveTo: vi.fn(),
 			closePath: vi.fn(),
 		};
-		const render = (forceLabel = false, flowLabel = false) =>
+		const render = (forceLabel = false, flowLabel = false, x = 100) =>
 			draw(
 				ctx as unknown as CanvasRenderingContext2D,
-				{ ...node, forceLabel, flowLabel },
+				{ ...node, forceLabel, flowLabel, x },
 				{
 					labelFont: 'Arial',
 					labelSize: 10,
@@ -108,10 +109,20 @@ describe('Flow circle labels', () => {
 		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 112, 100);
 		render(false, true);
 		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 112, 100);
-		avoid = false;
-		render();
+		position = 'auto';
+		grid.clear();
+		render(false, true);
+		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 88, 100);
+		grid.clear();
+		// Near the right edge, left is blocked by the neighbor. Use the top.
+		render(false, true, 215);
+		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 215, 80);
+		render(true, true);
 		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 112, 100);
-		expect(ctx.fillText).toHaveBeenCalledTimes(4);
+		avoid = false;
+		render(false, true);
+		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 112, 100);
+		expect(ctx.fillText).toHaveBeenCalledTimes(7);
 	});
 	it('skips faded labels before measuring and culls only fully offscreen boxes', () => {
 		let opacity = 0;

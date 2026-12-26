@@ -12,42 +12,42 @@ export interface GraphPalette {
 }
 
 export function readGraphPalette(container: HTMLElement): GraphPalette {
-	const styles = getComputedStyle(container);
-	const read = (name: string, fallback: string): string =>
-		normalizeCssColor(
-			container,
-			styles.getPropertyValue(name).trim() || fallback,
-			fallback,
-		);
-
-	return {
-		node: read('--interactive-accent', '#7c6ff0'),
-		selected: read('--color-orange', '#e08b36'),
-		edge: read('--text-muted', '#888888'),
-		mutedNode: read('--background-modifier-border', '#555555'),
-		mutedEdge: read('--background-modifier-border', '#555555'),
-		label: read('--text-normal', '#000'),
-		labelBackground: withAlpha(
-			read('--background-primary', '#202020'),
-			0.82,
-		),
-		background: read('--background-primary', '#202020'),
+	// Insert every probe before the first computed-style read. Alternating
+	// DOM writes and style reads here would force a flush for every color.
+	const probe = (token: string, fallback: string) => {
+		const element = container.createSpan({
+			cls: 'knowledge-workspace-color-probe',
+			attr: { 'aria-hidden': 'true' },
+		});
+		element.style.color = `var(${token}, ${fallback})`;
+		return { element, fallback };
 	};
-}
-
-function normalizeCssColor(
-	container: HTMLElement,
-	color: string,
-	fallback: string,
-): string {
-	const probe = container.createSpan({
-		cls: 'knowledge-workspace-color-probe',
-		attr: { 'aria-hidden': 'true' },
-	});
-	probe.style.color = color;
-	const normalized = getComputedStyle(probe).color;
-	probe.remove();
-	return normalized || fallback;
+	const colors = {
+		node: probe('--interactive-accent', '#7c6ff0'),
+		selected: probe('--color-orange', '#e08b36'),
+		edge: probe('--text-muted', '#888888'),
+		muted: probe('--background-modifier-border', '#555555'),
+		label: probe('--text-normal', '#000'),
+		background: probe('--background-primary', '#202020'),
+	};
+	try {
+		const read = ({ element, fallback }: ReturnType<typeof probe>) =>
+			getComputedStyle(element).color || fallback;
+		const background = read(colors.background);
+		const muted = read(colors.muted);
+		return {
+			node: read(colors.node),
+			selected: read(colors.selected),
+			edge: read(colors.edge),
+			mutedNode: muted,
+			mutedEdge: muted,
+			label: read(colors.label),
+			labelBackground: withAlpha(background, 0.82),
+			background,
+		};
+	} finally {
+		for (const { element } of Object.values(colors)) element.remove();
+	}
 }
 
 export function withAlpha(color: string, alpha: number): string {

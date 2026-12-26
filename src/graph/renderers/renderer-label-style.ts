@@ -1,5 +1,9 @@
 import { withAlpha, type GraphPalette } from '@/graph/styles/graph-styles';
 
+export const LABEL_PADDING_X = 5;
+export const LABEL_PADDING_Y = 3;
+export const LABEL_CORNER_RADIUS = 4;
+
 export interface LabelThemeConfig {
 	labelLightTextColor: string;
 	labelLightBackgroundColor: string;
@@ -45,7 +49,8 @@ export function resolveThreeLabelStyle(
 }
 
 function isLightColor(color: string): boolean {
-	const channels = color.match(/[\d.]+/gu);
+	const rgb = color.trim().startsWith('#') ? withAlpha(color, 1) : color;
+	const channels = rgb.match(/[\d.]+/gu);
 	if (!channels || channels.length < 3) {
 		return false;
 	}

@@ -156,6 +156,8 @@ describe('SigmaRenderer refresh', () => {
 				},
 				scheduleRefresh,
 				getCamera: () => ({
+					isAnimated: () => false,
+					hasState: () => false,
 					animatedReset: () => {
 						calls.push('fit');
 					},
@@ -289,6 +291,8 @@ describe('SigmaRenderer refresh', () => {
 		const originalBounds = { x: [0, 100], y: [0, 100] };
 		let bounds: typeof originalBounds | null = null;
 		const animatedReset = vi.fn();
+		const hasState = vi.fn(() => false);
+		const isAnimated = vi.fn(() => false);
 		const getBBox = vi.fn(() => originalBounds);
 		Object.assign(renderer, {
 			graph: new Graphology(),
@@ -303,7 +307,7 @@ describe('SigmaRenderer refresh', () => {
 					bounds = value;
 				},
 				setGraph: vi.fn(),
-				getCamera: () => ({ animatedReset }),
+				getCamera: () => ({ animatedReset, hasState, isAnimated }),
 			},
 			updateHoveredNeighborhood: vi.fn(),
 			syncGroupFocus: vi.fn(),
@@ -322,6 +326,12 @@ describe('SigmaRenderer refresh', () => {
 		renderer.fit();
 		expect(bounds).toBeNull();
 		expect(animatedReset).toHaveBeenCalledOnce();
+		hasState.mockReturnValue(true);
+		renderer.fit();
+		expect(animatedReset).toHaveBeenCalledOnce();
+		isAnimated.mockReturnValue(true);
+		renderer.fit();
+		expect(animatedReset).toHaveBeenCalledTimes(2);
 	});
 
 	it('coalesces node paint events through Sigma without another full refresh', async () => {
