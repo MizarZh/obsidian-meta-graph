@@ -2,6 +2,7 @@ import { localDeploy } from './scripts/local-deploy.mjs';
 import esbuild from 'esbuild';
 import process from 'process';
 import { builtinModules } from 'node:module';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sveltePlugin from 'esbuild-svelte';
 import { writeBundleReport } from './scripts/baseline/bundle-report.mjs';
@@ -15,6 +16,35 @@ if you want to view the source, please visit the github repository of this plugi
 const analyze = process.argv[2] === 'analyze';
 const prod = process.argv[2] === 'production' || analyze;
 const sourceRoot = fileURLToPath(new URL('./src', import.meta.url));
+
+// ELK's distribution installs self.onmessage in a Worker and exports a
+// local Worker shim in CommonJS. Keep one self-contained copy for both.
+const elkWorker = {
+	name: 'elk-worker',
+	setup(build) {
+		build.onLoad(
+			{ filter: /[\\/]elkjs[\\/]lib[\\/]elk-worker\.min\.js$/ },
+			async ({ path }) => {
+				const source = await readFile(path, 'utf8');
+				return {
+					contents: `
+						function install() {
+							'use strict';
+							const module = { exports: {} }, exports = module.exports;
+							${source}
+							return module.exports.Worker;
+						}
+						module.exports = {
+							workerSource: () => '(' + install.toString() + ')()',
+							get Worker() { return install(); },
+						};
+					`,
+					loader: 'js',
+				};
+			},
+		);
+	},
+};
 
 // Keep the worker inside main.js so the plugin needs no extra runtime files.
 const forceWorkers = {
@@ -71,6 +101,7 @@ const context = await esbuild.context({
 		excludeLegacyRenderer,
 		sveltePlugin(),
 		forceWorkers,
+		elkWorker,
 		...(prod ? [] : [localDeploy()]),
 	],
 	external: [

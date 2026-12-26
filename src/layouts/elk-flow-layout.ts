@@ -1,4 +1,5 @@
-import { sampleElkSpline } from './elk-spline';
+import { sampleElkSpline } from '@/layouts/elk-spline';
+import { solveFlowGraph } from '@/layouts/elk-runtime';
 import { getCanonicalParallelLane } from '@/graph/model/parallel-edges';
 import {
 	captureFlowGeometry,
@@ -7,11 +8,7 @@ import {
 	type FlowInteractiveHistory,
 } from '@/layouts/elk-flow-interactive';
 import { createBendNode } from '@/layouts/bend-node';
-import ELK, {
-	type ElkExtendedEdge,
-	type ElkNode,
-	type ElkPoint,
-} from 'elkjs/lib/elk.bundled.js';
+import type { ElkExtendedEdge, ElkNode, ElkPoint } from 'elkjs/lib/elk-api.js';
 import type {
 	ChartGroupDefinition,
 	FlowDirection,
@@ -63,7 +60,6 @@ interface FlowElkHierarchy {
 }
 
 export class ElkFlowLayout implements LayoutEngine {
-	private readonly elk = new ELK();
 	private orthogonalRoutes: OrthogonalRouteMap = new Map();
 	private conflictCount = 0;
 	private groupGeometries: FlowGroupGeometry[] = [];
@@ -95,6 +91,7 @@ export class ElkFlowLayout implements LayoutEngine {
 	) {}
 
 	async apply(graph: RuntimeGraph): Promise<void> {
+		if (this.interaction.isStale?.()) return;
 		const plan = createFlowLayoutPlan(graph, this.relationRules);
 		this.conflictCount = plan.conflictCount;
 		const flowLayoutOptions = createFlowElkLayoutOptions(
@@ -122,38 +119,38 @@ export class ElkFlowLayout implements LayoutEngine {
 			edges: plan.edges,
 		};
 
-		const historyKey = JSON.stringify([
-			this.direction,
-			this.groups.map((group) => group.id),
-			[...this.groupByNode].sort(([a], [b]) =>
-				a < b ? -1 : a > b ? 1 : 0,
-			),
-			this.relationRules,
-		]);
-		const inputKey = JSON.stringify([
-			historyKey,
-			this.edgeStyle,
-			this.cornerRadius,
-			flowLayoutInputKey(elkGraph),
-		]);
-		const reused =
-			this.interaction.interactive &&
-			this.interaction.previous?.inputKey === inputKey
-				? this.interaction.previous
-				: undefined;
+		let history:
+			Pick<FlowInteractiveHistory, 'key' | 'inputKey'> | undefined;
+		let reused: FlowInteractiveHistory | undefined;
 		if (this.interaction.interactive) {
-			prepareInteractiveFlowGraph(
-				elkGraph,
-				this.interaction.previous?.key === historyKey
-					? this.interaction.previous.geometry
-					: undefined,
-			);
+			const key = JSON.stringify([
+				this.direction,
+				this.groups.map((group) => group.id),
+				[...this.groupByNode].sort(([a], [b]) =>
+					a < b ? -1 : a > b ? 1 : 0,
+				),
+				this.relationRules,
+			]);
+			const inputKey = JSON.stringify([
+				key,
+				this.edgeStyle,
+				this.cornerRadius,
+				flowLayoutInputKey(elkGraph),
+			]);
+			history = { key, inputKey };
+			const previous = this.interaction.previous;
+			if (previous?.inputKey === inputKey) reused = previous;
+			else
+				prepareInteractiveFlowGraph(
+					elkGraph,
+					previous?.key === key ? previous.geometry : undefined,
+				);
 		}
 		if (this.interaction.isStale?.()) return;
 		let result = reused
 			? captureFlowGeometry(reused.geometry)
-			: await this.elk.layout(elkGraph);
-		if (this.interaction.isStale?.()) return;
+			: await solveFlowGraph(elkGraph, this.interaction.isStale);
+		if (!result || this.interaction.isStale?.()) return;
 		// A circular overlay must not grow outside the box ELK assigned to it.
 		const circularIds = new Set(
 			this.groups
@@ -171,12 +168,12 @@ export class ElkFlowLayout implements LayoutEngine {
 			};
 			squareChanged = true;
 		}
-		if (squareChanged) result = await this.elk.layout(result);
-		if (this.interaction.isStale?.()) return;
-		this.interactiveHistory = this.interaction.interactive
+		if (squareChanged)
+			result = await solveFlowGraph(result, this.interaction.isStale);
+		if (!result || this.interaction.isStale?.()) return;
+		this.interactiveHistory = history
 			? {
-					key: historyKey,
-					inputKey,
+					...history,
 					geometry: captureFlowGeometry(result),
 				}
 			: undefined;
@@ -206,6 +203,7 @@ export class ElkFlowLayout implements LayoutEngine {
 			this.orthogonalRoutes = extractElkLayoutOrthogonalRoutes(
 				result,
 				this.edgeStyle === 'spline',
+				boundsById,
 			);
 			for (const edgeId of plan.reversedEdgeIds) {
 				const route = this.orthogonalRoutes.get(edgeId);
@@ -442,6 +440,13 @@ function createFlowGroupGeometriesFromElk(
 	groupElkIdByGroupId: ReadonlyMap<string, string>,
 	boundsById: ReadonlyMap<string, ElkNodeBounds>,
 ): FlowGroupGeometry[] {
+	if (!groups.length) return [];
+	const members = new Map<string, string[]>();
+	for (const [nodeId, groupId] of groupByNode) {
+		const group = members.get(groupId);
+		if (group) group.push(nodeId);
+		else members.set(groupId, [nodeId]);
+	}
 	return groups.flatMap((group) => {
 		const elkId = groupElkIdByGroupId.get(group.id);
 		const bounds = elkId ? boundsById.get(elkId) : undefined;
@@ -454,9 +459,7 @@ function createFlowGroupGeometriesFromElk(
 				groupId: group.id,
 				name: group.name,
 				color: group.color,
-				nodeIds: [...groupByNode]
-					.filter(([, groupId]) => groupId === group.id)
-					.map(([nodeId]) => nodeId),
+				nodeIds: members.get(group.id) ?? [],
 				...bounds,
 			},
 		];
@@ -581,8 +584,8 @@ export function extractElkOrthogonalRoutes(
 export function extractElkLayoutOrthogonalRoutes(
 	root: ElkNode,
 	spline = false,
+	boundsById: ReadonlyMap<string, ElkNodeBounds> = collectElkNodeBounds(root),
 ): OrthogonalRouteMap {
-	const boundsById = collectElkNodeBounds(root);
 	const routes: OrthogonalRouteMap = new Map();
 	const visit = (node: ElkNode): void => {
 		for (const edge of node.edges ?? []) {

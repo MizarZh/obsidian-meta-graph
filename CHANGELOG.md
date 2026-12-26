@@ -10,6 +10,7 @@ All notable changes to Meta Graph are documented here.
 
 ### Changed
 
+- Flowcharts prepare layout when you open the view picker. Large or grouped charts can lay out in the background so you can keep using Obsidian while they open.
 - All planar views now use Sigma, including charts with a saved G6 preference. The plugin keeps that preference when saving. The G6 implementation and tests remain available as legacy source, outside the runtime bundle.
 - The view picker identifies chart types. Network and Flowchart appear first when creating a chart. Switch settings panels directly, or press Escape to return to the toolbar.
 - Layout settings group related controls into collapsible sections. Labels now includes density, fade distance, overlap avoidance and color profiles. Global settings group graph interaction, notes, performance and diagnostics.

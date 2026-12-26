@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { setIcon, setTooltip, type App, type IconName } from 'obsidian';
+	import { prepareFlowWorker, primeFlowWorker } from '@/layouts/elk-runtime';
 	import {
 		CHART_TYPE_DEFINITIONS,
 		CHART_TYPE_ORDER,
@@ -208,6 +209,18 @@
 		};
 	}
 
+	$effect(() => {
+		if (
+			!pickerOpen ||
+			!charts.some(
+				(chart) => chart.type === 'flow' && chart.id !== activeChartId,
+			)
+		)
+			return;
+		const timer = window.setTimeout(prepareFlowWorker, 0);
+		return () => window.clearTimeout(timer);
+	});
+
 	function togglePicker(): void {
 		pickerOpen = !pickerOpen;
 		configOpen = false;
@@ -256,6 +269,7 @@
 
 	function selectCreateType(type: ViewMode): void {
 		createType = type;
+		if (type === 'flow') primeFlowWorker();
 		if (!createNameEdited) {
 			createName = getUniqueChartName(type);
 		}
@@ -353,12 +367,18 @@
 			aria-labelledby="knowledge-workspace-layout-label"
 		>
 			{#each VIEW_MODE_OPTIONS as option}
+				{@const prime =
+					option.value === 'flow' && selectedMode !== 'flow'
+						? primeFlowWorker
+						: undefined}
 				<button
 					type="button"
 					class:active={selectedMode === option.value}
 					role="radio"
 					aria-checked={selectedMode === option.value}
 					aria-label={option.label}
+					onpointerenter={prime}
+					onfocus={prime}
 					use:obsidianTooltip={option.tooltip}
 					onclick={() => onSelect(option.value)}
 				>
@@ -449,6 +469,10 @@
 				</label>
 				<div class="knowledge-workspace-view-list">
 					{#each filteredCharts as chart (chart.id)}
+						{@const prime =
+							chart.type === 'flow' && chart.id !== activeChartId
+								? primeFlowWorker
+								: undefined}
 						<div
 							class:active={chart.id === activeChartId}
 							class:curated={chart.source === 'curated'}
@@ -456,6 +480,8 @@
 						>
 							<button
 								role="menuitem"
+								onpointerenter={prime}
+								onfocus={prime}
 								onclick={() => selectChart(chart.id)}
 							>
 								<span

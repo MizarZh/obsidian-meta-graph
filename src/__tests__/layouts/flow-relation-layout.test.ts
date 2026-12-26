@@ -30,6 +30,27 @@ const palette: GraphPalette = {
 };
 
 describe('Flow relation placement', () => {
+	it('keeps default ordering and conflict handling when there are no active rules', () => {
+		const graph = runtimeGraph([
+			edge('z', 'A.md', 'B.md', 'A.md', 'ref'),
+			edge('b', 'B.md', 'A.md', 'B.md', 'ref'),
+			edge('a', 'A.md', 'B.md', 'A.md', 'ref'),
+			edge('hidden', 'A.md', 'C.md', 'A.md', 'ref'),
+		]);
+		graph.setEdgeAttribute('hidden', 'hidden', true);
+		graph.addDirectedEdgeWithKey('loop', 'A.md', 'A.md', {
+			...graph.getEdgeAttributes('a'),
+		});
+		const noRules = createFlowLayoutPlan(graph, []);
+		expect(noRules).toEqual(
+			createFlowLayoutPlan(graph, [
+				{ id: 'unused', field: 'other', placement: 'before' },
+			]),
+		);
+		expect(noRules.conflictCount).toBe(1);
+		expect(noRules.edges.map((item) => item.id)).toEqual(['a', 'b', 'z']);
+	});
+
 	it('separates round nodes using the widest wrapped line in actual ELK output', async () => {
 		const graph = runtimeGraph([
 			edge('A-B', 'A.md', 'B.md', 'A.md', 'leads-to'),

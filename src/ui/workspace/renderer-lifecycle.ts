@@ -1,4 +1,5 @@
 import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
+import { prepareLargeFlowWorker } from '@/layouts/elk-runtime';
 import {
 	createFlowNodeFootprints,
 	createFlowTextBoxFootprints,
@@ -341,6 +342,13 @@ export class WorkspaceRendererLifecycle {
 			this.clearRenderer();
 			this.setDebugState(() => ({ status: 'idle' }));
 			return;
+		}
+		if (!this.currentRenderer && initialState.mode === 'flow') {
+			prepareLargeFlowWorker(
+				initialState.projection.nodes.length,
+				initialState.projection.edges.length,
+				initialState.grouping.groups.length > 0,
+			);
 		}
 		const initialRendererKind = getRendererKindForMode(
 			initialState.mode,

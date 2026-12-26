@@ -33,33 +33,46 @@ export function createFlowLayoutPlan(
 			.filter((rule) => rule.field.trim())
 			.map((rule) => [normalizeField(rule.field), rule.placement]),
 	);
-	const records = graph
+	const visibleEdges = graph
 		.edges()
 		.filter((edge) => !graph.getEdgeAttribute(edge, 'hidden'))
-		.sort((left, right) => left.localeCompare(right))
-		.map((edge): FlowEdgeRecord => {
-			const attributes = graph.getEdgeAttributes(edge);
-			const source = graph.source(edge);
-			const target = graph.target(edge);
-			const current = readCurrentNode(
-				attributes.sourcePath,
-				source,
-				target,
-			);
-			return {
-				id: edge,
-				source,
-				target,
-				current,
-				linked: current === target ? source : target,
-				placement:
-					placements.get(
-						normalizeField(
-							attributes.sourceField ?? attributes.relation,
-						),
-					) ?? 'default',
-			};
-		});
+		.sort((left, right) => left.localeCompare(right));
+	// With no placement rules only self-links conflict. Keep exactly the
+	// same deterministic edge order without building a constraint graph.
+	if (!placements.size) {
+		const edges: ElkExtendedEdge[] = [];
+		for (const id of visibleEdges) {
+			const source = graph.source(id);
+			const target = graph.target(id);
+			if (source !== target)
+				edges.push(createElkEdge(id, source, target, false));
+		}
+		return {
+			edges,
+			nodeLayoutOptions: new Map(),
+			reversedEdgeIds: new Set(),
+			conflictCount: visibleEdges.length - edges.length,
+		};
+	}
+	const records = visibleEdges.map((edge): FlowEdgeRecord => {
+		const attributes = graph.getEdgeAttributes(edge);
+		const source = graph.source(edge);
+		const target = graph.target(edge);
+		const current = readCurrentNode(attributes.sourcePath, source, target);
+		return {
+			id: edge,
+			source,
+			target,
+			current,
+			linked: current === target ? source : target,
+			placement:
+				placements.get(
+					normalizeField(
+						attributes.sourceField ?? attributes.relation,
+					),
+				) ?? 'default',
+		};
+	});
 
 	const components = new DisjointSet(graph.nodes());
 	for (const record of records) {
@@ -190,6 +203,7 @@ function hasPath(
 	if (start === target) {
 		return true;
 	}
+	if (!constraints.has(start)) return false;
 	const visited = new Set<string>();
 	const pending = [start];
 	while (pending.length > 0) {

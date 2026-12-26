@@ -28,6 +28,7 @@ import type { WorkspaceSessionState } from '@/workspace/meta-graph-v2/types';
 import { normalizeWorkspaceSessions } from '@/workspace/workspace-session';
 import type { WorkspaceActionId } from '@/ui/interactions/keyboard-shortcuts';
 import { setPlanarPerformanceLogging } from '@/graph/renderers/planar-performance';
+import { disposeFlowWorker } from '@/layouts/elk-runtime';
 
 export default class KnowledgeWorkspacePlugin extends Plugin {
 	settings!: KnowledgeWorkspaceSettings;
@@ -41,6 +42,7 @@ export default class KnowledgeWorkspacePlugin extends Plugin {
 		await this.loadSettings();
 		setPlanarPerformanceLogging(this.settings.performanceLogging);
 		this.register(() => setPlanarPerformanceLogging(false));
+		this.register(disposeFlowWorker);
 		this.register(() => {
 			if (this.sessionSaveTimer !== undefined) {
 				window.clearTimeout(this.sessionSaveTimer);
@@ -332,13 +334,10 @@ export default class KnowledgeWorkspacePlugin extends Plugin {
 		if (this.sessionSaveTimer !== undefined) {
 			window.clearTimeout(this.sessionSaveTimer);
 		}
-		this.sessionSaveTimer = window.setTimeout(
-			() => {
-				this.sessionSaveTimer = undefined;
-				void this.savePluginData();
-			},
-			250,
-		);
+		this.sessionSaveTimer = window.setTimeout(() => {
+			this.sessionSaveTimer = undefined;
+			void this.savePluginData();
+		}, 250);
 	}
 
 	private savePluginData(): Promise<void> {
