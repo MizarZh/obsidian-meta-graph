@@ -7,6 +7,142 @@ import {
 } from '@/graph/renderers/g6/g6-label-controller';
 
 describe('G6 label controller', () => {
+	it('reprojects cached bounds on pan and measures again on zoom and draw', () => {
+		let render = () => {};
+		let origin = 0;
+		const listeners = new Map<GraphEvent, (event: unknown) => void>();
+		const on = (event: GraphEvent, fn: (event: unknown) => void) => {
+			listeners.set(event, fn);
+		};
+		const label = {
+			getBounds: vi.fn(() => ({ min: [160, 10], max: [220, 20] })),
+			translate: vi.fn(),
+			setLocalScale: vi.fn(),
+		};
+		const owner = {
+			isVisible: () => true,
+			getPosition: vi.fn(() => [190, 10]),
+			getShape: () => label,
+		};
+		const snapshot = {
+			...createSnapshot(),
+			nodeIds: new Set(['A']),
+			avoidLabelOverlap: true,
+		};
+		const controller = new G6LabelController(
+			{
+				graph: {
+					on,
+					off: vi.fn(),
+					getSize: () => [200, 100],
+					getZoom: () => 1,
+					getCanvasByViewport: () => [origin, 0],
+				},
+				canvas: {
+					getContainer: () => ({
+						ownerDocument: {
+							defaultView: {
+								requestAnimationFrame: (
+									callback: () => void,
+								) => {
+									render = callback;
+									return 1;
+								},
+							},
+						},
+					}),
+				},
+				element: { getElement: () => owner },
+			} as unknown as RuntimeContext,
+			{ type: G6_LABEL_CONTROLLER_KEY, snapshot },
+		);
+		const emit = (event: GraphEvent) => listeners.get(event)!({ data: {} });
+		controller.replaceSnapshot(snapshot);
+		render();
+		expect(label.translate).toHaveBeenLastCalledWith(-24, 0);
+		origin = 50;
+		emit(GraphEvent.AFTER_TRANSFORM);
+		render();
+		expect(label.translate).toHaveBeenLastCalledWith(24, 0);
+		expect(label.getBounds).toHaveBeenCalledOnce();
+		controller.updateZoomScale(0.5);
+		controller.updateZoomScale(0.5);
+		render();
+		expect(label.setLocalScale).toHaveBeenCalledOnce();
+		expect(label.getBounds).toHaveBeenCalledTimes(2);
+		expect(owner.getPosition).toHaveBeenCalledOnce();
+		emit(GraphEvent.AFTER_DRAW);
+		render();
+		expect(label.getBounds).toHaveBeenCalledTimes(3);
+		expect(owner.getPosition).toHaveBeenCalledTimes(2);
+		controller.destroy();
+	});
+
+	it('leaves rotated Arc and HEB labels under layout control', () => {
+		let render = () => {};
+		const window = {
+			requestAnimationFrame: (callback: () => void) => {
+				render = callback;
+				return 1;
+			},
+		};
+		const getElement = vi.fn();
+		const snapshot: G6LabelControllerSnapshot = {
+			...createSnapshot(),
+			nodeIds: new Set(['arc']),
+			avoidLabelOverlap: true,
+			nodeStyles: new Map([
+				['arc', { labelTransform: [['rotate', 45]] }],
+			]),
+		};
+		const controller = new G6LabelController(
+			{
+				graph: {
+					on: vi.fn(),
+					off: vi.fn(),
+					getZoom: () => 1,
+					getSize: () => [300, 200],
+					getCanvasByViewport: () => [0, 0],
+				},
+				canvas: {
+					getContainer: () => ({
+						ownerDocument: { defaultView: window },
+					}),
+				},
+				element: { getElement },
+			} as unknown as RuntimeContext,
+			{ type: G6_LABEL_CONTROLLER_KEY, snapshot },
+		);
+		controller.replaceSnapshot(snapshot);
+		render();
+		expect(getElement).not.toHaveBeenCalled();
+		controller.destroy();
+	});
+
+	it('coalesces collision passes in the canvas window and cancels pending work on destroy', () => {
+		const window = {
+			requestAnimationFrame: vi.fn(() => 73),
+			cancelAnimationFrame: vi.fn(),
+		};
+		const snapshot = { ...createSnapshot(), avoidLabelOverlap: true };
+		const controller = new G6LabelController(
+			{
+				graph: { on: vi.fn(), off: vi.fn() },
+				canvas: {
+					getContainer: () => ({
+						ownerDocument: { defaultView: window },
+					}),
+				},
+			} as unknown as RuntimeContext,
+			{ type: G6_LABEL_CONTROLLER_KEY, snapshot },
+		);
+		controller.replaceSnapshot(snapshot);
+		controller.replaceSnapshot(snapshot);
+		expect(window.requestAnimationFrame).toHaveBeenCalledOnce();
+		controller.destroy();
+		expect(window.cancelAnimationFrame).toHaveBeenCalledWith(73);
+	});
+
 	it('scales text box names with frames while ordinary labels keep independent zoom', () => {
 		const frame = { update: vi.fn(), setLocalScale: vi.fn() };
 		const ordinary = { update: vi.fn(), setLocalScale: vi.fn() };
@@ -335,9 +471,12 @@ describe('G6 label controller', () => {
 			{ type: G6_LABEL_CONTROLLER_KEY, snapshot: createSnapshot() },
 		);
 
-		controller.updateLabels(createSnapshot(), {
-			nodeIds: new Set(['A.md']),
-		});
+		controller.updateLabels(
+			{ ...createSnapshot(), edgeIds: new Set(['untouched']) },
+			{
+				nodeIds: new Set(['A.md']),
+			},
+		);
 
 		expect(getElement).toHaveBeenCalledOnce();
 		expect(getElement).toHaveBeenCalledWith('A.md');

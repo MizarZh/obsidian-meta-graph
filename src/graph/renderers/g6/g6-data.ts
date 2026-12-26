@@ -1,10 +1,11 @@
+import { DEFAULT_LABEL_DENSITY } from '@/workspace/meta-graph/constants';
 import type { EdgeData, GraphData, NodeData } from '@antv/g6';
 import type {
 	RuntimeEdgeAttributes,
 	RuntimeGraph,
 	RuntimeNodeAttributes,
 } from '@/graph/model/graphology-adapter';
-import { getCanonicalParallelLane } from '@/graph/model/parallel-edges';
+import { parallelCurveOffset } from '@/graph/model/parallel-edges';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import {
 	createG6EdgeStyle,
@@ -260,6 +261,7 @@ export function createG6LabelVisibilityPatch(
 					id: nodeId,
 					style: {
 						...labelStyles.node,
+						labelText: attributes.label,
 						...resolveG6RotatedNodeLabelStyle(
 							attributes,
 							visualScale,
@@ -269,8 +271,6 @@ export function createG6LabelVisibilityPatch(
 							!attributes.hidden &&
 							(Boolean(attributes.flowTextBox) ||
 								labelVisibility.nodeIds.has(nodeId)),
-						labelText:
-							attributes.flowTextBox?.text ?? attributes.label,
 					},
 				},
 			];
@@ -490,7 +490,7 @@ export function resolveG6ParallelEdgeStyle(
 	}
 	if ((attributes.parallelCount ?? 1) <= 1) return { curveOffset: 0 };
 	return {
-		curveOffset: getCanonicalParallelLane(attributes) * 30 * geometryScale,
+		curveOffset: parallelCurveOffset(attributes, geometryScale),
 	};
 }
 
@@ -560,9 +560,15 @@ export function resolveG6LabelVisibilityFromIndex(
 	const capacity = Number.isFinite(options.nodeCapacity)
 		? Math.max(0, Math.floor(options.nodeCapacity ?? 0))
 		: candidates.length;
+	// Let collision detection decide which titles fit in small neighborhoods.
+	// Keep explicit lower densities (including zero) and hard budgets intact.
+	const candidateDensity =
+		candidates.length <= 12 && density >= DEFAULT_LABEL_DENSITY
+			? 1
+			: density;
 	const nodeBudget = options.forceLabels
 		? candidates.length
-		: Math.min(Math.ceil(candidates.length * density), capacity);
+		: Math.min(Math.ceil(candidates.length * candidateDensity), capacity);
 	const nodeIds = new Set([
 		...candidates.slice(0, nodeBudget),
 		...(index.textBoxNodeIds ?? []),

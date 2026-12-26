@@ -1,3 +1,5 @@
+import { startViewportPreview } from './g6-viewport-preview';
+import { PlanarWheel } from '../planar-wheel';
 import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
 import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import { Graph, GraphEvent, type GraphOptions, type State } from '@antv/g6';
@@ -30,12 +32,12 @@ import {
 	denormalizePlanarPosition,
 	getPlanarLabelVisualScale,
 	getPlanarNativeZoomRange,
+	getPlanarNodeRadius,
 	getPlanarVisualScale,
 	nativeZoomToPlanarLevel,
 	normalizePlanarFitZoom,
 	normalizePlanarPosition,
 	PLANAR_STAGE_PADDING,
-	PLANAR_WHEEL_ZOOM_FACTOR,
 	planarLevelToNativeZoom,
 	type PlanarViewportState,
 } from '@/graph/renderers/planar-viewport-scale';
@@ -67,6 +69,7 @@ import {
 } from '@/graph/renderers/g6/g6-label-controller';
 import {
 	createG6InteractionStyles,
+	createG6NodePaint,
 	createG6LabelStyles,
 	G6_INTERACTION_STATE,
 	resolveG6RotatedNodeLabelStyle,
@@ -79,9 +82,6 @@ const INITIAL_NATIVE_ZOOM_RANGE: [number, number] = [0.001, 1000];
 const FOCUS_DURATION = 350;
 const ZOOM_DURATION = 180;
 const ZOOM_CHANGE_EPSILON = 1e-6;
-const WHEEL_PIXEL_DELTA_PER_STEP = 100;
-const MOUSE_WHEEL_INTERPOLATION_MS = 72;
-const MOUSE_WHEEL_DELTA_THRESHOLD = 50;
 const LARGE_LABEL_SCENE_ELEMENT_COUNT = 500;
 const LABEL_VIEWPORT_PIXELS_PER_NODE = 3600;
 const MIN_VIEWPORT_NODE_LABELS = 24;
@@ -149,6 +149,7 @@ export class G6Renderer implements PlanarRenderer {
 	private scaleLabelsWithZoom: boolean;
 	private labelDensity: number;
 	private forceLabels: boolean;
+	private avoidLabelOverlap: boolean;
 	private sceneCache: G6SceneCache;
 	private labelVisibility?: G6LabelVisibility;
 	private readonly isStale: () => boolean;
@@ -168,6 +169,9 @@ export class G6Renderer implements PlanarRenderer {
 	private killed = false;
 	private fitting = false;
 	private fitZoom = 1;
+	private radiusTimer?: number;
+	private radiusFrame?: number;
+	private appliedRadiusLevel = 100;
 	private lastTextBoxScale?: number;
 	private hasFitBaseline = false;
 	private viewportFrameVersion = 0;
@@ -184,11 +188,26 @@ export class G6Renderer implements PlanarRenderer {
 	private readonly pendingInteractionStates = new Map<string, State[]>();
 	private hoverLeaveTimer?: number;
 	private appliedInteraction: G6InteractionSnapshot = {};
-	private wheelZoomTarget?: number;
+	private readonly wheel = new PlanarWheel();
+	private preview?: ReturnType<typeof startViewportPreview>;
+	private readonly finishPreview = () => {
+		this.preview?.stop();
+		this.preview = undefined;
+	};
+	private previewMotion(): void {
+		if (this.preview) return this.preview.defer();
+		if (
+			this.graph.order + this.graph.size < 2500 ||
+			this.groupSceneGroups.length ||
+			this.groupSceneGeometries.length ||
+			this.sceneCache.labelVisibilityIndex.textBoxNodeIds?.length ||
+			this.fitting ||
+			this.forcePositionsDirty
+		)
+			return;
+		this.preview = startViewportPreview(this.instance, this.finishPreview);
+	}
 	private wheelZoomOrigin?: [number, number];
-	private wheelZoomStart?: number;
-	private wheelZoomStartedAt?: number;
-	private wheelZoomInterpolated = false;
 	private selectedNodeId?: string;
 	private selectedEdgeId?: string;
 	private hoveredNodeId?: string;
@@ -205,6 +224,7 @@ export class G6Renderer implements PlanarRenderer {
 	private readonly handleViewportChange = (): void => {
 		if (this.killed || this.fitting) return;
 		this.viewportFrameVersion += 1;
+		this.preview?.update();
 		const nativeZoom = normalizePlanarFitZoom(this.instance.getZoom());
 		if (
 			Math.abs(nativeZoom - this.lastObservedNativeZoom) <=
@@ -227,29 +247,20 @@ export class G6Renderer implements PlanarRenderer {
 			return;
 		}
 
-		const factor = resolveWheelZoomFactor(event);
-		const currentZoom = this.wheelZoomTarget ?? this.instance.getZoom();
+		event.preventDefault();
+		event.stopPropagation();
 		const [minZoom, maxZoom] = this.hasFitBaseline
 			? getPlanarNativeZoomRange(this.fitZoom)
 			: INITIAL_NATIVE_ZOOM_RANGE;
-		const nextZoom = Math.min(
+		this.wheel.push(
+			event,
+			this.instance.getZoom(),
+			minZoom,
 			maxZoom,
-			Math.max(minZoom, currentZoom * factor),
+			performance.now(),
 		);
-		if (nextZoom === currentZoom) return;
-
-		event.preventDefault();
-		event.stopPropagation();
+		if (!this.wheel.pending) return;
 		const bounds = this.container.getBoundingClientRect();
-		this.wheelZoomTarget = nextZoom;
-		this.wheelZoomInterpolated = shouldInterpolateWheel(event);
-		if (this.wheelZoomInterpolated) {
-			this.wheelZoomStart = this.instance.getZoom();
-			this.wheelZoomStartedAt = performance.now();
-		} else {
-			this.wheelZoomStart = undefined;
-			this.wheelZoomStartedAt = undefined;
-		}
 		this.wheelZoomOrigin = [
 			event.clientX - bounds.left,
 			event.clientY - bounds.top,
@@ -271,6 +282,7 @@ export class G6Renderer implements PlanarRenderer {
 		this.scaleLabelsWithZoom = options.scaleLabelsWithZoom;
 		this.labelDensity = options.labelDensity;
 		this.forceLabels = options.forceLabels;
+		this.avoidLabelOverlap = options.avoidLabelOverlap ?? true;
 		this.sceneCache = sceneCache;
 		this.isStale = options.isStale;
 		this.instance = instance;
@@ -377,6 +389,7 @@ export class G6Renderer implements PlanarRenderer {
 		graph: RuntimeGraph,
 		options?: { preserveViewportScale?: boolean },
 	): void {
+		this.finishPreview();
 		const preserveScale = options?.preserveViewportScale === true;
 		if (preserveScale)
 			this.spacingExtent ??=
@@ -393,10 +406,12 @@ export class G6Renderer implements PlanarRenderer {
 		);
 		this.labelVisibility = undefined;
 		this.dropMissingInteractionTargets();
+		this.readLabelController()?.localFocus?.clear();
 		this.nodeStateKeys.clear();
 		this.edgeStateKeys.clear();
 		this.pendingInteractionStates.clear();
 		this.appliedInteraction = {};
+		this.appliedRadiusLevel = this.getZoomLevel();
 		this.instance.setData(
 			toG6Data(
 				graph,
@@ -423,6 +438,7 @@ export class G6Renderer implements PlanarRenderer {
 
 	setPalette(palette: GraphPalette): void {
 		this.palette = palette;
+		this.readLabelController()?.localFocus?.setMutedNode(palette.mutedNode);
 		this.syncPaletteOptions();
 	}
 
@@ -431,7 +447,27 @@ export class G6Renderer implements PlanarRenderer {
 		this.scheduleDraw();
 	}
 
-	refreshGraphStyles(): void {
+	refreshGraphStyles(changedNodeIds?: readonly string[]): void {
+		// Only fill and opacity changed. Keep label ownership, positions and
+		// interaction states intact, including while a layout is moving nodes.
+		if (
+			changedNodeIds &&
+			!this.edgeRoutes?.size &&
+			!this.graph.getAttribute('traceActive') &&
+			!this.appliedInteraction.traceActive
+		) {
+			const ids = this.sceneCache.collectNodePaintChanges(changedNodeIds);
+			if (!ids.length) return;
+			this.instance.updateData({
+				nodes: ids.map((id) => ({
+					id,
+					style: createG6NodePaint(this.graph.getNodeAttributes(id)),
+				})),
+				edges: [],
+			});
+			this.scheduleDraw();
+			return;
+		}
 		const previousLabelVisibility = this.readLabelVisibility();
 		const traceChanged =
 			this.appliedInteraction?.traceActive !==
@@ -465,7 +501,11 @@ export class G6Renderer implements PlanarRenderer {
 		if (patch.nodes.length > 0 || patch.edges.length > 0) {
 			this.instance.updateData(patch);
 		}
-		if (traceChanged || neighborhoodChanged) {
+		if (
+			traceChanged ||
+			neighborhoodChanged ||
+			(this.selectedEdgeId && changes.edgeIds.length)
+		) {
 			this.syncInteractionStates(true, true);
 			this.syncGroupFocus();
 		}
@@ -554,9 +594,7 @@ export class G6Renderer implements PlanarRenderer {
 			);
 		return {
 			...this.graphToViewportPosition(attributes),
-			radius:
-				(attributes.size + (this.selectedNodeId === nodeId ? 2 : 0)) *
-				this.readNodeVisualScale(),
+			radius: this.nodeRadius(nodeId, attributes.size),
 		};
 	}
 
@@ -565,9 +603,29 @@ export class G6Renderer implements PlanarRenderer {
 		const attributes = this.graph.getNodeAttributes(nodeId);
 		if (attributes.hidden || attributes.isBend) return;
 		this.cancelWheelZoom();
-		this.runViewportAction(() =>
-			this.instance.focusElement(nodeId, { duration: FOCUS_DURATION }),
-		);
+		// Focus the key shape, not the asymmetric bounds of its label.
+		this.runViewportAction(async () => {
+			const point = this.graphToViewportPosition(
+				this.getNodePosition(nodeId) ?? attributes,
+			);
+			const center = this.instance.getCanvasCenter();
+			if (this.getZoomLevel() < 100 / 0.35) {
+				await this.instance.zoomTo(this.fitZoom / 0.35, false, [
+					point.x,
+					point.y,
+				]);
+				if (
+					this.killed ||
+					this.isStale() ||
+					!this.graph.hasNode(nodeId)
+				)
+					return;
+			}
+			await this.instance.translateBy(
+				[center[0] - point.x, center[1] - point.y],
+				{ duration: FOCUS_DURATION },
+			);
+		});
 	}
 
 	fit(options?: { layoutReference?: boolean }): void {
@@ -597,7 +655,7 @@ export class G6Renderer implements PlanarRenderer {
 		) {
 			return;
 		}
-		this.cancelWheelZoom();
+		if (!this.viewportPanActive) this.cancelWheelZoom();
 		this.pendingViewportPanX += delta.x;
 		this.pendingViewportPanY += delta.y;
 		this.scheduleViewportTransformFrame();
@@ -637,6 +695,7 @@ export class G6Renderer implements PlanarRenderer {
 	}
 
 	resize(): void {
+		this.finishPreview();
 		if (this.killed) return;
 		const viewportState = this.captureViewportState();
 		const previousLabelVisibility = this.readLabelVisibility();
@@ -650,9 +709,17 @@ export class G6Renderer implements PlanarRenderer {
 
 	kill(): void {
 		if (this.killed) return;
+		this.finishPreview();
 		this.diagnostics?.destroy();
 		this.restoreTranslateBatch?.();
 		this.killed = true;
+		if (this.radiusFrame !== undefined)
+			this.container.ownerDocument?.defaultView?.cancelAnimationFrame(
+				this.radiusFrame,
+			);
+		this.container.ownerDocument?.defaultView?.clearTimeout(
+			this.radiusTimer,
+		);
 		this.viewportFrameVersion += 1;
 		if (this.viewportChangeBound) {
 			this.instance.off(
@@ -746,9 +813,14 @@ export class G6Renderer implements PlanarRenderer {
 	}): string | undefined {
 		let closestNodeId: string | undefined;
 		let closestDistance = Number.POSITIVE_INFINITY;
+		const nativeZoom = this.instance.getZoom();
+		const level = nativeZoomToPlanarLevel(nativeZoom, this.fitZoom);
+		const textScale = this.scaleLabelsWithZoom
+			? getPlanarLabelVisualScale(level)
+			: 1;
 		const maxHitRadius = Math.max(
 			14,
-			this.sceneCache.maxRenderedNodeSize * this.readNodeVisualScale() +
+			this.sceneCache.maxRenderedNodeSize * getPlanarVisualScale(level) +
 				8,
 		);
 		const graphPoint = this.viewportToGraphPosition(position);
@@ -756,14 +828,11 @@ export class G6Renderer implements PlanarRenderer {
 			1 /
 			Math.max(
 				1e-6,
-				this.coordinateSpace.scale *
-					normalizePlanarFitZoom(this.instance.getZoom()),
+				this.coordinateSpace.scale * normalizePlanarFitZoom(nativeZoom),
 			);
 		const graphRadius = Math.max(
 			maxHitRadius * graphUnitsPerPixel,
-			(this.sceneCache.maxRenderedNodeSize *
-				this.readTextBoxScreenScale() +
-				8) *
+			(this.sceneCache.maxRenderedNodeSize * textScale + 8) *
 				graphUnitsPerPixel,
 		);
 		for (const nodeId of this.sceneCache.nodeSpatialIndex.query(
@@ -780,15 +849,17 @@ export class G6Renderer implements PlanarRenderer {
 				nodePosition.y - graphPoint.y,
 			);
 			const hitRadius =
-				Math.max(14, attributes.size * this.readNodeVisualScale() + 8) *
-				graphUnitsPerPixel;
+				Math.max(
+					14,
+					this.nodeRadius(nodeId, attributes.size, level) + 8,
+				) * graphUnitsPerPixel;
 			if (
 				(attributes.flowTextBox
 					? isInsideFlowTextBox(
 							graphPoint,
 							nodePosition,
 							attributes.flowTextBox,
-							this.readTextBoxScreenScale() * graphUnitsPerPixel,
+							textScale * graphUnitsPerPixel,
 							8 * graphUnitsPerPixel,
 						)
 					: distance <= hitRadius) &&
@@ -908,7 +979,11 @@ export class G6Renderer implements PlanarRenderer {
 		const previousNodeId = this.hoveredNodeId;
 		this.hoveredNodeId = nodeId;
 		this.scheduleInteractionSync();
-		this.syncTransientLabelOwner(previousNodeId, nodeId);
+		this.syncTransientLabelOwner(
+			previousNodeId,
+			nodeId,
+			this.hoverMode === 'local' && !this.pinnedNodeId,
+		);
 		this.syncGroupFocus();
 	}
 	setHoveredEdge(edgeId?: string): void {
@@ -980,6 +1055,12 @@ export class G6Renderer implements PlanarRenderer {
 		this.labelVisibility = undefined;
 		this.syncLabelVisibility(previousLabelVisibility);
 	}
+	setAvoidLabelOverlap(value: boolean): void {
+		if (this.avoidLabelOverlap === value) return;
+		this.avoidLabelOverlap = value;
+		this.replaceLabelControllerSnapshot();
+	}
+
 	setForceLabels(forceLabels: boolean): void {
 		const previousLabelVisibility = this.readLabelVisibility();
 		this.forceLabels = forceLabels;
@@ -1100,6 +1181,7 @@ export class G6Renderer implements PlanarRenderer {
 	}
 
 	private scheduleDraw(): void {
+		this.finishPreview();
 		if (this.killed || this.isStale()) return;
 		this.drawDirty = true;
 		if (this.drawScheduled) return;
@@ -1298,7 +1380,9 @@ export class G6Renderer implements PlanarRenderer {
 		const visualScale = this.readVisualScale();
 		this.instance.setOptions({
 			background: this.palette.background,
-			...createG6InteractionStyles(this.palette, visualScale),
+			...createG6InteractionStyles(this.palette, visualScale, () =>
+				Math.min(1 / this.fitZoom, 1 / this.instance.getZoom()),
+			),
 		});
 		this.scheduleLabelSync();
 		this.scheduleDraw();
@@ -1404,6 +1488,7 @@ export class G6Renderer implements PlanarRenderer {
 		const nodeIds = textBoxesOnly
 			? [...(this.sceneCache.labelVisibilityIndex.textBoxNodeIds ?? [])]
 			: [...this.sceneCache.renderedNodeIds];
+		if (!textBoxesOnly) this.appliedRadiusLevel = this.getZoomLevel();
 		this.lastTextBoxScale = visualScale.textBox;
 		this.instance.updateData(
 			createG6StylePatch(
@@ -1425,7 +1510,9 @@ export class G6Renderer implements PlanarRenderer {
 			),
 		);
 		this.instance.setOptions({
-			...createG6InteractionStyles(this.palette, visualScale),
+			...createG6InteractionStyles(this.palette, visualScale, () =>
+				Math.min(1 / this.fitZoom, 1 / this.instance.getZoom()),
+			),
 		});
 		if (textBoxesOnly) this.scheduleLabelSync({ nodeIds });
 		else this.replaceLabelControllerSnapshot(visualScale);
@@ -1460,6 +1547,7 @@ export class G6Renderer implements PlanarRenderer {
 			[this.hoveredNodeId, this.pinnedNodeId, this.selectedNodeId],
 			this.readTransientEdgeLabelElementIds(),
 			this.sceneCache,
+			this.avoidLabelOverlap && !this.forceLabels,
 			styleNodeIds,
 			styleEdgeIds,
 		);
@@ -1485,6 +1573,7 @@ export class G6Renderer implements PlanarRenderer {
 		const logicalLevel = nativeZoomToPlanarLevel(nativeZoom, this.fitZoom);
 		const visualScale = getPlanarVisualScale(logicalLevel);
 		return {
+			zoomLevel: logicalLevel,
 			textBox:
 				(this.scaleLabelsWithZoom
 					? getPlanarLabelVisualScale(logicalLevel)
@@ -1506,6 +1595,7 @@ export class G6Renderer implements PlanarRenderer {
 			this.instance.getZoom(),
 			this.fitZoom,
 		);
+		this.scheduleRadiusSync(logicalLevel);
 		const cameraScale = getPlanarVisualScale(logicalLevel);
 		const targetScale = this.scaleLabelsWithZoom
 			? getPlanarLabelVisualScale(logicalLevel)
@@ -1519,6 +1609,74 @@ export class G6Renderer implements PlanarRenderer {
 			this.lastTextBoxScale = textBoxScale;
 			this.syncCoordinateFrameVisuals(true);
 		}
+	}
+
+	private nodeRadius(
+		id: string,
+		size: number,
+		level = this.getZoomLevel(),
+	): number {
+		return getPlanarNodeRadius(
+			size,
+			level,
+			id === this.selectedNodeId
+				? 'selected'
+				: id === this.getActiveHoverNodeId()
+					? 'hovered'
+					: 'normal',
+		);
+	}
+
+	// Keep wheel frames camera-only. On settle patch only discs crossing the
+	// radius ceiling. G6 then reroutes incident edges to the new key shapes.
+	private scheduleRadiusSync(level: number): void {
+		const win = this.container.ownerDocument?.defaultView;
+		if (!win) return;
+		win.clearTimeout(this.radiusTimer);
+		if (this.radiusFrame !== undefined) {
+			win.cancelAnimationFrame(this.radiusFrame);
+			this.radiusFrame = undefined;
+		}
+		if (level === this.appliedRadiusLevel) return;
+		// A 65ms timeout alone can expire between consecutive wheel frames on
+		// busy canvases. Let the next transforms supersede this patch first.
+		const apply = () => {
+			this.radiusFrame = undefined;
+			if (this.killed || this.isStale()) return;
+			const current = this.getZoomLevel();
+			const previous = this.appliedRadiusLevel;
+			this.appliedRadiusLevel = current;
+			const nativeZoom = this.instance.getZoom();
+			const nodes: { id: string; style: { size: number } }[] = [];
+			for (const id of this.sceneCache.renderedNodeIds) {
+				const node = this.graph.getNodeAttributes(id);
+				if (node.flowTextBox || node.isBend || node.hidden) continue;
+				const radius = getPlanarNodeRadius(node.size, current);
+				if (
+					Math.abs(
+						radius / current -
+							getPlanarNodeRadius(node.size, previous) / previous,
+					) < 1e-8 &&
+					id !== this.selectedNodeId &&
+					id !== this.getActiveHoverNodeId()
+				)
+					continue;
+				nodes.push({
+					id,
+					style: { size: (2 * radius) / nativeZoom },
+				});
+			}
+			if (nodes.length) {
+				this.instance.updateData({ nodes });
+				this.scheduleDraw();
+			}
+		};
+		this.radiusTimer = win.setTimeout(() => {
+			this.radiusTimer = undefined;
+			this.radiusFrame = win.requestAnimationFrame(() => {
+				this.radiusFrame = win.requestAnimationFrame(apply);
+			});
+		}, 65);
 	}
 
 	private readNodeVisualScale(): number {
@@ -1550,17 +1708,24 @@ export class G6Renderer implements PlanarRenderer {
 	private syncTransientLabelOwner(
 		previousNodeId?: string,
 		nextNodeId?: string,
+		includeNeighborhood = true,
 	): void {
+		this.readLabelController()?.setPriorityNodeIds?.(
+			[this.hoveredNodeId, this.pinnedNodeId, this.selectedNodeId].filter(
+				(id): id is string => !!id,
+			),
+		);
 		if ((this.displayStyle.labelMaxWidth ?? 0) > 0) {
 			const nodeIds = new Set<string>();
 			for (const id of [
 				previousNodeId,
 				nextNodeId,
 				this.hoveredNodeId,
-				this.pinnedNodeId,
+				includeNeighborhood ? this.pinnedNodeId : undefined,
 			]) {
 				if (!id) continue;
 				nodeIds.add(id);
+				if (!includeNeighborhood) continue;
 				for (const neighbor of this.sceneCache.neighborNodeIdsByNode.get(
 					id,
 				) ?? [])
@@ -1769,22 +1934,35 @@ export class G6Renderer implements PlanarRenderer {
 			: undefined;
 		const nodes: Array<{ id: string; states: State[] }> = [];
 		const edges: Array<{ id: string; states: State[] }> = [];
+		const labels = this.readLabelController();
+		const focus = labels?.localFocus;
+		focus?.setMutedNode(this.palette.mutedNode);
 		const nodeIds = this.collectAffectedNodeIds(nextInteraction, forceAll);
 		const edgeIds = this.collectAffectedEdgeIds(nextInteraction, forceAll);
 
 		for (const nodeId of nodeIds) {
 			if (!this.graph.hasNode(nodeId)) continue;
-			if (
-				!isG6RenderedNode(
-					this.graph.getNodeAttributes(nodeId),
-					this.edgeRoutes,
+			const attributes = this.graph.getNodeAttributes(nodeId);
+			if (!isG6RenderedNode(attributes, this.edgeRoutes)) continue;
+			const dim =
+				dimUnrelated && neighborhood && !neighborhood.has(nodeId);
+			if (focus) {
+				const mask =
+					dim && nodeId !== this.selectedNodeId
+						? attributes.flowTextBox
+							? 'stroke'
+							: 'fill'
+						: undefined;
+				focus.set(nodeId, mask);
+				if (
+					nodeId !== activeNodeId &&
+					nodeId !== this.selectedNodeId &&
+					!this.nodeStateKeys.has(nodeId)
 				)
-			) {
-				continue;
+					continue;
 			}
 			const states: State[] = [];
-			if (dimUnrelated && neighborhood && !neighborhood.has(nodeId))
-				states.push(G6_INTERACTION_STATE.dimmed);
+			if (!focus && dim) states.push(G6_INTERACTION_STATE.dimmed);
 			if (nodeId === activeNodeId)
 				states.push(G6_INTERACTION_STATE.hovered);
 			if (nodeId === this.selectedNodeId)
@@ -1803,7 +1981,6 @@ export class G6Renderer implements PlanarRenderer {
 				edgeId;
 			if (updatedEdgeElements.has(elementId)) continue;
 			updatedEdgeElements.add(elementId);
-			const states: State[] = [];
 			const logicalEdgeId = attributes.logicalEdgeId ?? edgeId;
 			const connected = Boolean(
 				!traceActive &&
@@ -1812,7 +1989,21 @@ export class G6Renderer implements PlanarRenderer {
 					.get(activeNodeId)
 					?.has(edgeId),
 			);
-			if (dimUnrelated && activeNodeId && !connected)
+			if (focus)
+				focus.set(
+					elementId,
+					dimUnrelated && !connected ? 'edge' : undefined,
+				);
+			if (
+				focus &&
+				!connected &&
+				!this.hoveredEdgeId &&
+				!this.selectedEdgeId &&
+				!this.edgeStateKeys.has(elementId)
+			)
+				continue;
+			const states: State[] = [];
+			if (!focus && dimUnrelated && !connected)
 				states.push(G6_INTERACTION_STATE.dimmed);
 			if (connected) states.push(G6_INTERACTION_STATE.connected);
 			if (
@@ -1821,14 +2012,23 @@ export class G6Renderer implements PlanarRenderer {
 			) {
 				states.push(G6_INTERACTION_STATE.hovered);
 			}
-			if (logicalEdgeId === this.selectedEdgeId)
+			if (
+				logicalEdgeId === this.selectedEdgeId ||
+				(attributes.mergedReverse &&
+					attributes.mergedReverse === this.selectedEdgeId)
+			)
 				states.push(G6_INTERACTION_STATE.selected);
-			if (dimUnrelated && !connected)
+			if (!focus && dimUnrelated && !connected)
 				states.push(G6_INTERACTION_STATE.focusHidden);
 			if (this.updateStateKey(this.edgeStateKeys, elementId, states)) {
 				edges.push({ id: elementId, states });
 			}
 		}
+		if (
+			focus &&
+			Boolean(this.appliedInteraction.dimUnrelated) !== dimUnrelated
+		)
+			labels?.refreshLocalFocus?.();
 		this.appliedInteraction = nextInteraction;
 		if (nodes.length === 0 && edges.length === 0) return;
 		if (!scheduleDraw) {
@@ -1889,12 +2089,13 @@ export class G6Renderer implements PlanarRenderer {
 		const affected = new Set<string>();
 		const previous = this.appliedInteraction;
 		if (previous.activeNodeId !== next.activeNodeId) {
-			if (!previous.activeNodeId || !next.activeNodeId) {
-				for (const nodeId of this.sceneCache.renderedNodeIds)
-					affected.add(nodeId);
-			} else {
-				affected.add(previous.activeNodeId);
-				affected.add(next.activeNodeId);
+			if (previous.activeNodeId) affected.add(previous.activeNodeId);
+			if (next.activeNodeId) affected.add(next.activeNodeId);
+			if (
+				next.dimUnrelated &&
+				previous.activeNodeId &&
+				next.activeNodeId
+			) {
 				this.addSetDifference(
 					affected,
 					this.sceneCache.neighborNodeIdsByNode.get(
@@ -1937,25 +2138,14 @@ export class G6Renderer implements PlanarRenderer {
 		const affected = new Set<string>();
 		const previous = this.appliedInteraction;
 		if (previous.activeNodeId !== next.activeNodeId) {
-			if (!previous.activeNodeId || !next.activeNodeId) {
-				for (const edgeIds of this.sceneCache.runtimeEdgesByLogicalId.values())
-					for (const edgeId of edgeIds) affected.add(edgeId);
-			} else {
-				this.addSetDifference(
-					affected,
-					this.sceneCache.incidentEdgesByNode.get(
-						previous.activeNodeId,
-					),
-					this.sceneCache.incidentEdgesByNode.get(next.activeNodeId),
-				);
-				this.addSetDifference(
-					affected,
-					this.sceneCache.incidentEdgesByNode.get(next.activeNodeId),
-					this.sceneCache.incidentEdgesByNode.get(
-						previous.activeNodeId,
-					),
-				);
-			}
+			const before = previous.activeNodeId
+				? this.sceneCache.incidentEdgesByNode.get(previous.activeNodeId)
+				: undefined;
+			const after = next.activeNodeId
+				? this.sceneCache.incidentEdgesByNode.get(next.activeNodeId)
+				: undefined;
+			this.addSetDifference(affected, before, after);
+			this.addSetDifference(affected, after, before);
 		}
 		if (previous.hoveredEdgeId !== next.hoveredEdgeId) {
 			this.addLogicalEdges(affected, previous.hoveredEdgeId);
@@ -1994,6 +2184,10 @@ export class G6Renderer implements PlanarRenderer {
 			logicalEdgeId,
 		) ?? []) {
 			target.add(edgeId);
+			const owner =
+				this.graph.hasEdge(edgeId) &&
+				this.graph.getEdgeAttribute(edgeId, 'mergedInto');
+			if (owner) target.add(owner);
 		}
 	}
 
@@ -2004,7 +2198,8 @@ export class G6Renderer implements PlanarRenderer {
 	): boolean {
 		const key = states.join('\0');
 		const previous = index.get(id);
-		index.set(id, key);
+		if (key) index.set(id, key);
+		else index.delete(id);
 		return previous !== undefined ? previous !== key : key.length > 0;
 	}
 
@@ -2065,7 +2260,7 @@ export class G6Renderer implements PlanarRenderer {
 			this.killed ||
 			this.isStale() ||
 			this.viewportPanActive ||
-			this.wheelZoomTarget === undefined
+			!this.wheel.pending
 		) {
 			return;
 		}
@@ -2103,49 +2298,28 @@ export class G6Renderer implements PlanarRenderer {
 			return;
 		}
 		if (this.viewportPanActive) return;
-		if (this.wheelZoomTarget !== undefined) {
+		if (this.wheel.pending) {
 			this.flushWheelZoom(now);
 		}
 	}
 
 	private flushWheelZoom(now: number): void {
-		const target = this.wheelZoomTarget;
 		const origin = this.wheelZoomOrigin;
-		if (this.killed || this.isStale() || target === undefined || !origin) {
-			this.cancelWheelZoom();
-			return;
-		}
+		if (!origin) return;
 		const current = normalizePlanarFitZoom(this.instance.getZoom());
-		if (!this.wheelZoomInterpolated) {
-			this.cancelWheelZoom();
-			if (target === current) return;
-			void this.instance
-				.zoomBy(target / current, false, origin)
-				.catch(() => undefined);
-			return;
-		}
-		const start = normalizePlanarFitZoom(this.wheelZoomStart ?? current);
-		const startedAt = this.wheelZoomStartedAt ?? now;
-		const progress = Math.min(
-			1,
-			Math.max(0, (now - startedAt) / MOUSE_WHEEL_INTERPOLATION_MS),
-		);
-		const eased = 1 - (1 - progress) ** 2;
-		const next = start * (target / start) ** eased;
-		if (progress >= 1) this.cancelWheelZoom();
-		else this.scheduleViewportTransformFrame();
-		if (Math.abs(next - current) <= ZOOM_CHANGE_EPSILON * current) return;
+		const next = this.wheel.step(current, Math.max(now, performance.now()));
+		if (this.wheel.pending) this.scheduleViewportTransformFrame();
+		if (next === current) return;
+		this.previewMotion();
 		void this.instance
 			.zoomBy(next / current, false, origin)
 			.catch(() => undefined);
 	}
 
 	private cancelWheelZoom(): void {
-		this.wheelZoomTarget = undefined;
+		this.finishPreview();
+		this.wheel.cancel();
 		this.wheelZoomOrigin = undefined;
-		this.wheelZoomStart = undefined;
-		this.wheelZoomStartedAt = undefined;
-		this.wheelZoomInterpolated = false;
 	}
 
 	private flushViewportPan(): void {
@@ -2159,8 +2333,9 @@ export class G6Renderer implements PlanarRenderer {
 		this.pendingViewportPanX = 0;
 		this.pendingViewportPanY = 0;
 		if (x === 0 && y === 0) return;
+		this.previewMotion();
 		void this.instance.translateBy([x, y], false).catch(() => undefined);
-		if (this.wheelZoomTarget !== undefined) {
+		if (this.wheel.pending) {
 			this.scheduleViewportTransformFrame();
 		}
 	}
@@ -2240,6 +2415,7 @@ export function createG6GraphOptions(
 					[],
 					[],
 					sceneCache,
+					options.avoidLabelOverlap !== false && !options.forceLabels,
 				),
 			},
 		],
@@ -2256,6 +2432,7 @@ function createG6LabelControllerSnapshot(
 	interactionNodeIds: readonly (string | undefined)[] = [],
 	interactionEdgeIds: Iterable<string> = [],
 	sceneCache?: G6SceneCache,
+	avoidLabelOverlap = false,
 	styleNodeIds?: Iterable<string>,
 	styleEdgeIds?: Iterable<string>,
 ): G6LabelControllerSnapshot {
@@ -2326,8 +2503,14 @@ function createG6LabelControllerSnapshot(
 	for (const edgeId of interactionEdgeIds)
 		if (!dirtyEdges || dirtyEdges.has(edgeId)) edgeIds.add(edgeId);
 	return {
+		avoidLabelOverlap:
+			avoidLabelOverlap && styles.node.labelPlacement !== 'center',
+		obstacleNodeIds: sceneCache?.renderedNodeIds,
+		priorityNodeIds: interactionNodeIds.filter((id): id is string => !!id),
 		textBoxNodeIds: new Set(
-			graph.filterNodes((_id, node) => !!node.flowTextBox),
+			sceneCache
+				? sceneCache.labelVisibilityIndex.textBoxNodeIds
+				: graph.filterNodes((_id, node) => !!node.flowTextBox),
 		),
 		partial,
 		nodeIds,
@@ -2380,24 +2563,6 @@ export function createG6Behaviors(): NonNullable<GraphOptions['behaviors']> {
 			animation: false,
 		},
 	];
-}
-
-function resolveWheelZoomFactor(event: WheelEvent): number {
-	const step =
-		event.deltaMode === 0 || event.deltaMode === undefined
-			? Math.max(
-					-4,
-					Math.min(4, event.deltaY / WHEEL_PIXEL_DELTA_PER_STEP),
-				)
-			: Math.sign(event.deltaY);
-	return PLANAR_WHEEL_ZOOM_FACTOR ** -step;
-}
-
-function shouldInterpolateWheel(event: WheelEvent): boolean {
-	return (
-		(event.deltaMode ?? 0) !== 0 ||
-		Math.abs(event.deltaY) >= MOUSE_WHEEL_DELTA_THRESHOLD
-	);
 }
 
 function createG6DisplayStyleOptions(

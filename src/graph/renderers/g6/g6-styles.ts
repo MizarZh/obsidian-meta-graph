@@ -1,3 +1,5 @@
+import { getPlanarNodeRadius } from '@/graph/renderers/planar-viewport-scale';
+import { wrapFlowLabel } from '@/graph/label-text';
 import { FLOW_TEXT_FONT } from '@/graph/flow-text-box';
 import type { EdgeData, EdgeOptions, NodeData, NodeOptions } from '@antv/g6';
 import type { LabelPosition, LinkLineStyle, NodeShape } from '@/core/types';
@@ -41,6 +43,7 @@ export interface G6DisplayStyleOptions {
 }
 
 export interface G6VisualScale {
+	zoomLevel?: number;
 	/** Resolved screen text scale converted to G6 canvas units. */
 	textBox?: number;
 	/** Converts Sigma-style visual units into G6 canvas units. */
@@ -119,6 +122,7 @@ export function resolveG6LabelFontSize(size: number): number {
 export function createG6InteractionStyles(
 	palette: GraphPalette,
 	visualScale: G6VisualScale = DEFAULT_VISUAL_SCALE,
+	readEmphasisScale = () => visualScale.screen,
 ): {
 	node: Pick<NodeOptions, 'state'>;
 	edge: Pick<EdgeOptions, 'state'>;
@@ -147,9 +151,9 @@ export function createG6InteractionStyles(
 						: {
 								size:
 									readNumericSize(data.style?.size) +
-									4 * visualScale.screen,
+									4 * readEmphasisScale(),
 								halo: true,
-								haloLineWidth: 3 * visualScale.screen,
+								haloLineWidth: 3 * readEmphasisScale(),
 								haloStroke: data.style?.fill,
 								haloStrokeOpacity: 0.35,
 								label: true,
@@ -169,10 +173,10 @@ export function createG6InteractionStyles(
 						: {
 								size:
 									readNumericSize(data.style?.size) +
-									6 * visualScale.screen,
+									6 * readEmphasisScale(),
 								fill: palette.selected,
 								halo: true,
-								haloLineWidth: 4 * visualScale.screen,
+								haloLineWidth: 4 * readEmphasisScale(),
 								haloStroke: palette.selected,
 								haloStrokeOpacity: 0.4,
 								label: true,
@@ -204,6 +208,8 @@ export function createG6InteractionStyles(
 				[G6_INTERACTION_STATE.selected]: (data) => ({
 					stroke: palette.selected,
 					lineWidth: readNumericSize(data.style?.lineWidth) * 2,
+					startArrowFill: palette.selected,
+					startArrowStroke: palette.selected,
 					endArrowFill: palette.selected,
 					endArrowStroke: palette.selected,
 					halo: false,
@@ -212,6 +218,8 @@ export function createG6InteractionStyles(
 				}),
 				[G6_INTERACTION_STATE.focusHidden]: {
 					opacity: 0,
+					startArrowFillOpacity: 0,
+					startArrowStrokeOpacity: 0,
 					endArrowFillOpacity: 0,
 					endArrowStrokeOpacity: 0,
 					label: false,
@@ -250,6 +258,13 @@ export function resolveG6LabelOffset(
 	}
 }
 
+export function createG6NodePaint(attributes: RuntimeNodeAttributes) {
+	return {
+		fill: attributes.color,
+		opacity: normalizeOpacity(attributes.opacity),
+	};
+}
+
 export function createG6NodeStyle(
 	attributes: RuntimeNodeAttributes,
 	visualScale: G6VisualScale = DEFAULT_VISUAL_SCALE,
@@ -262,14 +277,17 @@ export function createG6NodeStyle(
 		y: finiteOr(attributes.y, 0),
 		size: Math.max(
 			0,
-			finiteOr(attributes.size, 0) *
+			(getPlanarNodeRadius(
+				finiteOr(attributes.size, 0),
+				visualScale.zoomLevel ?? 100,
+			) *
 				NODE_DIAMETER_SCALE *
-				visualScale.geometry,
+				visualScale.geometry) /
+				((visualScale.zoomLevel ?? 100) / 100),
 		),
-		fill: attributes.color,
+		...createG6NodePaint(attributes),
 		// setData retains style fields for stable IDs: clear the experimental border.
 		lineWidth: 0,
-		opacity: normalizeOpacity(attributes.opacity),
 		visibility: hidden ? 'hidden' : 'visible',
 		label:
 			!hidden &&
@@ -319,6 +337,12 @@ export function resolveG6RotatedNodeLabelStyle(
 			labelPadding: 0,
 			labelWordWrap: false,
 		};
+	}
+	if (attributes.flowLabel && !attributes.isBend && attributes.label) {
+		// Supply explicit newlines only when no manual truncation is set.
+		if (labelStyle?.labelWordWrap) return { labelText: attributes.label };
+		const lines = getFlowLabelLines(attributes.label, labelStyle);
+		return { labelText: lines.join('\n'), labelMaxLines: lines.length };
 	}
 	if (!Number.isFinite(attributes.labelRotation)) return {};
 	const rotation = attributes.labelRotation ?? 0;
@@ -377,7 +401,7 @@ export function createG6EdgeStyle(
 	labelVisible?: boolean,
 	labelStyle?: G6EdgeStyle,
 ): G6EdgeStyle {
-	const hidden = Boolean(attributes.hidden);
+	const hidden = Boolean(attributes.hidden || attributes.mergedInto);
 	const rawLineWidth =
 		Math.max(0, finiteOr(attributes.size, 0)) * visualScale.geometry;
 	const metrics = resolveEdgeVisualMetrics({
@@ -410,6 +434,16 @@ export function createG6EdgeStyle(
 		label: showLabel,
 		labelText: attributes.label,
 		labelOpacity: opacity,
+		startArrow: Boolean(
+			attributes.mergedReverse && attributes.relation === 'related',
+		),
+		startArrowType:
+			attributes.arrowStyle === 'chevron' ? 'vee' : 'triangle',
+		startArrowSize: [metrics.arrowLength, metrics.arrowHalfWidth * 2],
+		startArrowFill: attributes.color,
+		startArrowStroke: attributes.color,
+		startArrowFillOpacity: opacity,
+		startArrowStrokeOpacity: opacity,
 		endArrow: directed,
 		endArrowType: attributes.arrowStyle === 'chevron' ? 'vee' : 'triangle',
 		endArrowSize: [metrics.arrowLength, metrics.arrowHalfWidth * 2],
@@ -457,4 +491,29 @@ function finiteOr(value: number | undefined, fallback: number): number {
 
 function readNumericSize(value: unknown): number {
 	return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+let flowMeasureContext: OffscreenCanvasRenderingContext2D | null | undefined;
+
+function getFlowLabelLines(text: string, style?: G6NodeStyle): string[] {
+	if (flowMeasureContext === undefined) {
+		flowMeasureContext =
+			typeof OffscreenCanvas === 'undefined'
+				? null
+				: new OffscreenCanvas(1, 1).getContext('2d');
+	}
+	const context = flowMeasureContext;
+	// Measure at a fixed size so G6's canvas scaling cannot move a word break.
+	if (context)
+		context.font = `${style?.labelFontStyle ?? 'normal'} ${style?.labelFontWeight ?? 'normal'} 100px ${FLOW_TEXT_FONT}`;
+	return wrapFlowLabel(
+		text,
+		(value) =>
+			context?.measureText(value).width ??
+			Array.from(value).reduce(
+				(width, char) => width + (char.charCodeAt(0) > 255 ? 100 : 60),
+				0,
+			),
+		100,
+	);
 }

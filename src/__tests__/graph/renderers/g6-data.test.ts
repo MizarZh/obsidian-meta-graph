@@ -9,6 +9,7 @@ import type { GraphPalette } from '@/graph/styles/graph-styles';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import {
 	createG6StylePatch,
+	resolveG6LabelVisibilityFromIndex,
 	resolveG6LabelVisibility,
 	toG6Data,
 } from '@/graph/renderers/g6/g6-data';
@@ -20,6 +21,24 @@ import {
 } from '@/graph/renderers/g6/g6-styles';
 
 describe('G6 data adapter', () => {
+	it('allows all nine titles in a small neighborhood at default density without overriding caps', () => {
+		const index = {
+			nodeIdsByPriority: Array.from({ length: 9 }, (_, i) => String(i)),
+			edgeIds: [],
+			forcedEdgeIds: [],
+		};
+		const count = (labelDensity: number, nodeCapacity?: number) =>
+			resolveG6LabelVisibilityFromIndex(index, {
+				labelDensity,
+				nodeCapacity,
+				forceLabels: false,
+			}).nodeIds.size;
+		expect(count(0.8)).toBe(9);
+		expect(count(0.8, 4)).toBe(4);
+		expect(count(0.5)).toBe(5);
+		expect(count(0)).toBe(0);
+	});
+
 	it.each([0.1, 0.5, 3])(
 		'scales every edge emphasis from base width %s',
 		(width) => {

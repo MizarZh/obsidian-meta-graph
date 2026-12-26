@@ -8,11 +8,16 @@ import {
 	type Label,
 	type RuntimeContext,
 } from '@antv/g6';
+import { G6LocalFocus } from './g6-local-focus';
+import { G6LabelCollision } from './g6-label-collision';
 import type { G6EdgeStyle, G6NodeStyle } from '@/graph/renderers/g6/g6-styles';
 
 export const G6_LABEL_CONTROLLER_KEY = 'meta-graph-label-controller';
 
 export interface G6LabelControllerSnapshot {
+	avoidLabelOverlap?: boolean;
+	priorityNodeIds?: readonly string[];
+	obstacleNodeIds?: ReadonlySet<string>;
 	fullLabelNodeIds?: ReadonlySet<string>;
 	textBoxNodeIds?: ReadonlySet<string>;
 	/** Membership and placement contain only dirty owners. */
@@ -49,10 +54,49 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 	};
 	private readonly labelShapes = new Map<string, Label>();
 	private zoomScale = 1;
+	private appliedZoomScale?: number;
+	private readonly collisions = new G6LabelCollision();
+	readonly localFocus: G6LocalFocus;
+	private excluded?: Set<string>;
+	private collisionFrame?: { window: Window; id: number };
+	private readonly scheduleCollisions = (): void => {
+		if (!this.snapshot.avoidLabelOverlap) {
+			this.collisions.clear();
+			return;
+		}
+		if (this.collisionFrame !== undefined) return;
+		const window =
+			this.context.canvas.getContainer()?.ownerDocument.defaultView;
+		if (!window) return;
+		const id = window.requestAnimationFrame(() => {
+			this.collisionFrame = undefined;
+			if (!this.snapshot.avoidLabelOverlap) return;
+			if (!this.excluded) {
+				const excluded = new Set(this.snapshot.textBoxNodeIds);
+				for (const [nodeId, style] of this.snapshot.nodeStyles) {
+					if (style.labelTransform) excluded.add(nodeId);
+				}
+				this.excluded = excluded;
+			}
+			this.collisions.layout(
+				this.context,
+				this.localFocus.visibleLabels(this.snapshot.nodeIds),
+				this.snapshot.priorityNodeIds,
+				this.excluded,
+				this.snapshot.obstacleNodeIds,
+				true,
+			);
+		});
+		this.collisionFrame = { window, id };
+	};
 	private readonly handleAfterDraw = (event: IGraphLifeCycleEvent): void => {
+		this.scheduleCollisions();
 		const data: unknown = event.data;
 		const changes = readDataChanges(data);
-		if (!changes) return;
+		if (!changes?.length) {
+			this.collisions.invalidateBounds();
+			return;
+		}
 		const translating =
 			data !== null &&
 			typeof data === 'object' &&
@@ -62,7 +106,11 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 		const edgeIds = new Set<string>();
 		for (const change of changes) {
 			const id = readChangeId(change);
-			if (!id) continue;
+			if (!id) {
+				this.collisions.invalidateBounds();
+				continue;
+			}
+			this.collisions.invalidateOwner(id);
 			if (this.snapshot.nodeIds.has(id)) {
 				// A retained node label inherits its parent's translation. Reapplying
 				// its style rebuilds text/background unnecessarily on every force tick.
@@ -83,8 +131,13 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 
 	constructor(context: RuntimeContext, options: G6LabelControllerOptions) {
 		super(context, options);
+		this.localFocus = new G6LocalFocus(context, (id) =>
+			this.collisions.reset(id),
+		);
 		this.snapshot = ownSnapshot(options.snapshot);
 		context.graph.on(GraphEvent.AFTER_DRAW, this.handleAfterDraw);
+		context.graph.on(GraphEvent.AFTER_TRANSFORM, this.scheduleCollisions);
+		context.graph.on(GraphEvent.AFTER_SIZE_CHANGE, this.scheduleCollisions);
 	}
 
 	updateLabels(
@@ -92,6 +145,9 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 		dirtyIds?: G6LabelControllerDirtyIds,
 	): void {
 		if (snapshot.partial && dirtyIds) {
+			this.snapshot.avoidLabelOverlap = snapshot.avoidLabelOverlap;
+			this.snapshot.priorityNodeIds = snapshot.priorityNodeIds;
+			this.snapshot.obstacleNodeIds = snapshot.obstacleNodeIds;
 			this.snapshot.fullLabelNodeIds = snapshot.fullLabelNodeIds;
 			this.snapshot.textBoxNodeIds = snapshot.textBoxNodeIds;
 			for (const id of dirtyIds.nodeIds ?? []) {
@@ -124,26 +180,70 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 		} else {
 			this.pruneLabelShapes();
 		}
+		this.excluded = undefined;
+		if (dirtyIds && snapshot.partial) {
+			for (const id of dirtyIds.nodeIds ?? [])
+				this.collisions.invalidateOwner(id);
+		} else this.collisions.invalidateBounds();
+		this.scheduleCollisions();
 		this.applyIds(
-			dirtyIds?.nodeIds ?? snapshot.nodeIds,
-			dirtyIds?.edgeIds ?? snapshot.edgeIds,
+			dirtyIds ? (dirtyIds.nodeIds ?? []) : snapshot.nodeIds,
+			dirtyIds ? (dirtyIds.edgeIds ?? []) : snapshot.edgeIds,
 		);
 	}
 
 	replaceSnapshot(snapshot: G6LabelControllerSnapshot): void {
 		this.snapshot = ownSnapshot(snapshot);
+		this.excluded = undefined;
+		this.collisions.invalidateBounds();
+		this.scheduleCollisions();
 		this.labelShapes.clear();
+		this.appliedZoomScale = undefined;
+	}
+
+	refreshLocalFocus(): void {
+		// A mode toggle can change label visibility with no G6 state patch.
+		this.scheduleCollisions();
+	}
+
+	setPriorityNodeIds(ids: readonly string[]): void {
+		const previous = this.snapshot.priorityNodeIds ?? [];
+		if (
+			previous.length === ids.length &&
+			previous.every((id, i) => ids[i] === id)
+		)
+			return;
+		this.snapshot.priorityNodeIds = ids;
+		this.scheduleCollisions();
 	}
 
 	updateZoomScale(scale: number): void {
 		if (!Number.isFinite(scale) || scale <= 0) return;
+		if (this.appliedZoomScale === scale) return;
+		this.appliedZoomScale = scale;
 		this.zoomScale = scale;
+		this.collisions.invalidateBounds(false);
+		this.scheduleCollisions();
 		for (const id of this.snapshot.nodeIds) this.scaleLabel(id);
 		for (const id of this.snapshot.edgeIds) this.scaleLabel(id);
 	}
 
 	override destroy(): void {
+		this.localFocus.destroy();
 		this.context.graph.off(GraphEvent.AFTER_DRAW, this.handleAfterDraw);
+		this.context.graph.off(
+			GraphEvent.AFTER_TRANSFORM,
+			this.scheduleCollisions,
+		);
+		this.context.graph.off(
+			GraphEvent.AFTER_SIZE_CHANGE,
+			this.scheduleCollisions,
+		);
+		if (this.collisionFrame !== undefined)
+			this.collisionFrame.window.cancelAnimationFrame(
+				this.collisionFrame.id,
+			);
+		this.collisions.clear();
 		this.labelShapes.clear();
 		super.destroy();
 	}
@@ -188,7 +288,9 @@ export class G6LabelController extends BasePlugin<G6LabelControllerOptions> {
 			...style,
 		});
 		if (!labelStyle) return;
+		this.collisions.reset(id);
 		label.update(labelStyle);
+		this.localFocus.repaint(id);
 		label.setLocalScale(
 			this.snapshot.textBoxNodeIds?.has(id) ? 1 : this.zoomScale,
 		);

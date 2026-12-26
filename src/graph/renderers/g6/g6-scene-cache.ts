@@ -113,6 +113,10 @@ export class G6SceneCache {
 	): G6NodeStyle {
 		const key = [
 			JSON.stringify(attributes.flowTextBox),
+			attributes.flowLabel ? attributes.label : undefined,
+			labelStyle.labelWordWrap,
+			labelStyle.labelFontWeight,
+			labelStyle.labelFontStyle,
 			labelStyle.flowTextBoxFill,
 			attributes.labelRotation,
 			attributes.labelDirection,
@@ -139,6 +143,19 @@ export class G6SceneCache {
 		);
 		this.rotatedLabelStyles.set(nodeId, { key, style });
 		return style;
+	}
+
+	collectNodePaintChanges(ids: readonly string[]): string[] {
+		const changed: string[] = [];
+		for (const id of ids) {
+			if (!this.renderedNodeIds.has(id) || !this.graph.hasNode(id))
+				continue;
+			const key = createNodeStyleKey(this.graph.getNodeAttributes(id));
+			if (this.nodeStyleKeys.get(id) === key) continue;
+			this.nodeStyleKeys.set(id, key);
+			changed.push(id);
+		}
+		return changed;
 	}
 
 	collectStyleChanges(): {
@@ -339,6 +356,8 @@ function createEdgeStyleKey(attributes: RuntimeEdgeAttributes): string {
 		attributes.lineStyle,
 		attributes.arrowStyle,
 		attributes.arrowSize,
+		attributes.mergedInto,
+		attributes.mergedReverse,
 		attributes.parallelLane,
 		attributes.parallelCount,
 	].join('\0');

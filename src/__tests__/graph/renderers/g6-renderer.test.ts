@@ -1,3 +1,5 @@
+import { GraphEvent, type RuntimeContext } from '@antv/g6';
+import { G6LocalFocus } from '@/graph/renderers/g6/g6-local-focus';
 import Graphology from 'graphology';
 import { describe, expect, it, vi } from 'vitest';
 import type {
@@ -727,7 +729,9 @@ describe('G6 renderer', () => {
 		const bPosition = renderer.graphToViewportPosition({ x: 30, y: 20 });
 		fake.getCanvasByViewport.mockClear();
 
+		const getZoom = vi.spyOn(fake.instance, 'getZoom');
 		expect(renderer.getNodeAtViewportPosition(aPosition)).toBe('A.md');
+		expect(getZoom).toHaveBeenCalledOnce();
 		expect(fake.getCanvasByViewport).toHaveBeenCalledOnce();
 		expect(
 			renderer.getNodeAtViewportPosition({ x: 400, y: 400 }),
@@ -737,6 +741,77 @@ describe('G6 renderer', () => {
 		graph.setNodeAttribute('B.md', 'isBend', true);
 		expect(renderer.getNodeAtViewportPosition(aPosition)).toBeUndefined();
 		expect(renderer.getNodeAtViewportPosition(bPosition)).toBeUndefined();
+	});
+
+	it('cancels a stale radius patch when another zoom arrives on a slow frame', async () => {
+		const fake = createFakeG6();
+		const frames = createManualFrameTestContainer(800, 600);
+		const renderer = await G6Renderer.create(
+			{
+				...createOptions(createInteractiveGraph()),
+				container: frames.container,
+			},
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		fake.updateData.mockClear();
+		renderer.setZoomLevel(260);
+		fake.emitTransform();
+		await vi.waitFor(() =>
+			expect(frames.pendingCount()).toBeGreaterThan(0),
+		);
+		frames.flush();
+		expect(fake.updateData).not.toHaveBeenCalled();
+		renderer.setZoomLevel(100);
+		fake.emitTransform();
+		frames.flush();
+		expect(fake.updateData).not.toHaveBeenCalled();
+		renderer.kill();
+	});
+
+	it('focuses the key shape at the Sigma search zoom, then caps and restores only node sizes', async () => {
+		const graph = createInteractiveGraph();
+		const fake = createFakeG6();
+		const renderer = await G6Renderer.create(
+			{
+				...createOptions(graph),
+				container: createBrowserTestContainer(800, 600),
+			},
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		renderer.fit();
+		await vi.waitFor(() => expect(fake.updateData).toHaveBeenCalled());
+		const fit = fake.instance.getZoom();
+		fake.updateData.mockClear();
+		renderer.focusNode('A.md');
+		await vi.waitFor(() =>
+			expect(fake.zoomTo).toHaveBeenCalledWith(fit / 0.35, false, [
+				expect.closeTo(-10),
+				expect.closeTo(-20),
+			]),
+		);
+		expect(fake.translateBy).toHaveBeenCalledWith(
+			[expect.closeTo(410), expect.closeTo(320)],
+			{
+				duration: 350,
+			},
+		);
+		await vi.waitFor(() => expect(fake.updateData).toHaveBeenCalledOnce());
+		const patch = readLastDataPatch(fake.updateData);
+		expect(patch.edges).toBeUndefined();
+		expect(
+			Number(patch.nodes?.[0]?.style?.size) * fake.instance.getZoom(),
+		).toBeCloseTo(24);
+		renderer.setZoomLevel(100);
+		await vi.waitFor(() =>
+			expect(fake.updateData).toHaveBeenCalledTimes(2),
+		);
+		expect(
+			Number(readLastDataPatch(fake.updateData).nodes?.[0]?.style?.size) *
+				fit,
+		).toBeCloseTo(16);
+		renderer.kill();
 	});
 
 	it('supports zoom, fit, focus, coordinates, and zoom listeners', async () => {
@@ -757,9 +832,12 @@ describe('G6 renderer', () => {
 
 		expect(fake.zoomBy).toHaveBeenCalledWith(1.1, { duration: 180 });
 		expect(fake.zoomTo).toHaveBeenCalledWith(4, false);
-		expect(fake.focusElement).toHaveBeenCalledWith('A.md', {
-			duration: 350,
-		});
+		expect(fake.translateBy).toHaveBeenCalledWith(
+			[expect.closeTo(410), expect.closeTo(320)],
+			{
+				duration: 350,
+			},
+		);
 		const graphPosition = renderer.viewportToGraphPosition({ x: 2, y: 3 });
 		expect(graphPosition).toEqual({ x: 10.004, y: 19.994 });
 		const viewportPosition =
@@ -1353,6 +1431,38 @@ describe('G6 renderer', () => {
 		expect(finalStates['A.md']).toEqual([G6_INTERACTION_STATE.dimmed]);
 	});
 
+	it('only refreshes truncated Emphasis labels on the previous and next node', async () => {
+		const fake = createFakeG6();
+		const renderer = await G6Renderer.create(
+			{ ...createOptions(createInteractiveGraph()), labelMaxWidth: 80 },
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		renderer.setHoverMode('emphasis');
+		renderer.setHovered('A.md');
+		await vi.waitFor(() =>
+			expect(fake.updateLabels).toHaveBeenCalledOnce(),
+		);
+		expect(fake.updateLabels.mock.calls[0]?.[0].nodeIds).toEqual(
+			new Set(['A.md']),
+		);
+		renderer.setHovered('B.md');
+		await vi.waitFor(() =>
+			expect(fake.updateLabels).toHaveBeenCalledTimes(2),
+		);
+		expect(fake.updateLabels.mock.calls[1]?.[0].nodeIds).toEqual(
+			new Set(['A.md', 'B.md']),
+		);
+		renderer.setHoverMode('local');
+		await vi.waitFor(() =>
+			expect(fake.updateLabels).toHaveBeenCalledTimes(3),
+		);
+		expect(fake.updateLabels.mock.calls[2]?.[0].nodeIds.has('C.md')).toBe(
+			true,
+		);
+		renderer.kill();
+	});
+
 	it('switches hover mode live while Space pin still applies local focus', async () => {
 		const fake = createFakeG6();
 		const renderer = await G6Renderer.create(
@@ -1416,7 +1526,107 @@ describe('G6 renderer', () => {
 		renderer.kill();
 	});
 
-	it('uses pinned-focus dimming for transient hover without a second full update when pinned', async () => {
+	it('limits Local state patches to emphasis owners even on entry and exit', async () => {
+		const graph = createLargeLabelGraph();
+		const fake = createFakeG6();
+		const focus = attachRetainedShapes(fake, graph);
+		const renderer = await G6Renderer.create(
+			createOptions(graph),
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+
+		renderer.setHovered('A.md');
+		await Promise.resolve();
+		expect(readLastStateMap(fake.setElementState)).toEqual({
+			'A.md': [G6_INTERACTION_STATE.hovered],
+			'large-edge': [G6_INTERACTION_STATE.connected],
+		});
+		expect(focus.owner('node-1.md').key.style.fill).toBe('#234567');
+		expect(focus.owner('node-599.md').key.style.fill).toBe('#444444');
+		expect(focus.owner('node-599.md').text.style.visibility).toBe('hidden');
+		renderer.togglePinnedHover('A.md');
+		renderer.setHovered(undefined);
+		await Promise.resolve();
+		expect(fake.setElementState).toHaveBeenCalledOnce();
+		renderer.clearPinnedHover();
+		await vi.waitFor(() =>
+			expect(fake.setElementState).toHaveBeenCalledTimes(2),
+		);
+		expect(readLastStateMap(fake.setElementState)).toEqual({
+			'A.md': [],
+			'large-edge': [],
+		});
+		expect(focus.owner('node-599.md').key.style.fill).toBe('#234567');
+		expect(focus.owner('node-599.md').text.style.visibility).toBe(
+			'visible',
+		);
+		expect(focus.listeners.size).toBe(0);
+		renderer.kill();
+	});
+
+	it('reapplies Local after repaint and restores current styles on switch, selection and trace', async () => {
+		const graph = createInteractiveGraph();
+		const fake = createFakeG6();
+		const { owner, listeners, localFocus } = attachRetainedShapes(
+			fake,
+			graph,
+		);
+		const renderer = await G6Renderer.create(
+			createOptions(graph),
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		renderer.setHovered('A.md');
+		await Promise.resolve();
+		const c = owner('C.md');
+		const edge = owner('B-C');
+		expect(localFocus.visibleLabels(new Set(graph.nodes()))).toEqual(
+			new Set(['A.md', 'B.md']),
+		);
+		expect(edge.key.style.visibility).toBe('hidden');
+		expect(edge.arrow.style.visibility).toBe('hidden');
+		expect(edge.text.style.visibility).toBe('hidden');
+		c.key.style.fill = c.attributes.fill = '#987654';
+		c.text.style.visibility = edge.arrow.style.visibility = 'visible';
+		const update = listeners.get(GraphEvent.AFTER_ELEMENT_UPDATE)!;
+		update({ data: { id: 'C.md' } });
+		update({ data: { id: 'B-C' } });
+		expect(c.key.style.fill).toBe('#444444');
+		expect(c.text.style.visibility).toBe('hidden');
+		expect(edge.arrow.style.visibility).toBe('hidden');
+		renderer.setSelected('C.md');
+		expect(c.key.style.fill).toBe('#987654');
+		expect(c.text.style.visibility).toBe('visible');
+		renderer.setSelected(undefined);
+		expect(c.key.style.fill).toBe('#444444');
+		renderer.setSelectedEdge('logical-B-C');
+		expect(edge.key.style.visibility).toBe('hidden');
+		renderer.setHovered('B.md');
+		await Promise.resolve();
+		expect(c.key.style.fill).toBe('#987654');
+		expect(edge.arrow.style.visibility).toBe('visible');
+		expect(owner('D.md').key.style.fill).toBe('#444444');
+		renderer.togglePinnedHover('A.md');
+		expect(c.text.style.visibility).toBe('hidden');
+		graph.setAttribute('traceActive', true);
+		renderer.refreshGraphStyles();
+		expect(c.text.style.visibility).toBe('visible');
+		expect(edge.key.style.visibility).toBe('visible');
+		graph.setAttribute('traceActive', false);
+		renderer.refreshGraphStyles();
+		expect(c.text.style.visibility).toBe('hidden');
+		edge.attributes.visibility = 'hidden';
+		renderer.clearPinnedHover();
+		expect(edge.key.style.visibility).toBe('hidden');
+		renderer.setHoverMode('emphasis');
+		await Promise.resolve();
+		expect(owner('D.md').key.style.fill).toBe('#456789');
+		expect(listeners.size).toBe(0);
+		renderer.kill();
+	});
+
+	it('falls back to G6 dimming states when the retained painter is unavailable', async () => {
 		const graph = createLargeLabelGraph();
 		const fake = createFakeG6();
 		const renderer = await G6Renderer.create(
@@ -1570,6 +1780,39 @@ describe('G6 renderer', () => {
 			labelOffsetY: -9,
 		});
 		expect(fake.setData).not.toHaveBeenCalled();
+	});
+
+	it('patches only node paint without resubmitting label or edge data', async () => {
+		const graph = createInteractiveGraph();
+		const fake = createFakeG6();
+		const renderer = await G6Renderer.create(
+			createOptions(graph),
+			() => fake.instance,
+		);
+		if (!renderer) throw new Error('Expected renderer');
+		renderer.setLabelDensity(0.5);
+		await vi.waitFor(() => expect(fake.draw).toHaveBeenCalledTimes(2));
+		fake.updateData.mockClear();
+		fake.replaceSnapshot.mockClear();
+		const edges = vi.spyOn(graph, 'forEachEdge');
+		const nodes = vi.spyOn(graph, 'mapNodes');
+		graph.mergeNodeAttributes('B.md', { color: '#abcdef', opacity: 0.4 });
+		renderer.refreshGraphStyles(['B.md', 'B.md', 'C.md']);
+		expect(fake.updateData).toHaveBeenCalledWith({
+			nodes: [{ id: 'B.md', style: { fill: '#abcdef', opacity: 0.4 } }],
+			edges: [],
+		});
+		expect(edges).not.toHaveBeenCalled();
+		expect(nodes).not.toHaveBeenCalled();
+		expect(fake.replaceSnapshot).not.toHaveBeenCalled();
+		renderer.refreshGraphStyles(['B.md']);
+		renderer.refreshGraphStyles();
+		expect(fake.updateData).toHaveBeenCalledTimes(1);
+		graph.setEdgeAttribute('B-C', 'size', 4);
+		renderer.refreshGraphStyles();
+		const patch = readLastDataPatch(fake.updateData);
+		expect(patch.nodes).toEqual([]);
+		expect(patch.edges?.map(({ id }) => id)).toEqual(['B-C']);
 	});
 
 	it('submits only dirty node and edge ids for style refresh', async () => {
@@ -1933,6 +2176,51 @@ interface FakeSceneDocument {
 
 function flattenFakeScene(root: FakeSceneElement): FakeSceneElement[] {
 	return [root, ...root.children.flatMap(flattenFakeScene)];
+}
+
+function attachRetainedShapes(
+	fake: ReturnType<typeof createFakeG6>,
+	graph: RuntimeGraph,
+) {
+	type Listener = (event: { data: { id: string } }) => void;
+	const listeners = new Map<string, Listener>();
+	const makeOwner = (fill: string) => {
+		const attributes = { fill, visibility: 'visible' };
+		const key = { style: { ...attributes } };
+		const arrow = { style: { visibility: 'visible' } };
+		const text = { style: { visibility: 'visible' } };
+		const label = {
+			forEach: (visit: (item: unknown) => void) => visit(text),
+		};
+		return {
+			key,
+			arrow,
+			text,
+			attributes,
+			getShape: (name: string) => (name === 'key' ? key : label),
+			forEach: (visit: (item: unknown) => void) =>
+				[key, arrow, text].forEach(visit),
+		};
+	};
+	const shapes = new Map<string, ReturnType<typeof makeOwner>>();
+	graph.forEachNode((id, attrs) => shapes.set(id, makeOwner(attrs.color)));
+	graph.forEachEdge((id, attrs) => shapes.set(id, makeOwner(attrs.color)));
+	const owner = (id: string) => shapes.get(id)!;
+	const localFocus = new G6LocalFocus(
+		{
+			graph: {
+				on: (event: string, fn: Listener) => listeners.set(event, fn),
+				off: (event: string) => listeners.delete(event),
+			},
+			element: { getElement: owner },
+		} as unknown as RuntimeContext,
+		vi.fn(),
+	);
+	Object.assign(
+		fake.instance.getPluginInstance('meta-graph-label-controller')!,
+		{ localFocus },
+	);
+	return { owner, listeners, localFocus };
 }
 
 function createFakeG6(afterDraw?: () => void) {
