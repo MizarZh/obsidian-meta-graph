@@ -351,6 +351,14 @@ export class WorkspaceRendererLifecycle {
 			state.manualLayout,
 		);
 		const positions = layoutSnapshot.positions;
+		const coldNetwork =
+			!this.currentRenderer &&
+			!positions.size &&
+			isInteractiveNetwork(state) &&
+			!state.timeline.enabled &&
+			!canvas.ownerDocument.defaultView?.matchMedia?.(
+				'(prefers-reduced-motion: reduce)',
+			).matches;
 		await this.options.yieldToMainThread?.();
 		if (version !== this.renderVersion) return;
 		const runtimeGraphStartedAt = performance.now();
@@ -642,10 +650,13 @@ export class WorkspaceRendererLifecycle {
 				latest.activeChartId === state.activeChartId &&
 				isInteractiveNetwork(latest) &&
 				isForceSimulationRenderer(this.currentRenderer)
-			)
-				this.getOrCreateForceLayoutSimulation(
+			) {
+				const simulation = this.getOrCreateForceLayoutSimulation(
 					this.currentRenderer,
-				).start(changedNodes);
+				);
+				if (coldNetwork) simulation.start(undefined, true);
+				else simulation.start(changedNodes);
+			}
 		}
 		this.setDebugState(() => ({
 			status: 'rendered',

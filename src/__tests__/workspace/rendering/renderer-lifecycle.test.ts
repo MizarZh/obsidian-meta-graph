@@ -550,7 +550,7 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(setRenderPending.mock.calls).toEqual([[true], [false]]);
 	});
 
-	function createNetworkFixture() {
+	function createNetworkFixture(reducedMotion = false) {
 		vi.mocked(getModeCapabilities).mockReturnValue({
 			rendererKind: 'sigma',
 			usesExternal2DForceSimulation: true,
@@ -576,7 +576,9 @@ describe('WorkspaceRendererLifecycle', () => {
 		vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(renderer);
 
 		const canvas = createTestCanvas();
-		Object.assign(canvas.ownerDocument, { defaultView: {} });
+		Object.assign(canvas.ownerDocument, {
+			defaultView: { matchMedia: () => ({ matches: reducedMotion }) },
+		});
 		const lifecycle = new WorkspaceRendererLifecycle({
 			readState: () => state,
 			readCanvas: () => canvas,
@@ -591,10 +593,20 @@ describe('WorkspaceRendererLifecycle', () => {
 		return { state, layout, renderer, graph, lifecycle };
 	}
 
+	it('skips the opening transition when reduced motion is requested', async () => {
+		const { lifecycle } = createNetworkFixture(true);
+		await lifecycle.rebuild();
+		expect(
+			vi.mocked(lifecycle.getForceLayoutSimulation()!).start.mock.calls,
+		).toEqual([[undefined]]);
+		lifecycle.dispose();
+	});
+
 	it('starts Network motion after fit and restarts only for a changed topology', async () => {
 		const { renderer, graph, lifecycle } = createNetworkFixture();
 		await lifecycle.rebuild();
 		const simulation = vi.mocked(lifecycle.getForceLayoutSimulation()!);
+		expect(simulation.start.mock.calls).toEqual([[undefined, true]]);
 		expect(
 			vi.mocked(renderer).fit.mock.invocationCallOrder[0],
 		).toBeLessThan(simulation.start.mock.invocationCallOrder[0]!);

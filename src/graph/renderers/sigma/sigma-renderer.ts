@@ -653,6 +653,14 @@ export class SigmaRenderer {
 		this.instance.scheduleRefresh();
 	}
 
+	setOpeningBounds(
+		bounds: { x: [number, number]; y: [number, number] } | null,
+		first: boolean,
+	): void {
+		this.instance.setCustomBBox(bounds);
+		if (first) this.instance.refresh();
+	}
+
 	holdForceDragBounds(): void {
 		if (this.instance.getCustomBBox()) return;
 		const { x, y } = getPlanarGraphExtent(this.graph);

@@ -19,6 +19,11 @@ export interface ForceSimulationRenderer {
 	syncForcePositions?(source?: 'simulation-tick'): void;
 	readonly runtimeGraph: RuntimeGraph;
 	beginForceMotion(): void;
+	/** Normalize against the uncompressed simulation during the opening. */
+	setOpeningBounds?(
+		bounds: { x: [number, number]; y: [number, number] } | null,
+		first: boolean,
+	): void;
 	/** Freeze the current graph only during a pointer gesture, including mid-settle. */
 	holdForceDragBounds?(): void;
 	endForceMotion(): void;

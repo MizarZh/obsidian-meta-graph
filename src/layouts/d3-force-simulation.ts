@@ -47,6 +47,12 @@ const ALPHA_STOP_THRESHOLD = 0.0015;
 export class D3ForceSimulation {
 	private simulation?: Simulation<ForceNode, ForceLink>;
 	private repulsion?: Repulsion<ForceNode>;
+	private opening?: {
+		offsets: Map<string, { x: number; y: number }>;
+		last: number;
+		elapsed: number;
+		frozen: boolean;
+	};
 	private dragHeat = 0;
 	private releaseBoost = 0;
 	private interactionTime?: number;
@@ -94,7 +100,7 @@ export class D3ForceSimulation {
 		this.rebuild();
 	}
 
-	start(changedNodes?: ReadonlySet<string>): void {
+	start(changedNodes?: ReadonlySet<string>, unfold = false): void {
 		this.ensureSimulation();
 		if (!this.draggedNodePosition && !this.draggedGroupNodes.size)
 			this.mobility = changedNodes
@@ -124,6 +130,26 @@ export class D3ForceSimulation {
 		if (!this.forceMotionActive) {
 			this.forceMotionActive = true;
 			this.renderer.beginForceMotion();
+		}
+		if (unfold && this.nodes.length > 1) {
+			const center = getGraphCenter(this.nodes);
+			const offsets = new Map<string, { x: number; y: number }>();
+			for (const node of this.nodes) {
+				// Dense hubs start closer to their solved positions than leaves.
+				const degree = this.neighborsById.get(node.id)?.size ?? 0;
+				const amount = 0.46 + 0.19 / (1 + degree * 0.25);
+				offsets.set(node.id, {
+					x: (center.x - (node.x ?? center.x)) * amount,
+					y: (center.y - (node.y ?? center.y)) * amount,
+				});
+			}
+			this.opening = {
+				offsets,
+				last: performance.now(),
+				elapsed: 0,
+				frozen: false,
+			};
+			this.applyTick();
 		}
 		this.scheduleStop();
 	}
@@ -159,6 +185,10 @@ export class D3ForceSimulation {
 		}
 		const continuing = this.draggedNodePosition?.nodeId === nodeId;
 		if (!continuing) {
+			if (this.opening) {
+				this.opening.frozen = true;
+				this.opening.offsets.delete(nodeId);
+			}
 			this.renderer.holdForceDragBounds?.();
 			this.mobility = this.localMobility([nodeId]);
 			this.interactionTime = performance.now();
@@ -203,6 +233,10 @@ export class D3ForceSimulation {
 				!Number.isFinite(position.y)
 			)
 				continue;
+			if (this.opening) {
+				this.opening.frozen = true;
+				this.opening.offsets.delete(id);
+			}
 			this.draggedGroupNodes.add(id);
 			node.x = node.fx = position.x;
 			node.y = node.fy = position.y;
@@ -272,6 +306,7 @@ export class D3ForceSimulation {
 	}
 
 	stop(): void {
+		this.opening = undefined;
 		(this.timerWindow ?? window).clearTimeout(this.settleTimer);
 		this.settleTimer = undefined;
 		if (this.physicsTimer !== undefined) {
@@ -652,11 +687,27 @@ export class D3ForceSimulation {
 			);
 			return;
 		}
+		// Only the published graph unfolds. Physics and saved positions always
+		// use the full layout, even if a rebuild interrupts the animation.
+		const opening = this.opening;
+		let remaining = 0;
+		let minX = Infinity,
+			maxX = -Infinity,
+			minY = Infinity,
+			maxY = -Infinity;
+		if (opening) {
+			const now = performance.now();
+			if (simulationTick)
+				opening.elapsed += Math.min(24, now - opening.last);
+			opening.last = now;
+			const t = Math.min(1, opening.elapsed / 520);
+			remaining = (1 - t) ** 2 * (1 + 2 * t);
+		}
 		let maxDisplacement = 0;
 		this.graph.updateEachNodeAttributes(
 			(nodeId, attributes) => {
 				const node = this.nodesById.get(nodeId);
-				const x = node?.x,
+				let x = node?.x,
 					y = node?.y;
 				if (
 					x == null ||
@@ -665,6 +716,19 @@ export class D3ForceSimulation {
 					!Number.isFinite(y)
 				)
 					return attributes;
+				const solvedX = x,
+					solvedY = y;
+				if (opening) {
+					minX = Math.min(minX, x);
+					maxX = Math.max(maxX, x);
+					minY = Math.min(minY, y);
+					maxY = Math.max(maxY, y);
+					const offset = opening.offsets.get(nodeId);
+					if (offset) {
+						x += offset.x * remaining;
+						y += offset.y * remaining;
+					}
+				}
 				const held =
 					nodeId === this.draggedNodePosition?.nodeId ||
 					this.draggedGroupNodes.has(nodeId);
@@ -678,7 +742,7 @@ export class D3ForceSimulation {
 					maxDisplacement,
 					Math.hypot(x - attributes.x, y - attributes.y),
 				);
-				this.onPosition?.(nodeId, { x, y });
+				this.onPosition?.(nodeId, { x: solvedX, y: solvedY });
 				return {
 					...attributes,
 					x,
@@ -688,10 +752,20 @@ export class D3ForceSimulation {
 			},
 			{ attributes: ['x', 'y', 'fixed'] },
 		);
+		if (opening) {
+			if (!opening.frozen)
+				this.renderer.setOpeningBounds?.(
+					remaining && Number.isFinite(minX)
+						? { x: [minX, maxX], y: [minY, maxY] }
+						: null,
+					!simulationTick,
+				);
+			if (!remaining) this.opening = undefined;
+		}
 		this.renderer.syncForcePositions?.(
 			simulationTick ? 'simulation-tick' : undefined,
 		);
-		this.updateSettledState(maxDisplacement);
+		if (!this.opening) this.updateSettledState(maxDisplacement);
 		diagnostics?.record('simulationPublish', performance.now() - started);
 	}
 

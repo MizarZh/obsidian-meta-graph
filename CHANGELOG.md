@@ -10,6 +10,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Added
 
+- Interactive Network views unfold on first open and respect reduced motion. Large ForceAtlas2 layouts run all iterations in one worker request.
+
 - With Force layout enabled, Network settles after opening and responds locally to dragging and link changes. Stable and Multilevel stress retain their initial placement. Large networks can compute repulsion in a worker.
 
 - Sigma draws parallel links as smooth quadratic curves with tangent arrows and full-width antialiased strokes. With automatic label avoidance enabled, labels try another side before covering nearby nodes.

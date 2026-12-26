@@ -85,6 +85,43 @@ describe('D3ForceSimulation', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('unfolds without saving compressed positions and hands control to a drag', () => {
+		vi.useFakeTimers();
+		vi.stubGlobal('window', { clearTimeout, setTimeout });
+		const graph = new Graph<
+			RuntimeNodeAttributes,
+			RuntimeEdgeAttributes,
+			Record<string, never>
+		>({ multi: true, type: 'mixed' });
+		graph.addNode('A', node(-10, -4));
+		graph.addNode('B', node(10, 4));
+		const setOpeningBounds = vi.fn();
+		const save = vi.fn();
+		const simulation = new D3ForceSimulation(
+			graph,
+			{ ...createRenderer(), setOpeningBounds },
+			1,
+			undefined,
+			undefined,
+			save,
+		);
+		try {
+			simulation.start(undefined, true);
+			expect(graph.getNodeAttribute('B', 'x')).toBeCloseTo(3.5);
+			expect(save).toHaveBeenCalledWith('B', { x: 10, y: 4 });
+			expect(setOpeningBounds).toHaveBeenCalledWith(
+				{ x: [-10, 10], y: [-4, 4] },
+				true,
+			);
+			simulation.drag('B', { x: 6, y: 2 });
+			applyTick(simulation);
+			expect(graph.getNodeAttribute('B', 'x')).toBe(6);
+			expect(setOpeningBounds).toHaveBeenCalledOnce();
+		} finally {
+			simulation.stop();
+		}
+	});
+
 	it('locks bounds once on the first drag even if automatic settling has started', () => {
 		vi.stubGlobal('window', { clearTimeout, setTimeout });
 		const graph = new Graph<
