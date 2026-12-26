@@ -85,6 +85,29 @@ describe('D3ForceSimulation', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('locks bounds once on the first drag even if automatic settling has started', () => {
+		vi.stubGlobal('window', { clearTimeout, setTimeout });
+		const graph = new Graph<
+			RuntimeNodeAttributes,
+			RuntimeEdgeAttributes,
+			Record<string, never>
+		>({ multi: true, type: 'mixed' });
+		graph.addNode('A', node(0, 0));
+		const holdForceDragBounds = vi.fn();
+		const simulation = new D3ForceSimulation(graph, {
+			...createRenderer(),
+			holdForceDragBounds,
+		});
+		try {
+			simulation.start();
+			expect(holdForceDragBounds).not.toHaveBeenCalled();
+			simulation.drag('A', { x: 2, y: 1 });
+			simulation.drag('A', { x: 3, y: 1 });
+			expect(holdForceDragBounds).toHaveBeenCalledOnce();
+		} finally {
+			simulation.stop();
+		}
+	});
 	it('does not interrupt a held node after four seconds', () => {
 		vi.useFakeTimers();
 		vi.stubGlobal('window', {

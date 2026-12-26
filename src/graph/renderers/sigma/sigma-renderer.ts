@@ -646,17 +646,18 @@ export class SigmaRenderer {
 
 	beginForceMotion(): void {
 		if (this.forceMotionActive) return;
-		// Keep viewport targets in a stable coordinate frame while physics moves nodes.
-		this.holdCurrentBounds();
+		// The first tick may precede Sigma processing the newly installed graph.
+		// Let automatic settling recompute normalization instead of locking the
+		// previous scene's bounds (or the initial unit square).
 		this.forceMotionActive = true;
-		this.instance.refresh({
-			partialGraph: {
-				nodes: this.graph.nodes(),
-				edges: this.graph.edges(),
-			},
-			skipIndexation: true,
-			schedule: true,
-		});
+		this.instance.scheduleRefresh();
+	}
+
+	holdForceDragBounds(): void {
+		if (this.instance.getCustomBBox()) return;
+		const { x, y } = getPlanarGraphExtent(this.graph);
+		this.instance.setCustomBBox({ x, y });
+		this.instance.scheduleRefresh();
 	}
 
 	endForceMotion(): void {

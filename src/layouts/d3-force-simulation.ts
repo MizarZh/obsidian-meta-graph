@@ -145,7 +145,10 @@ export class D3ForceSimulation {
 		}
 		const now = performance.now();
 		const continuing = this.draggedNodePosition?.nodeId === nodeId;
-		if (!continuing) this.mobility = this.localMobility([nodeId]);
+		if (!continuing) {
+			this.renderer.holdForceDragBounds?.();
+			this.mobility = this.localMobility([nodeId]);
+		}
 		const dx = position.x - (node.x ?? position.x);
 		const dy = position.y - (node.y ?? position.y);
 		const distance =
@@ -204,6 +207,7 @@ export class D3ForceSimulation {
 			node.vx = node.vy = 0;
 		}
 		if (!this.draggedGroupNodes.size) return;
+		this.renderer.holdForceDragBounds?.();
 		this.mobility = undefined;
 		this.start();
 		this.applyTick();

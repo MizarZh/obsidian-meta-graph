@@ -18,6 +18,49 @@ describe('label opacity', () => {
 });
 
 describe('SigmaRenderer refresh', () => {
+	it('does not freeze a stale unit box before Sigma processes the Network layout', async () => {
+		const context = Object.assign(class {}, {
+			BOOL: 35670,
+			BYTE: 5120,
+			UNSIGNED_BYTE: 5121,
+			SHORT: 5122,
+			UNSIGNED_SHORT: 5123,
+			INT: 5124,
+			UNSIGNED_INT: 5125,
+			FLOAT: 5126,
+			TRIANGLES: 4,
+		});
+		vi.stubGlobal('WebGLRenderingContext', context);
+		vi.stubGlobal('WebGL2RenderingContext', context);
+		const { SigmaRenderer } =
+			await import('@/graph/renderers/sigma/sigma-renderer');
+		const renderer = Object.create(
+			SigmaRenderer.prototype,
+		) as SigmaRendererType;
+		const graph = new Graphology();
+		graph.addNode('left', { x: -15, y: 9 });
+		graph.addNode('right', { x: 18, y: -12 });
+		const setCustomBBox = vi.fn();
+		const scheduleRefresh = vi.fn();
+		Object.assign(renderer, {
+			graph,
+			instance: {
+				getBBox: () => ({ x: [0, 1], y: [0, 1] }),
+				getCustomBBox: () => null,
+				setCustomBBox,
+				scheduleRefresh,
+			},
+		});
+		renderer.beginForceMotion();
+		expect(setCustomBBox).not.toHaveBeenCalled();
+		expect(scheduleRefresh).toHaveBeenCalledOnce();
+		graph.setNodeAttribute('right', 'x', 20);
+		renderer.holdForceDragBounds();
+		expect(setCustomBBox).toHaveBeenCalledWith({
+			x: [-15, 20],
+			y: [-12, 9],
+		});
+	});
 	it('reprocesses released drag bounds without resetting the camera or releasing Flow spacing bounds', async () => {
 		const context = Object.assign(class {}, {
 			BOOL: 35670,
