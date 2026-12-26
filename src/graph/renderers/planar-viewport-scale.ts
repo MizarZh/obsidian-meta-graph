@@ -142,3 +142,16 @@ export function getPlanarLabelVisualScale(level: number): number {
 export function planarZoomToSizeRatio(cameraRatio: number): number {
 	return Number.isFinite(cameraRatio) && cameraRatio > 0 ? cameraRatio : 1;
 }
+
+/** Screen radius in CSS pixels. Preserve explicitly large sizes at fit zoom. */
+export function getPlanarNodeRadius(
+	size: number,
+	level: number,
+	emphasis: 'selected' | 'hovered' | 'normal' = 'normal',
+): number {
+	const zoom = getPlanarVisualScale(level);
+	const extra = emphasis === 'selected' ? 3 : emphasis === 'hovered' ? 2 : 0;
+	return (
+		Math.min(size * zoom, Math.max(12, size)) + extra * Math.min(1, zoom)
+	);
+}
