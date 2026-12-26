@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MinimapLayer } from './minimap-layer';
 	import { onMount } from 'svelte';
 	import type { GraphRenderer } from '@/graph/renderers/renderer-capabilities';
 	import { isPlanarRenderer } from '@/graph/renderers/renderer-instance';
@@ -41,6 +42,10 @@
 		height = 120;
 	onMount(() => {
 		const win = map.ownerDocument.defaultView!;
+		const layer = new MinimapLayer(
+			map.ownerDocument.createElement('canvas'),
+		);
+		let lastAccent = '';
 		let host: HTMLElement | undefined;
 		let viewportWidth = 0,
 			viewportHeight = 0;
@@ -86,68 +91,38 @@
 				0,
 				0,
 			);
-			context.clearRect(0, 0, width, height);
-			transform = undefined;
-			viewport = [];
-			drawnRenderer = renderer;
-			if (
-				!renderer ||
-				!isPlanarRenderer(renderer) ||
-				!viewportWidth ||
-				!viewportHeight
-			)
+			const clear = () => {
+				context.clearRect(0, 0, width, height);
+				transform = undefined;
+				viewport = [];
+				drawnRenderer = undefined;
+			};
+			if (!renderer || !isPlanarRenderer(renderer)) {
+				layer.dispose();
+				if (drawnRenderer) clear();
 				return;
+			}
+			if (!viewportWidth || !viewportHeight) {
+				if (drawnRenderer) clear();
+				return;
+			}
 			const graph = renderer.runtimeGraph;
-			const nodes: Array<{
-				id: string;
-				x: number;
-				y: number;
-				hidden: boolean;
-				color: string;
-			}> = [];
-			graph.forEachNode((id, a) => {
-				if (!a.isBend && Number.isFinite(a.x) && Number.isFinite(a.y))
-					nodes.push({
-						id,
-						x: a.x,
-						y: a.y,
-						hidden: Boolean(a.hidden),
-						color: a.color,
-					});
-			});
-			// Hidden members keep their space, so timeline playback does not rescale the map.
-			const project = createMinimapTransform(nodes, width, height);
-			if (!project) return;
-			transform = project;
-			const visible = new Map(
-				nodes
-					.filter((n) => !n.hidden)
-					.map((n) => [n.id, { ...n, ...project(n) }]),
-			);
 			const css = win.getComputedStyle(map);
-			context.strokeStyle =
-				css.getPropertyValue('--text-muted').trim() || '#888';
-			context.globalAlpha = 0.25;
-			context.lineWidth = 0.5;
-			context.beginPath();
-			const seen = new Set<string>();
-			graph.forEachEdge((id, a, source, target) => {
-				const logical = a.logicalEdgeId ?? id;
-				if (a.hidden || seen.has(logical) || seen.size >= 4000) return;
-				const from = visible.get(a.logicalSource ?? source),
-					to = visible.get(a.logicalTarget ?? target);
-				if (!from || !to) return;
-				seen.add(logical);
-				context.moveTo(from.x, from.y);
-				context.lineTo(to.x, to.y);
-			});
-			context.stroke();
-			context.globalAlpha = 1;
-			for (const n of visible.values()) {
-				context.fillStyle = n.color || '#888';
-				context.beginPath();
-				context.arc(n.x, n.y, 1.5, 0, Math.PI * 2);
-				context.fill();
+			const accent =
+				css.getPropertyValue('--interactive-accent').trim() ||
+				'#8060ee';
+			const changed = layer.update(
+				graph,
+				width,
+				height,
+				pixelWidth,
+				pixelHeight,
+				css.getPropertyValue('--text-muted').trim() || '#888',
+			);
+			const project = layer.project;
+			if (!project) {
+				if (changed || transform) clear();
+				return;
 			}
 			const corners = [
 				{ x: 0, y: 0 },
@@ -159,11 +134,25 @@
 				corners.some(
 					(p) => !Number.isFinite(p.x) || !Number.isFinite(p.y),
 				)
+			) {
+				clear();
+				return;
+			}
+			if (
+				!changed &&
+				renderer === drawnRenderer &&
+				accent === lastAccent &&
+				corners.every(
+					(p, i) => p.x === viewport[i]?.x && p.y === viewport[i]?.y,
+				)
 			)
 				return;
-			context.strokeStyle =
-				css.getPropertyValue('--interactive-accent').trim() ||
-				'#8060ee';
+			clear();
+			transform = project;
+			drawnRenderer = renderer;
+			lastAccent = accent;
+			context.drawImage(layer.canvas, 0, 0, width, height);
+			context.strokeStyle = accent;
 			context.fillStyle = context.strokeStyle;
 			context.lineWidth = 1.5;
 			context.beginPath();
@@ -222,6 +211,7 @@
 		map.addEventListener('wheel', wheel, { passive: false });
 		return () => {
 			win.clearInterval(timer);
+			layer.dispose();
 			map.removeEventListener('wheel', wheel);
 			if (zoomFrame !== undefined) win.cancelAnimationFrame(zoomFrame);
 			if (panFrame !== undefined) win.cancelAnimationFrame(panFrame);
