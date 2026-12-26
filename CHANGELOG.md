@@ -8,33 +8,51 @@ All notable changes to Meta Graph are documented here.
 
 - Support working outside the vault and syncing the three runtime files to a configured development vault.
 
+### Changed
+
+- All planar views now use Sigma, including charts with a saved G6 preference. The plugin keeps that preference when saving. The G6 implementation and tests remain available as legacy source, outside the runtime bundle.
+- The view picker identifies chart types. Network and Flowchart appear first when creating a chart. Switch settings panels directly, or press Escape to return to the toolbar.
+- Layout settings group related controls into collapsible sections. Labels now includes density, fade distance, overlap avoidance and color profiles. Global settings group graph interaction, notes, performance and diagnostics.
+- Sigma, 3D network and Cube share label padding, corner radius and light or dark theme colors. Cube outlines use the current theme.
+
 ### Added
+
+- Toggle interactive forces directly from the Network toolbar. Adjust **Drag response** and **Spring back** without restarting a settled layout.
+- Change Flowchart direction from the toolbar. The **Text box nodes** switch sits next to the direction controls. Layout sliders preview their values and apply the change on release.
 
 - Interactive Network views unfold on first open and respect reduced motion. Large ForceAtlas2 layouts run all iterations in one worker request.
 
-- With Force layout enabled, Network settles after opening and responds locally to dragging and link changes. Stable and Multilevel stress retain their initial placement. Large networks can compute repulsion in a worker.
+- With interactive forces enabled, Network settles after opening and responds locally to dragging and link changes. Stable and Multilevel stress retain their initial placement. Large networks can compute repulsion in a worker.
 
 - Sigma draws parallel links as smooth quadratic curves with tangent arrows and full-width antialiased strokes. With automatic label avoidance enabled, labels try another side before covering nearby nodes.
 
-- Sigma Network charts now default to G6-style curves for parallel relationships. Opposite directions remain independently selectable. Choose Straight to restore the earlier appearance.
+- Sigma Network charts now default to curves for parallel relationships. Opposite directions remain independently selectable. Choose Straight to restore the earlier appearance.
 
 - Style editors highlight the active card and connect it to the editor with an accent arrow. Headers identify node, link, or group settings and explain their scope; node context-menu edits also show the originating note.
 
 ### Performance
 
+- Opening a chart starts the index read on the first frame. Edits keep their debounce. Sigma creates WebGL programs only when a shape or link style is used.
+- Returning to an unchanged ForceAtlas2 Network or standard ELK Flowchart reuses its last layout in the open workspace. Recalculate layout still requests a fresh solve.
+- Graph preparation skips the neighbor index when all positions are known or all are new. A single visible edge between two notes takes its lane directly, with sorting and merging reserved for parallel edges.
+
 - Network dragging now uses elapsed time for spring motion. Fast pointer moves pull neighbors less, and released nodes recover more quickly.
 
-- Large G6 scenes reuse the current canvas during short zoom and pan gestures. The camera remains live and the full scene redraws when motion stops.
-- G6 label avoidance now remeasures changed owners and reuses collision cells. Sigma skips invisible labels and clips offscreen labels after positioning.
+- Sigma skips invisible labels and clips offscreen labels after positioning.
 - Stable Network layouts reuse the last matching automatic solution in the current workspace. Explicit relayout still recomputes it.
 - Index updates skip unchanged metadata work. Refreshing transient index results no longer schedules a document save.
 
-- Network and Canvas reuse unchanged link styles and parallel lanes. Node color and opacity edits use incremental updates in Sigma and G6.
+- Network and Canvas reuse unchanged link styles and parallel lanes. Node color and opacity edits use incremental updates in Sigma.
 - Local ForceAtlas2 layouts with at least 200 nodes periodically yield to the UI, including Stable layouts. Multilevel stress uses less matrix storage and checks for cancellation during both triangular solves.
 - Reuse the minimap image while panning and zooming, and skip redraws while idle.
 - Reuse the same locale comparator when sorting note properties, links and embeds during indexing.
 
 ### Fixed
+
+- Saving a Flowchart no longer triggers another layout for an unchanged group configuration. Flowchart routing finishes before the first frame, and hovering between segments keeps the logical relationship highlighted.
+- Switching views restores the current chart's parallel link style. A centered camera no longer starts a redundant fit animation.
+- Cube frames and nodes fit within narrow and wide views. Label colors now recognize short hex background colors.
+- The toolbar, zoom controls and settings panels adapt to narrow panes. The active flow direction is available to screen readers.
 
 - Large Network views wait for initial placement before drawing, so the seed circle and intermediate layout jumps stay off screen.
 
@@ -44,7 +62,7 @@ All notable changes to Meta Graph are documented here.
 
 - Hidden relationships no longer reserve parallel-edge lanes. Visible edges recenter immediately after style or visibility changes, and restoring hidden edges restores their separation without relayout.
 
-- Corrected upside-down Sigma star and triangle nodes so their orientation matches style previews and G6, including their picking regions.
+- Corrected upside-down Sigma star and triangle nodes so their orientation matches style previews, including their picking regions.
 
 - Floating style editors size to their contents and move upward near the workspace bottom instead of compressing to align with the selected card. Content scrolls only when it exceeds the available workspace height.
 
