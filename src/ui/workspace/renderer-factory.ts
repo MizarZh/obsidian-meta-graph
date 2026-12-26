@@ -1,3 +1,4 @@
+import { getPlanarParallelEdgeStyle } from '@/ui/workspace/graph-settings';
 import type { WorkspaceState } from '@/core/types';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
@@ -59,10 +60,7 @@ export function createWorkspaceGraphRenderer(
 		labelDarkBackgroundOpacity: state.labelDarkBackgroundOpacity,
 		labelDensity: state.labelDensity,
 		cubeFaceOpacity: state.cubeFaceOpacity,
-		parallelEdgeStyle:
-			state.mode === 'graph'
-				? (state.parallelEdgeStyle ?? 'curve')
-				: 'straight',
+		parallelEdgeStyle: getPlanarParallelEdgeStyle(state),
 		cubeSize: state.cubeSize,
 		cubeFreeCamera: state.cubeFreeCamera,
 		enableForceLayout: state.enableForceLayout,

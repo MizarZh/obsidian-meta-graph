@@ -7,26 +7,58 @@ import {
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
 import { createDefaultMetaGraphDocument } from '@/workspace/meta-graph-model';
 import {
+	setGraphForceSettingInState,
 	setFlowLayerSpacingInState,
 	setFlowLaneSpacingInState,
 } from '@/workspace/state/chart-settings';
 import { setActiveChartRendererInState } from '@/workspace/state/chart-state';
 
-vi.mock('@/graph/renderers/renderer-adapter', () => ({
-	getRendererKind: vi.fn(
-		(renderer: { capabilities: { kind: string } }) =>
-			renderer.capabilities.kind,
-	),
-	getRendererKindForMode: vi.fn(
-		(_mode: string, renderer: string) => renderer,
-	),
-	refreshRendererGraphStyles: vi.fn(),
-	refreshRendererGraphVisibility: vi.fn(),
-}));
-
 describe('WorkspaceRenderCoordinator', () => {
+	it('updates drag tuning without restarting the simulation or rebuilding', () => {
+		const state = createWorkspaceState(200);
+		const setDragResponse = vi.fn();
+		const restart = vi.fn();
+		const rebuild = vi.fn(async () => undefined);
+		const lifecycle = {
+			renderer: { capabilities: { kind: 'sigma' } },
+			rebuild,
+			restartExternal2DForceLayoutIfNeeded: restart,
+			getForceLayoutSimulation: () => ({ setDragResponse }),
+			setSelection: vi.fn(),
+			setHovered: vi.fn(),
+		} as unknown as WorkspaceRendererLifecycle;
+		const coordinator = new WorkspaceRenderCoordinator({
+			window: {
+				requestAnimationFrame: vi.fn(() => 1),
+				cancelAnimationFrame: vi.fn(),
+			},
+			rendererLifecycle: lifecycle,
+			readCanvas: () => undefined,
+			readHoveredNodeId: () => undefined,
+			syncRendererGroups: vi.fn(),
+			setRendererError: vi.fn(),
+		});
+		coordinator.apply(state, state);
+		rebuild.mockClear();
+		const next = setGraphForceSettingInState(state, 'dragLinkForce', 1.5);
+		coordinator.apply(next, state);
+		const last = setGraphForceSettingInState(next, 'returnForce', 0.4);
+		coordinator.apply(last, next);
+		expect(setDragResponse.mock.calls).toEqual([
+			[1.5, state.graphReturnForce],
+			[1.5, 0.4],
+		]);
+		expect(restart).not.toHaveBeenCalled();
+		expect(rebuild).not.toHaveBeenCalled();
+		coordinator.apply(
+			setGraphForceSettingInState(last, 'repelForce', 2),
+			last,
+		);
+		expect(restart).toHaveBeenCalledOnce();
+	});
+
 	it.each(['sigma', 'g6'] as const)(
-		'keeps the %s renderer through repeated body edits',
+		'keeps Sigma through repeated body edits with a saved %s preference',
 		(kind) => {
 			const state = createWorkspaceState(200);
 			state.renderer = kind;
@@ -47,7 +79,7 @@ describe('WorkspaceRenderCoordinator', () => {
 			};
 			const rebuild = vi.fn(async () => undefined);
 			const lifecycle = {
-				renderer: { capabilities: { kind } },
+				renderer: { capabilities: { kind: 'sigma' } },
 				rebuild,
 				setSelection: vi.fn(),
 				setHovered: vi.fn(),
@@ -90,7 +122,7 @@ describe('WorkspaceRenderCoordinator', () => {
 	);
 
 	it.each(['sigma', 'g6'] as const)(
-		'preserves spacing through actual chart setters for %s',
+		'preserves spacing through actual chart setters with a saved %s preference',
 		(kind) => {
 			const document = createDefaultMetaGraphDocument(200, 1.5);
 			document.activeChart = 'learning-flow';
@@ -100,7 +132,7 @@ describe('WorkspaceRenderCoordinator', () => {
 			).state;
 			const rebuild = vi.fn(async () => undefined);
 			const lifecycle = {
-				renderer: { capabilities: { kind } },
+				renderer: { capabilities: { kind: 'sigma' } },
 				rebuild,
 				setSelection: vi.fn(),
 				setHovered: vi.fn(),
@@ -125,7 +157,14 @@ describe('WorkspaceRenderCoordinator', () => {
 					const next = setter(state, spacing);
 					coordinator.apply(next, state);
 					expect(rebuild).toHaveBeenLastCalledWith(false, true, true);
-					state = next;
+					// Re-indexing a saved chart can supply an equivalent grouping.
+					rebuild.mockClear();
+					state = {
+						...next,
+						grouping: structuredClone(next.grouping),
+					};
+					coordinator.apply(state, next);
+					expect(rebuild).not.toHaveBeenCalled();
 				}
 			}
 			coordinator.apply(

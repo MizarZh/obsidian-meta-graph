@@ -61,6 +61,8 @@ export interface LayoutSnapshotKeyOptions {
 }
 
 export interface StableLayoutOptions {
+	chartSwitch?: boolean;
+	enableForceLayout?: boolean;
 	flowLayout?: import('@/core/types').FlowLayoutKind;
 	networkLayout?: import('@/core/types').NetworkLayoutKind;
 	yieldControl?: () => Promise<void>;
@@ -139,18 +141,110 @@ export class LayoutSnapshotStore {
 	}
 }
 
+// Only a completed solve is a reusable baseline. Keep the inputs, never a
+// runtime graph or a second copy of the positions edited by dragging and D3.
+const solvedInputs = new WeakMap<LayoutSnapshot, string>();
+
+function chartLayoutInputs(
+	graph: RuntimeGraph,
+	options: StableLayoutOptions,
+): string | undefined {
+	const flow = options.mode === 'flow';
+	if (
+		flow
+			? options.flowLayout === 'elk-interactive'
+			: options.mode !== 'graph' ||
+				options.stableLayout ||
+				options.networkLayout === 'multilevel-stress'
+	)
+		return;
+	return JSON.stringify([
+		options.mode,
+		flow
+			? [
+					options.flowDirection,
+					options.flowEdgeStyle,
+					options.flowRelationRules,
+					options.flowLayerSpacing,
+					options.flowLaneSpacing,
+					options.flowCornerRadius,
+					...(options.flowTitleTextWidths ?? []),
+				]
+			: [
+					options.graphSpacing,
+					// Drag response and spring back only affect future gestures.
+					options.graphForceSettings.centerForce,
+					options.graphForceSettings.repelForce,
+					options.graphForceSettings.linkForce,
+					options.graphForceSettings.linkDistance,
+					options.enableForceLayout,
+				],
+		options.groups,
+		graph.mapNodes((id, node) => [
+			id,
+			node.size,
+			node.hidden,
+			node.isBend,
+			options.groupByNode?.get(id),
+			flow ? options.flowNodeFootprints?.get(id) : undefined,
+			!!node.flowTextBox,
+		]),
+		graph.mapEdges(
+			(
+				id,
+				edge,
+				source,
+				target,
+				_sourceNode,
+				_targetNode,
+				undirected,
+			) => [
+				id,
+				source,
+				target,
+				undirected,
+				edge.hidden,
+				edge.sourcePath,
+				edge.sourceField,
+				edge.relation,
+				'weight' in edge ? edge.weight : 1,
+			],
+		),
+	]);
+}
+
 export async function applyStableLayout(
 	graph: RuntimeGraph,
 	snapshot: LayoutSnapshot,
 	newNodeIds: string[],
 	options: StableLayoutOptions,
-): Promise<void> {
+): Promise<'restored' | void> {
+	if (options.isStale?.()) return;
+	const inputs =
+		options.chartSwitch !== undefined &&
+		(options.forceLayout || !snapshot.positions.size)
+			? chartLayoutInputs(graph, options)
+			: undefined;
+	const restore =
+		options.chartSwitch &&
+		inputs !== undefined &&
+		solvedInputs.get(snapshot) === inputs &&
+		graph.everyNode((id) => {
+			const position = snapshot.positions.get(id);
+			return (
+				!!position &&
+				Number.isFinite(position.x) &&
+				Number.isFinite(position.y)
+			);
+		});
+	// Incremental changes and cancelled or failed solves invalidate the baseline.
+	solvedInputs.delete(snapshot);
 	snapshot.edgeRoutes = undefined;
 	const context: StableLayoutContext = {
 		graph,
 		snapshot,
 		newNodeIds,
-		options,
+		options: restore ? { ...options, forceLayout: false } : options,
 		firstLayout: snapshot.positions.size === 0,
 		currentEdgeIds: getLogicalEdgeIds(graph),
 	};
@@ -158,6 +252,8 @@ export async function applyStableLayout(
 	await LAYOUT_STRATEGIES[options.mode](context);
 	if (options.isStale?.()) return;
 	snapshotRuntimePositions(graph, snapshot.positions);
+	if (inputs !== undefined) solvedInputs.set(snapshot, inputs);
+	if (restore) return 'restored';
 }
 
 export function getLayoutSnapshotKey(

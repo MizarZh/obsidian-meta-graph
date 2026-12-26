@@ -1,4 +1,7 @@
-import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
+import {
+	getPlanarParallelEdgeStyle,
+	hasFlowTextNodes,
+} from '@/ui/workspace/graph-settings';
 import { getActiveChartStyle } from '@/workspace/state/chart-selectors';
 import { setsEqual } from '@/core/sets';
 import type {
@@ -83,8 +86,6 @@ const GRAPH_FORCE_SETTING_KEYS = [
 	'graphCenterForce',
 	'graphRepelForce',
 	'graphLinkForce',
-	'graphDragLinkForce',
-	'graphReturnForce',
 	'graphLinkDistance',
 ] as const satisfies readonly WorkspaceStateKey[];
 
@@ -185,11 +186,12 @@ export function analyzeWorkspaceStateChanges(
 		nextState.projection,
 		currentState.projection,
 	);
-	const groupingChanged = baselineValueChanged(
-		nextState,
-		baseline,
-		'grouping',
-	);
+	// Saving chart settings can re-project an equivalent grouping. Compare
+	// contents only on replacement to avoid a second layout after indexing.
+	const groupingChanged =
+		baselineValueChanged(nextState, baseline, 'grouping') &&
+		JSON.stringify(nextState.grouping) !==
+			JSON.stringify(baseline.grouping);
 	const groupingOrderOnly =
 		groupingChanged && isHarmlessGroupReorder(nextState, baseline);
 	const groupingRequiresLayout =
@@ -213,11 +215,7 @@ export function analyzeWorkspaceStateChanges(
 		!nodeSortChanged &&
 		(baselineValueChanged(nextState, baseline, 'flowLayerSpacing') ||
 			baselineValueChanged(nextState, baseline, 'flowLaneSpacing')) &&
-		// Chart setters clone grouping even when only spacing changes.
-		// Only a content change should invalidate the preserved frame.
-		(!groupingChanged ||
-			JSON.stringify(nextState.grouping) ===
-				JSON.stringify(baseline.grouping));
+		!groupingChanged;
 
 	return {
 		preserveViewportScale,
@@ -303,7 +301,8 @@ export function analyzeWorkspaceStateChanges(
 		cubeFaceOpacityChanged:
 			nextState.cubeFaceOpacity !== currentState.cubeFaceOpacity,
 		parallelEdgeStyleChanged:
-			nextState.parallelEdgeStyle !== currentState.parallelEdgeStyle,
+			getPlanarParallelEdgeStyle(nextState) !==
+			getPlanarParallelEdgeStyle(currentState),
 		cubeSizeChanged: nextState.cubeSize !== currentState.cubeSize,
 		cubeFreeCameraChanged:
 			nextState.cubeFreeCamera !== currentState.cubeFreeCamera,

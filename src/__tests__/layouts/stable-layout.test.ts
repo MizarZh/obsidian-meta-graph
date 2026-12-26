@@ -5,6 +5,7 @@ import {
 	type GraphPosition,
 } from '@/graph/model/graphology-adapter';
 import type { GraphPalette } from '@/graph/styles/graph-styles';
+import { ElkFlowLayout } from '@/layouts/elk-flow-layout';
 import { MultilevelStressLayout } from '@/layouts/multilevel-stress-layout';
 import {
 	DEFAULT_GRAPH_FORCE_SETTINGS,
@@ -62,6 +63,122 @@ const bundledProjection: GraphProjection = {
 };
 
 describe('stable layout orchestration', () => {
+	const returning = {
+		chartSwitch: true,
+		forceLayout: true,
+		graphSpacing: 1,
+		graphForceSettings: DEFAULT_GRAPH_FORCE_SETTINGS,
+		flowEdgeStyle: 'orthogonal',
+		flowDirection: 'LR',
+		flowLayerSpacing: 1,
+		flowLaneSpacing: 1,
+		arcSpacing: 1,
+		arcDirection: 'right',
+		arcLabelAngle: 'auto',
+		nodeSort: 'name',
+		nodeSortDirection: 'asc',
+	} as const;
+
+	it('preserves dragged Network positions only on an identical chart return', async () => {
+		const snapshot = createLayoutSnapshot();
+		const solver = vi.spyOn(ForceAtlasLayout.prototype, 'apply');
+		const options = { ...returning, mode: 'graph' } as const;
+		const graph = () =>
+			new GraphologyAdapter(palette).fromProjection(
+				projection,
+				snapshot.positions,
+			);
+		await applyStableLayout(graph(), snapshot, [], {
+			...options,
+			chartSwitch: false,
+		});
+		snapshot.positions.set('A.md', { x: 900, y: -200 });
+		expect(await applyStableLayout(graph(), snapshot, [], options)).toBe(
+			'restored',
+		);
+		expect(snapshot.positions.get('A.md')).toEqual({ x: 900, y: -200 });
+		expect(
+			await applyStableLayout(graph(), snapshot, [], {
+				...options,
+				graphForceSettings: {
+					...options.graphForceSettings,
+					dragLinkForce: 1.5,
+					returnForce: 1.5,
+				},
+			}),
+		).toBe('restored');
+		expect(solver).toHaveBeenCalledTimes(1);
+		await applyStableLayout(graph(), snapshot, [], {
+			...options,
+			chartSwitch: false,
+		});
+		await applyStableLayout(graph(), snapshot, [], {
+			...options,
+			graphSpacing: 2,
+		});
+		const changed = graph();
+		changed.dropEdge('A-to-B');
+		await applyStableLayout(changed, snapshot, [], {
+			...options,
+			graphSpacing: 2,
+		});
+		expect(solver).toHaveBeenCalledTimes(4);
+		solver.mockRestore();
+	});
+
+	it('does not reuse a cancelled Network solve on the next switch', async () => {
+		const snapshot = createLayoutSnapshot();
+		const options = { ...returning, mode: 'graph' } as const;
+		const graph = () =>
+			new GraphologyAdapter(palette).fromProjection(
+				projection,
+				snapshot.positions,
+			);
+		await applyStableLayout(graph(), snapshot, [], options);
+		const positions = new Map(snapshot.positions);
+		let stale = false;
+		const solver = vi
+			.spyOn(ForceAtlasLayout.prototype, 'apply')
+			.mockImplementationOnce(async () => {
+				stale = true;
+			});
+		await applyStableLayout(graph(), snapshot, [], {
+			...options,
+			chartSwitch: false,
+			isStale: () => stale,
+		});
+		expect(snapshot.positions).toEqual(positions);
+		await applyStableLayout(graph(), snapshot, [], options);
+		expect(solver).toHaveBeenCalledTimes(2);
+		solver.mockRestore();
+	});
+
+	it('replays Flow routes only for unchanged topology, relation data and membership', async () => {
+		const snapshot = createLayoutSnapshot();
+		const solver = vi.spyOn(ElkFlowLayout.prototype, 'apply');
+		const options = { ...returning, mode: 'flow' } as const;
+		const graph = () =>
+			new GraphologyAdapter(palette).fromProjection(
+				projection,
+				snapshot.positions,
+			);
+		await applyStableLayout(graph(), snapshot, [], options);
+		const routes = snapshot.edgeRoutes;
+		expect(routes?.size).toBeGreaterThan(0);
+		expect(await applyStableLayout(graph(), snapshot, [], options)).toBe(
+			'restored',
+		);
+		expect(snapshot.edgeRoutes).toEqual(routes);
+		expect(solver).toHaveBeenCalledTimes(1);
+		const grouped = { ...options, groupByNode: new Map([['A.md', 'g']]) };
+		await applyStableLayout(graph(), snapshot, [], grouped);
+		const changed = graph();
+		changed.setEdgeAttribute('A-to-B', 'sourceField', 'next');
+		await applyStableLayout(changed, snapshot, [], grouped);
+		expect(solver).toHaveBeenCalledTimes(3);
+		solver.mockRestore();
+	});
+
 	it('restores the Stable ForceAtlas2 baseline despite dragged snapshot positions', async () => {
 		const graph = new GraphologyAdapter(palette).fromProjection(
 			bundledProjection,

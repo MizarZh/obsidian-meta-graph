@@ -1,3 +1,4 @@
+import { getPlanarParallelEdgeStyle } from '@/ui/workspace/graph-settings';
 import type { WorkspaceState } from '@/core/types';
 import type { WorkspaceStateChanges } from '@/ui/workspace/change-tracker';
 
@@ -39,11 +40,7 @@ export function syncRendererDisplaySettings(
 	changes: WorkspaceStateChanges,
 ): void {
 	if (changes.parallelEdgeStyleChanged)
-		renderer?.setParallelEdgeStyle?.(
-			state.mode === 'graph'
-				? (state.parallelEdgeStyle ?? 'curve')
-				: 'straight',
-		);
+		renderer?.setParallelEdgeStyle?.(getPlanarParallelEdgeStyle(state));
 	if (changes.fadeDistanceChanged) {
 		renderer?.setFadeDistance(state.fadeDistance);
 	}

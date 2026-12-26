@@ -1,9 +1,36 @@
 import { describe, expect, it, vi } from 'vitest';
 import { syncRendererDisplaySettings } from '@/ui/workspace/renderer-display-sync';
-import type { WorkspaceStateChanges } from '@/ui/workspace/change-tracker';
+import {
+	analyzeWorkspaceStateChanges,
+	type WorkspaceStateChanges,
+} from '@/ui/workspace/change-tracker';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
 
 describe('renderer display sync', () => {
+	it('restores Network curves when switching a shared Sigma instance back from Flow', () => {
+		const renderer = { ...createRenderer(), setParallelEdgeStyle: vi.fn() };
+		const network = {
+			...createWorkspaceState(200),
+			mode: 'graph' as const,
+			parallelEdgeStyle: 'curve' as const,
+		};
+		const flow = { ...network, mode: 'flow' as const };
+		syncRendererDisplaySettings(
+			renderer,
+			flow,
+			analyzeWorkspaceStateChanges(flow, network, {}),
+		);
+		syncRendererDisplaySettings(
+			renderer,
+			network,
+			analyzeWorkspaceStateChanges(network, flow, {}),
+		);
+		expect(renderer.setParallelEdgeStyle.mock.calls).toEqual([
+			['straight'],
+			['curve'],
+		]);
+	});
+
 	it('applies changed display settings to renderer', () => {
 		const renderer = createRenderer();
 		const state = {

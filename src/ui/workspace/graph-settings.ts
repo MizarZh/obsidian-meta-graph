@@ -22,6 +22,14 @@ export function getWorkspaceGraphForceSettings(
 	};
 }
 
+export function getPlanarParallelEdgeStyle(
+	state: Pick<WorkspaceState, 'mode' | 'parallelEdgeStyle'>,
+): 'straight' | 'curve' {
+	return state.mode === 'graph'
+		? (state.parallelEdgeStyle ?? 'curve')
+		: 'straight';
+}
+
 export function hasFlowTextNodes(state: WorkspaceState): boolean {
 	return (
 		state.mode === 'flow' &&

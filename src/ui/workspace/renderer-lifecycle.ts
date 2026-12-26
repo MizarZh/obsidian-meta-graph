@@ -84,6 +84,7 @@ interface RendererLifetimeToken {
 export class WorkspaceRendererLifecycle {
 	private currentRenderer: GraphRenderer | undefined;
 	private currentChartId?: string;
+	private requestedChartId?: string;
 	private currentRendererMode?: WorkspaceState['mode'];
 	private rendererHost: HTMLDivElement | undefined;
 	private unbindEvents: (() => void) | undefined;
@@ -219,6 +220,7 @@ export class WorkspaceRendererLifecycle {
 	): D3ForceSimulation {
 		if (!this.forceLayoutSimulation) {
 			const state = this.options.readState();
+			const positions = this.options.readLayoutSnapshot().positions;
 			this.forceLayoutSimulation = new D3ForceSimulation(
 				targetRenderer.runtimeGraph,
 				targetRenderer,
@@ -226,9 +228,7 @@ export class WorkspaceRendererLifecycle {
 				getWorkspaceGraphForceSettings(state),
 				createWorkspaceGroupByNode(state),
 				(nodeId, position) => {
-					this.options
-						.readLayoutSnapshot()
-						.positions.set(nodeId, position);
+					positions.set(nodeId, position);
 				},
 				this.options.readCanvas()?.ownerDocument.defaultView ?? window,
 			);
@@ -297,6 +297,10 @@ export class WorkspaceRendererLifecycle {
 	): Promise<void> {
 		const rebuildStartedAt = performance.now();
 		const initialState = this.options.readState();
+		const chartSwitch =
+			this.requestedChartId !== undefined &&
+			this.requestedChartId !== initialState.activeChartId;
+		this.requestedChartId = initialState.activeChartId;
 		const canvas = this.options.readCanvas();
 
 		if (
@@ -312,12 +316,7 @@ export class WorkspaceRendererLifecycle {
 			initialState.mode,
 			initialState.renderer,
 		);
-		if (
-			this.rendererRequiresReplacement(
-				initialRendererKind,
-				initialState.mode,
-			)
-		) {
+		if (this.rendererRequiresReplacement(initialRendererKind)) {
 			this.clearRenderer();
 		}
 
@@ -383,12 +382,13 @@ export class WorkspaceRendererLifecycle {
 			container: this.options.readContainerSize(),
 			runtimeGraph: serializeRuntimeGraph(graph),
 		}));
-		// Network solvers mutate the seed graph in place. Attaching a renderer
-		// now would expose the seed circle and every intermediate worker update.
+		// A Network seed circle and unrouted Flow edges are not usable frames.
+		// Present them only once their layout has produced real coordinates.
 		let progressiveFirstRender = false;
 		if (
 			!this.currentRenderer &&
 			state.mode !== 'graph' &&
+			state.mode !== 'flow' &&
 			!state.timeline.enabled &&
 			(this.options.isLargeVaultModeActive?.() ?? false) &&
 			graph.order >= 200
@@ -466,48 +466,65 @@ export class WorkspaceRendererLifecycle {
 				);
 			}
 		}
-		await applyStableRuntimeLayout(graph, layoutSnapshot, newNodeIds, {
-			mode: state.mode,
-			stableLayout: isStableNetworkEnabled(state),
-			networkLayout: getNetworkLayout(state),
-			flowLayout,
-			yieldControl: () => {
-				const host = canvas?.ownerDocument.defaultView ?? window;
-				const scheduler = (
-					host as Window & {
-						scheduler?: { yield?: () => Promise<void> };
-					}
-				).scheduler;
-				return (
-					scheduler?.yield?.() ??
-					new Promise<void>((resolve) => host.setTimeout(resolve, 0))
-				);
+		const layoutResult = await applyStableRuntimeLayout(
+			graph,
+			layoutSnapshot,
+			newNodeIds,
+			{
+				chartSwitch:
+					chartSwitch &&
+					initialState.activeChartId === state.activeChartId,
+				enableForceLayout: state.enableForceLayout,
+				mode: state.mode,
+				stableLayout: isStableNetworkEnabled(state),
+				networkLayout: getNetworkLayout(state),
+				flowLayout,
+				yieldControl: () => {
+					const host = canvas?.ownerDocument.defaultView ?? window;
+					const scheduler = (
+						host as Window & {
+							scheduler?: { yield?: () => Promise<void> };
+						}
+					).scheduler;
+					return (
+						scheduler?.yield?.() ??
+						new Promise<void>((resolve) =>
+							host.setTimeout(resolve, 0),
+						)
+					);
+				},
+				forceLayout,
+				graphSpacing: state.graphSpacing,
+				graphForceSettings: getWorkspaceGraphForceSettings(state),
+				flowEdgeStyle: state.flowEdgeStyle,
+				flowDirection: state.flowDirection,
+				flowRelationRules: state.flowRelationRules,
+				flowLayerSpacing: state.flowLayerSpacing,
+				flowLaneSpacing: state.flowLaneSpacing,
+				flowCornerRadius: state.flowCornerRadius,
+				flowTitleTextWidths,
+				...(flowNodeFootprints ? { flowNodeFootprints } : {}),
+				arcSpacing: state.arcSpacing,
+				arcDirection: state.arcDirection,
+				arcLabelAngle: state.arcLabelAngle,
+				nodeSort: state.nodeSort,
+				nodeSortDirection: state.nodeSortDirection,
+				groups: state.grouping.groups,
+				groupByNode,
+				useLayoutWorker:
+					this.options.isLargeVaultModeActive?.() ?? false,
+				isStale: () => version !== this.renderVersion,
 			},
-			forceLayout,
-			graphSpacing: state.graphSpacing,
-			graphForceSettings: getWorkspaceGraphForceSettings(state),
-			flowEdgeStyle: state.flowEdgeStyle,
-			flowDirection: state.flowDirection,
-			flowRelationRules: state.flowRelationRules,
-			flowLayerSpacing: state.flowLayerSpacing,
-			flowLaneSpacing: state.flowLaneSpacing,
-			flowCornerRadius: state.flowCornerRadius,
-			flowTitleTextWidths,
-			...(flowNodeFootprints ? { flowNodeFootprints } : {}),
-			arcSpacing: state.arcSpacing,
-			arcDirection: state.arcDirection,
-			arcLabelAngle: state.arcLabelAngle,
-			nodeSort: state.nodeSort,
-			nodeSortDirection: state.nodeSortDirection,
-			groups: state.grouping.groups,
-			groupByNode,
-			useLayoutWorker: this.options.isLargeVaultModeActive?.() ?? false,
-			isStale: () => version !== this.renderVersion,
-		});
+		);
 		this.options.recordPerformance?.(
 			'render.layout',
 			performance.now() - layoutStartedAt,
-			{ mode: state.mode, nodeCount: graph.order, edgeCount: graph.size },
+			{
+				mode: state.mode,
+				nodeCount: graph.order,
+				edgeCount: graph.size,
+				restored: layoutResult === 'restored',
+			},
 		);
 		if (version !== this.renderVersion) {
 			return;
@@ -528,7 +545,7 @@ export class WorkspaceRendererLifecycle {
 			if (projection)
 				syncWorkspaceRuntimeGraphVisibility(graph, projection);
 		}
-		if (this.rendererRequiresReplacement(rendererKind, state.mode)) {
+		if (this.rendererRequiresReplacement(rendererKind)) {
 			this.clearRenderer();
 		}
 
@@ -546,7 +563,9 @@ export class WorkspaceRendererLifecycle {
 				? changedNetworkNodes(this.currentRenderer.runtimeGraph, graph)
 				: undefined;
 		const startNetworkMotion =
-			interactive && (!changedNodes || changedNodes.size > 0);
+			interactive &&
+			layoutResult !== 'restored' &&
+			(!changedNodes || changedNodes.size > 0);
 		const rendererStartedAt = performance.now();
 		if (this.currentRenderer) {
 			this.unbindEvents?.();
@@ -667,7 +686,12 @@ export class WorkspaceRendererLifecycle {
 		this.options.recordPerformance?.(
 			'render.total',
 			performance.now() - rebuildStartedAt,
-			{ mode: state.mode, nodeCount: graph.order, edgeCount: graph.size },
+			{
+				mode: state.mode,
+				nodeCount: graph.order,
+				edgeCount: graph.size,
+				restored: layoutResult === 'restored',
+			},
 		);
 	}
 
@@ -700,13 +724,10 @@ export class WorkspaceRendererLifecycle {
 
 	private rendererRequiresReplacement(
 		nextKind: ReturnType<typeof getRendererKindForMode>,
-		nextMode: WorkspaceState['mode'],
 	): boolean {
-		if (!this.currentRenderer) return false;
-		const currentKind = getRendererKind(this.currentRenderer);
 		return (
-			currentKind !== nextKind ||
-			(currentKind === 'g6' && this.currentRendererMode !== nextMode)
+			!!this.currentRenderer &&
+			getRendererKind(this.currentRenderer) !== nextKind
 		);
 	}
 

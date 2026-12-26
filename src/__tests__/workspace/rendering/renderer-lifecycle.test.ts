@@ -429,7 +429,7 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(rendererIsStale?.()).toBe(true);
 	});
 
-	it('recreates G6 when the planar view mode changes', async () => {
+	it('keeps Sigma when switching planar modes with a legacy renderer preference', async () => {
 		let state: WorkspaceState = {
 			...createState(),
 			mode: 'graph',
@@ -437,12 +437,11 @@ describe('WorkspaceRendererLifecycle', () => {
 		};
 		const canvas = createTestCanvas();
 		const graphRenderer = createRenderer();
-		const arcRenderer = createRenderer();
-		vi.mocked(getRendererKindForMode).mockReturnValue('g6');
-		vi.mocked(getRendererKind).mockReturnValue('g6');
-		vi.mocked(createWorkspaceGraphRenderer)
-			.mockResolvedValueOnce(graphRenderer)
-			.mockResolvedValueOnce(arcRenderer);
+		vi.mocked(getRendererKindForMode).mockReturnValue('sigma');
+		vi.mocked(getRendererKind).mockReturnValue('sigma');
+		vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(
+			graphRenderer,
+		);
 		const lifecycle = new WorkspaceRendererLifecycle({
 			readState: () => state,
 			readCanvas: () => canvas,
@@ -460,11 +459,11 @@ describe('WorkspaceRendererLifecycle', () => {
 		state = { ...state, mode: 'arc' };
 		await lifecycle.rebuild();
 
-		expect(graphRenderer.kill).toHaveBeenCalledOnce();
-		expect(graphRenderer.setGraph).not.toHaveBeenCalled();
-		expect(firstHost?.isConnected).toBe(false);
-		expect(createWorkspaceGraphRenderer).toHaveBeenCalledTimes(2);
-		expect(lifecycle.renderer).toBe(arcRenderer);
+		expect(graphRenderer.kill).not.toHaveBeenCalled();
+		expect(graphRenderer.setGraph).toHaveBeenCalledOnce();
+		expect(firstHost?.isConnected).toBe(true);
+		expect(createWorkspaceGraphRenderer).toHaveBeenCalledOnce();
+		expect(lifecycle.renderer).toBe(graphRenderer);
 	});
 
 	it('skips runtime diagnostics until explicitly requested', async () => {
@@ -593,6 +592,27 @@ describe('WorkspaceRendererLifecycle', () => {
 		return { state, layout, renderer, graph, lifecycle };
 	}
 
+	it('skips Network reheating only when a chart switch restores the snapshot', async () => {
+		const { state, lifecycle } = createNetworkFixture();
+		const original = state.activeChartId;
+		await lifecycle.rebuild(true, true);
+		state.activeChartId = 'other';
+		await lifecycle.rebuild(true, true);
+		state.activeChartId = original;
+		vi.mocked(applyStableLayout).mockResolvedValueOnce('restored');
+		await lifecycle.rebuild(true, true);
+		expect(
+			vi.mocked(applyStableLayout).mock.calls.at(-1)![3].chartSwitch,
+		).toBe(true);
+		expect(D3ForceSimulation).toHaveBeenCalledTimes(2);
+		await lifecycle.rebuild(true, true);
+		expect(
+			vi.mocked(applyStableLayout).mock.calls.at(-1)![3].chartSwitch,
+		).toBe(false);
+		expect(D3ForceSimulation).toHaveBeenCalledTimes(3);
+		lifecycle.dispose();
+	});
+
 	it('skips the opening transition when reduced motion is requested', async () => {
 		const { lifecycle } = createNetworkFixture(true);
 		await lifecycle.rebuild();
@@ -691,7 +711,7 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(beginGroupDrag).toHaveBeenCalledOnce();
 	});
 
-	it.each(['graph', 'arc'] as const)(
+	it.each(['graph', 'flow', 'arc'] as const)(
 		'times the first large %s frame around layout',
 		async (mode) => {
 			const state = { ...createState(), mode };
@@ -727,7 +747,7 @@ describe('WorkspaceRendererLifecycle', () => {
 			const renderOrder = vi.mocked(createWorkspaceGraphRenderer).mock
 				.invocationCallOrder[0];
 			const layoutOrder = layout.invocationCallOrder[0] ?? 0;
-			if (mode === 'graph') {
+			if (mode !== 'arc') {
 				expect(renderOrder).toBeGreaterThan(layoutOrder);
 			} else {
 				expect(renderOrder).toBeLessThan(layoutOrder);
@@ -800,17 +820,17 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(lifecycle.renderer).toBeUndefined();
 	});
 
-	it('isolates renderer DOM and tears G6 down before measuring for Sigma', async () => {
-		let state: WorkspaceState = { ...createState(), renderer: 'g6' };
+	it('isolates renderer DOM and tears Cube down before measuring for Sigma', async () => {
+		let state: WorkspaceState = { ...createState(), mode: 'cube' };
 		const canvas = createTestCanvas();
-		const g6Renderer = createRenderer();
+		const cubeRenderer = createRenderer();
 		const sigmaRenderer = createRenderer();
 		const events: string[] = [];
-		vi.mocked(getRendererKindForMode).mockImplementation(
-			(_mode, renderer) => renderer ?? 'sigma',
+		vi.mocked(getRendererKindForMode).mockImplementation((mode) =>
+			mode === 'cube' ? 'cube-3d' : 'sigma',
 		);
 		vi.mocked(getRendererKind).mockImplementation((renderer) =>
-			renderer === g6Renderer ? 'g6' : 'sigma',
+			renderer === cubeRenderer ? 'cube-3d' : 'sigma',
 		);
 		vi.mocked(createWorkspaceGraphRenderer)
 			.mockImplementationOnce(async (options) => {
@@ -818,11 +838,11 @@ describe('WorkspaceRendererLifecycle', () => {
 					display: 'grid',
 					isolation: 'isolate',
 				});
-				return g6Renderer;
+				return cubeRenderer;
 			})
 			.mockResolvedValueOnce(sigmaRenderer);
-		vi.mocked(g6Renderer.kill).mockImplementation(() =>
-			events.push('kill-g6'),
+		vi.mocked(cubeRenderer.kill).mockImplementation(() =>
+			events.push('kill-cube'),
 		);
 		const waitForCanvasSize = vi.fn(async () => {
 			events.push('measure');
@@ -848,10 +868,10 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(canvas.style.position).toBe('');
 
 		events.length = 0;
-		state = { ...state, renderer: 'sigma' };
+		state = { ...state, mode: 'graph' };
 		await lifecycle.rebuild();
 
-		expect(events).toEqual(['kill-g6', 'measure']);
+		expect(events).toEqual(['kill-cube', 'measure']);
 		expect(firstHost?.isConnected).toBe(false);
 		const secondHost = vi.mocked(createWorkspaceGraphRenderer).mock
 			.calls[1]?.[0].container;

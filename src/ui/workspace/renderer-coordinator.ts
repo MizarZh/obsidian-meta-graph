@@ -62,6 +62,11 @@ export class WorkspaceRenderCoordinator {
 			previousState,
 			this.baseline,
 		);
+		// Once a replacement is known to be identical, keep the new reference
+		// so later selection and hover changes never serialize its groups again.
+		if (this.baseline.grouping && !changes.groupingChanged) {
+			this.baseline.grouping = nextState.grouping;
+		}
 		const activeRenderer = this.options.rendererLifecycle.renderer;
 		if (
 			activeRenderer &&
@@ -126,6 +131,19 @@ export class WorkspaceRenderCoordinator {
 		}
 		if (plan.restartForceLayout) {
 			this.options.rendererLifecycle.restartExternal2DForceLayoutIfNeeded();
+		} else if (
+			!plan.rebuild &&
+			nextState.mode === 'graph' &&
+			(nextState.graphDragLinkForce !==
+				previousState.graphDragLinkForce ||
+				nextState.graphReturnForce !== previousState.graphReturnForce)
+		) {
+			this.options.rendererLifecycle
+				.getForceLayoutSimulation()
+				?.setDragResponse(
+					nextState.graphDragLinkForce,
+					nextState.graphReturnForce,
+				);
 		}
 
 		if (plan.rebuild) {

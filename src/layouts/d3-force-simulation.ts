@@ -83,7 +83,7 @@ export class D3ForceSimulation {
 		private readonly graph: RuntimeGraph,
 		private readonly renderer: ForceSimulationRenderer,
 		private readonly spacing = 1,
-		private readonly forceSettings: GraphForceSettings = DEFAULT_GRAPH_FORCE_SETTINGS,
+		private forceSettings: GraphForceSettings = DEFAULT_GRAPH_FORCE_SETTINGS,
 		private readonly groupByNode: ReadonlyMap<string, string> = new Map(),
 		private readonly onPosition?: (
 			nodeId: string,
@@ -98,6 +98,16 @@ export class D3ForceSimulation {
 			>,
 	) {
 		this.rebuild();
+	}
+
+	setDragResponse(dragLinkForce: number, returnForce: number): void {
+		// These coefficients are read only during a gesture. Updating them
+		// does not require rebuilding the forces or waking a settled scene.
+		this.forceSettings = {
+			...this.forceSettings,
+			dragLinkForce,
+			returnForce,
+		};
 	}
 
 	start(changedNodes?: ReadonlySet<string>, unfold = false): void {
