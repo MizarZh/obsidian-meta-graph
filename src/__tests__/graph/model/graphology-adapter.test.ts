@@ -5,6 +5,7 @@ import {
 	getEdgeType,
 	type GraphPosition,
 } from '@/graph/model/graphology-adapter';
+import { assignParallelEdgeLanes } from '@/graph/model/parallel-edges';
 import type { GraphPalette } from '@/graph/styles/graph-styles';
 import {
 	applyBundledFlowEdges,
@@ -113,6 +114,62 @@ describe('GraphologyAdapter positions', () => {
 		});
 		expect(graph.getNodeAttribute('B.md', 'fixed')).toBe(false);
 	});
+
+	it.each([true, false])(
+		'assigns equivalent lanes on projection and refresh (merge %s)',
+		(merge) => {
+			const edge = (
+				source: string,
+				target: string,
+				relation: string,
+				directed = true,
+			) => ({
+				id: `${source}-${target}-${relation}`,
+				source,
+				target,
+				directed,
+				relation,
+				sourcePath: source,
+				sourceField: relation,
+			});
+			const graph = new GraphologyAdapter(palette).fromProjection(
+				{
+					...projection,
+					nodes: [
+						...projection.nodes,
+						node('C.md', 'C'),
+						node('D.md', 'D'),
+					],
+					hiddenNodeIds: new Set(['C.md']),
+					edges: [
+						edge('B.md', 'A.md', 'prerequisite'),
+						edge('A.md', 'B.md', 'next'),
+						edge('A.md', 'B.md', 'other', false),
+						edge('B.md', 'A.md', 'related'),
+						edge('D.md', 'A.md', 'related'),
+						edge('C.md', 'A.md', 'related'),
+						edge('A.md', 'C.md', 'related'),
+						edge('B.md', 'B.md', 'loop'),
+					],
+				},
+				new Map(),
+				merge,
+			);
+			expect(
+				graph.getEdgeAttribute('A.md-B.md-next', 'parallelCount'),
+			).toBe(merge ? 3 : 4);
+			expect(
+				graph.getEdgeAttribute(
+					'D.md-A.md-related',
+					'parallelDirection',
+				),
+			).toBe(-1);
+			expect(
+				graph.getEdgeAttribute('C.md-A.md-related', 'parallelCount'),
+			).toBe(1);
+			expect(assignParallelEdgeLanes(graph)).toEqual([]);
+		},
+	);
 
 	it('places new connected nodes away from cached neighbors', () => {
 		const positions = new Map<string, GraphPosition>([

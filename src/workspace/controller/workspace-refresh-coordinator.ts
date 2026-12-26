@@ -55,17 +55,20 @@ export class WorkspaceRefreshCoordinator {
 		}
 		this.initialRefreshFrame = window.requestAnimationFrame(() => {
 			this.initialRefreshFrame = undefined;
-			this.schedule();
+			void this.refresh();
 		});
 	}
 
 	schedule(forceLayout = false): void {
+		if (this.destroyed) return;
 		this.pendingRefreshForceLayout ||= forceLayout;
+		// The first frame already batches changes made during mount.
+		if (this.initialRefreshFrame !== undefined) return;
+		// A pending read must not publish after its inputs were invalidated.
+		this.refreshVersion += 1;
 		window.clearTimeout(this.rebuildTimer);
 		this.rebuildTimer = window.setTimeout(() => {
-			const shouldForceLayout = this.pendingRefreshForceLayout;
-			this.pendingRefreshForceLayout = false;
-			void this.refresh(shouldForceLayout);
+			void this.refresh();
 		}, 300);
 	}
 
@@ -73,6 +76,15 @@ export class WorkspaceRefreshCoordinator {
 		if (this.destroyed) {
 			return;
 		}
+		if (this.initialRefreshFrame !== undefined) {
+			window.cancelAnimationFrame(this.initialRefreshFrame);
+			this.initialRefreshFrame = undefined;
+		}
+		if (this.rebuildTimer !== undefined) {
+			window.clearTimeout(this.rebuildTimer);
+			this.rebuildTimer = undefined;
+		}
+		this.pendingRefreshForceLayout ||= forceLayout;
 		const refreshVersion = ++this.refreshVersion;
 		const indexStartedAt = performance.now();
 		const indexSnapshot = await this.workspaceIndex.read(
@@ -98,10 +110,11 @@ export class WorkspaceRefreshCoordinator {
 			applyWorkspaceIndexSnapshotToState(
 				this.store.snapshot,
 				indexSnapshot,
-				forceLayout,
+				this.pendingRefreshForceLayout,
 			),
 			false,
 		);
+		this.pendingRefreshForceLayout = false;
 		this.runQuery();
 	}
 

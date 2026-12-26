@@ -1,4 +1,55 @@
-import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
+import type {
+	RuntimeGraph,
+	RuntimeEdgeAttributes,
+} from '@/graph/model/graphology-adapter';
+
+/**
+ * During projection each edge is still a single segment, and hidden endpoints
+ * have already been folded into its visibility. Record the common singleton
+ * lane inline. Only pairs with multiple visible edges need sorting or merging.
+ */
+export class InitialParallelEdgeLanes {
+	private readonly first = new Map<string, ParallelEdgeRecord>();
+	private readonly groups = new Map<string, VisibleParallelEdgeRecord[]>();
+
+	add(edge: ParallelEdgeRecord, attributes: RuntimeEdgeAttributes): void {
+		const [source, target] = canonicalPair(edge.source, edge.target);
+		const key = `${source}\u0000${target}`;
+		attributes.parallelGroupKey = key;
+		attributes.parallelLane = 0;
+		attributes.parallelCount = 1;
+		attributes.parallelDirection = edge.source === source ? 1 : -1;
+		if (attributes.hidden) return;
+		const first = this.first.get(key);
+		if (!first) {
+			this.first.set(key, edge);
+			return;
+		}
+		let group = this.groups.get(key);
+		if (!group) {
+			group = [asDirectRecord(first)];
+			this.groups.set(key, group);
+		}
+		group.push(asDirectRecord(edge));
+	}
+
+	apply(graph: RuntimeGraph): void {
+		if (this.groups.size)
+			applyGroups(graph, this.groups, laneWriter(graph));
+	}
+}
+
+function asDirectRecord(edge: ParallelEdgeRecord): VisibleParallelEdgeRecord {
+	return {
+		id: edge.id,
+		source: edge.source,
+		target: edge.target,
+		relation: edge.relation,
+		directed: edge.directed,
+		runtimeIds: [edge.id],
+		visible: true,
+	};
+}
 
 /**
  * Assigns deterministic lanes to visible logical relationships sharing endpoints.
@@ -28,7 +79,7 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 	});
 	const groups = new Map<string, VisibleParallelEdgeRecord[]>();
 	const changed: string[] = [];
-	const merge = graph.getAttribute('mergeReciprocalEdges');
+	const update = laneWriter(graph, changed);
 	for (const edge of logicalEdges.values()) {
 		const [source, target] = canonicalPair(edge.source, edge.target);
 		const key = `${source}\u0000${target}`;
@@ -37,16 +88,41 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 			!graph.getNodeAttribute(edge.source, 'hidden') &&
 			!graph.getNodeAttribute(edge.target, 'hidden');
 		if (!visible) {
-			update(edge.runtimeIds, key, 0, 1, edge.source === source ? 1 : -1);
+			update(
+				edge.runtimeIds,
+				key,
+				0,
+				1,
+				edge.source <= edge.target ? 1 : -1,
+			);
 			continue;
 		}
 		const group = groups.get(key) ?? [];
 		group.push(edge);
 		groups.set(key, group);
 	}
+	applyGroups(graph, groups, update);
+	return changed;
+}
+
+type LaneWriter = (
+	ids: string[],
+	key: string,
+	lane: number,
+	count: number,
+	direction: 1 | -1,
+	mergedReverse?: string,
+	mergedInto?: string,
+) => void;
+
+function applyGroups(
+	graph: RuntimeGraph,
+	groups: Map<string, VisibleParallelEdgeRecord[]>,
+	update: LaneWriter,
+) {
+	const merge = graph.getAttribute('mergeReciprocalEdges');
 	for (const [key, group] of groups) {
-		const [source] = key.split('\u0000');
-		group.sort(compareParallelEdges);
+		if (group.length > 1) group.sort(compareParallelEdges);
 		const pairs =
 			merge && group.length > 1
 				? reciprocalPairs(graph, group)
@@ -63,7 +139,7 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 				key,
 				lane,
 				count,
-				edge.source === source ? 1 : -1,
+				edge.source <= edge.target ? 1 : -1,
 				reverse?.id,
 			);
 			if (reverse)
@@ -72,15 +148,16 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 					key,
 					lane,
 					count,
-					reverse.source === source ? 1 : -1,
+					reverse.source <= reverse.target ? 1 : -1,
 					undefined,
 					edge.id,
 				);
 		}
 	}
-	return changed;
+}
 
-	function update(
+function laneWriter(graph: RuntimeGraph, changed?: string[]): LaneWriter {
+	return function update(
 		ids: string[],
 		key: string,
 		lane: number,
@@ -109,9 +186,9 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 				mergedReverse,
 				mergedInto,
 			});
-			changed.push(id);
+			changed?.push(id);
 		}
-	}
+	};
 }
 
 // Match only unambiguous semantic inverses. Never hide distinct paint or labels.
@@ -220,21 +297,19 @@ interface ParallelEdgeRecord {
 	target: string;
 }
 
+// eslint-disable-next-line @typescript-eslint/unbound-method -- Intl.Collator exposes compare as a bound function through its getter.
+const compareText = new Intl.Collator(undefined, { sensitivity: 'base' })
+	.compare;
+
 function compareParallelEdges(
 	left: ParallelEdgeRecord,
 	right: ParallelEdgeRecord,
 ): number {
 	return (
-		left.relation.localeCompare(right.relation, undefined, {
-			sensitivity: 'base',
-		}) ||
+		compareText(left.relation, right.relation) ||
 		Number(left.directed) - Number(right.directed) ||
-		left.source.localeCompare(right.source, undefined, {
-			sensitivity: 'base',
-		}) ||
-		left.target.localeCompare(right.target, undefined, {
-			sensitivity: 'base',
-		}) ||
-		left.id.localeCompare(right.id, undefined, { sensitivity: 'base' })
+		compareText(left.source, right.source) ||
+		compareText(left.target, right.target) ||
+		compareText(left.id, right.id)
 	);
 }

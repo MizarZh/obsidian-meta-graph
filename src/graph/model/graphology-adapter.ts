@@ -20,7 +20,7 @@ import {
 	resolveNodeStyle,
 	type NodeStyleContext,
 } from '@/graph/styles/style-rules';
-import { assignParallelEdgeLanes } from '@/graph/model/parallel-edges';
+import { InitialParallelEdgeLanes } from '@/graph/model/parallel-edges';
 
 export interface GraphPosition {
 	x: number;
@@ -175,28 +175,40 @@ export class GraphologyAdapter {
 			RuntimeEdgeAttributes,
 			{ traceActive?: boolean; mergeReciprocalEdges?: boolean }
 		>({ multi: true, type: 'mixed' });
-		const initialPositionIndex = createInitialPositionIndex(projection);
+		// Only a partially positioned graph needs a neighbor index. Both
+		// initial open and a fully restored chart can avoid that extra pass.
+		let initialPositionIndex: InitialPositionIndex | undefined;
+		const defaults = {
+			color: this.defaultNodeStyle.color || this.palette.node,
+			size: this.defaultNodeStyle.size,
+			opacity: this.defaultNodeStyle.opacity,
+			shape: this.defaultNodeStyle.shape,
+		};
 
 		for (const node of projection.nodes) {
 			const isPrimary = projection.primaryIds?.has(node.id) ?? false;
 			const isContext = projection.contextIds?.has(node.id) ?? false;
 			const hidden = projection.hiddenNodeIds?.has(node.id) ?? false;
-			const style = resolveNodeStyle(
-				node,
-				this.nodeStyleRules,
-				{
-					color: this.defaultNodeStyle.color || this.palette.node,
-					size: this.defaultNodeStyle.size,
-					opacity: this.defaultNodeStyle.opacity,
-					shape: this.defaultNodeStyle.shape,
-				},
-				this.nodeStyleContexts.get(node.id),
-			);
-			const position =
-				positions.get(node.id) ??
-				createInitialPosition(node.id, initialPositionIndex, positions);
 			const resolvedNodeStyle =
-				node.kind === 'unresolved' ? this.unresolvedNodeStyle : style;
+				node.kind === 'unresolved'
+					? this.unresolvedNodeStyle
+					: resolveNodeStyle(
+							node,
+							this.nodeStyleRules,
+							defaults,
+							this.nodeStyleContexts.get(node.id),
+						);
+			const saved = positions.get(node.id);
+			const position =
+				saved ??
+				(positions.size
+					? createInitialPosition(
+							node.id,
+							(initialPositionIndex ??=
+								createInitialPositionIndex(projection)),
+							positions,
+						)
+					: seedPosition(node.id));
 			graph.addNode(node.id, {
 				label: node.title,
 				kind: node.kind,
@@ -219,10 +231,11 @@ export class GraphologyAdapter {
 				isPrimary,
 				isContext,
 				hidden,
-				fixed: positions.has(node.id),
+				fixed: saved !== undefined,
 			});
 		}
 
+		const lanes = new InitialParallelEdgeLanes();
 		for (const edge of projection.edges) {
 			const resolvedStyle = resolveRuntimeLinkStyle(
 				edge,
@@ -257,6 +270,7 @@ export class GraphologyAdapter {
 					Boolean(projection.hiddenNodeIds?.has(edge.source)) ||
 					Boolean(projection.hiddenNodeIds?.has(edge.target)),
 			};
+			lanes.add(edge, attributes);
 			if (edge.directed) {
 				graph.addDirectedEdgeWithKey(
 					edge.id,
@@ -276,7 +290,7 @@ export class GraphologyAdapter {
 
 		if (mergeReciprocalEdges)
 			graph.setAttribute('mergeReciprocalEdges', true);
-		assignParallelEdgeLanes(graph);
+		lanes.apply(graph);
 
 		return graph;
 	}
@@ -300,7 +314,6 @@ export function getEdgeType(
 
 interface InitialPositionIndex {
 	connectedIdsByNode: ReadonlyMap<string, readonly string[]>;
-	edgeCountByNode: ReadonlyMap<string, number>;
 	titleLengthByNode: ReadonlyMap<string, number>;
 	openAngleByAnchor: Map<string, number>;
 }
@@ -309,24 +322,14 @@ function createInitialPositionIndex(
 	projection: GraphProjection,
 ): InitialPositionIndex {
 	const connectedIdsByNode = new Map<string, string[]>();
-	const edgeCountByNode = new Map<string, number>();
 	for (const edge of projection.edges) {
 		appendConnectedNode(connectedIdsByNode, edge.source, edge.target);
-		edgeCountByNode.set(
-			edge.source,
-			(edgeCountByNode.get(edge.source) ?? 0) + 1,
-		);
 		if (edge.target !== edge.source) {
 			appendConnectedNode(connectedIdsByNode, edge.target, edge.source);
-			edgeCountByNode.set(
-				edge.target,
-				(edgeCountByNode.get(edge.target) ?? 0) + 1,
-			);
 		}
 	}
 	return {
 		connectedIdsByNode,
-		edgeCountByNode,
 		titleLengthByNode: new Map(
 			projection.nodes.map((node) => [node.id, node.title.length]),
 		),
@@ -344,6 +347,11 @@ function appendConnectedNode(
 	connectedIdsByNode.set(nodeId, connectedIds);
 }
 
+function seedPosition(nodeId: string): GraphPosition {
+	const angle = hashString(nodeId) * Math.PI * 2;
+	return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
 function createInitialPosition(
 	nodeId: string,
 	index: InitialPositionIndex,
@@ -354,13 +362,7 @@ function createInitialPosition(
 		positions.has(candidate),
 	);
 	const anchor = neighborId ? positions.get(neighborId) : undefined;
-	if (!neighborId || !anchor) {
-		const angle = hashString(nodeId) * Math.PI * 2;
-		return {
-			x: Math.cos(angle),
-			y: Math.sin(angle),
-		};
-	}
+	if (!neighborId || !anchor) return seedPosition(nodeId);
 	let angle = index.openAngleByAnchor.get(neighborId);
 	if (angle === undefined) {
 		angle = findOpenAngle(nodeId, neighborId, positions);
@@ -416,7 +418,7 @@ function estimateNeighborRadius(
 	nodeId: string,
 	index: InitialPositionIndex,
 ): number {
-	const edgeCount = index.edgeCountByNode.get(nodeId) ?? 0;
+	const edgeCount = index.connectedIdsByNode.get(nodeId)?.length ?? 0;
 	return 0.35 + Math.min(0.7, edgeCount * 0.08);
 }
 
