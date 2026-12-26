@@ -5,6 +5,7 @@ import {
 	getModeCapabilities,
 	getRendererKind,
 	getRendererKindForMode,
+	setRendererPalette,
 	type GraphRenderer,
 } from '@/graph/renderers/renderer-adapter';
 import {
@@ -20,6 +21,7 @@ import {
 	syncWorkspaceRuntimeGraphVisibility,
 } from '@/ui/workspace/runtime-graph';
 import { createWorkspaceGraphRenderer } from '@/ui/workspace/renderer-factory';
+import { readGraphPalette } from '@/graph/styles/graph-styles';
 
 vi.mock('@/graph/renderers/renderer-adapter', () => ({
 	getModeCapabilities: vi.fn(() => ({
@@ -422,11 +424,63 @@ describe('WorkspaceRendererLifecycle', () => {
 		await lifecycle.rebuild(false, true, true);
 		expect(renderer.setGraph).toHaveBeenLastCalledWith(expect.anything(), {
 			preserveViewportScale: true,
+			parallelEdgeStyle: 'curve',
 		});
 		expect(renderer.fit).toHaveBeenCalledOnce();
 
 		lifecycle.dispose();
 		expect(rendererIsStale?.()).toBe(true);
+	});
+
+	it('applies routing style to the incoming graph and reuses only the current canvas palette', async () => {
+		const renderer = createRenderer();
+		vi.mocked(createWorkspaceGraphRenderer).mockResolvedValue(renderer);
+		let canvas = createTestCanvas();
+		let state: WorkspaceState = {
+			...createState(),
+			activeChartId: 'network',
+			mode: 'graph',
+			parallelEdgeStyle: 'curve',
+		};
+		const lifecycle = new WorkspaceRendererLifecycle({
+			readState: () => state,
+			readCanvas: () => canvas,
+			readLayoutSnapshot: createLayoutSnapshot,
+			readContainerSize: () => ({ width: 800, height: 600 }),
+			waitForCanvasSize: async () => true,
+			bindEvents: () => vi.fn(),
+			syncRendererGroups: vi.fn(),
+			setRendererDebugState: vi.fn(),
+		});
+		await lifecycle.rebuild();
+		state = { ...state, activeChartId: 'flow', mode: 'flow' };
+		await lifecycle.rebuild(true, true);
+		expect(readGraphPalette).toHaveBeenCalledOnce();
+		expect(renderer.setGraph).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ parallelEdgeStyle: 'straight' }),
+		);
+		lifecycle.refreshPalette();
+		const refreshed = vi.mocked(setRendererPalette).mock.calls.at(-1)?.[1];
+		expect(refreshed).toBeDefined();
+		state = { ...state, activeChartId: 'network', mode: 'graph' };
+		await lifecycle.rebuild(true, true);
+		expect(readGraphPalette).toHaveBeenCalledTimes(2);
+		expect(vi.mocked(setRendererPalette).mock.calls.at(-1)?.[1]).toBe(
+			refreshed,
+		);
+		expect(renderer.setGraph).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ parallelEdgeStyle: 'curve' }),
+		);
+		// An explicit refresh or a different canvas must pick up the current CSS.
+		await lifecycle.rebuild();
+		expect(readGraphPalette).toHaveBeenCalledTimes(3);
+		canvas = createTestCanvas();
+		state = { ...state, activeChartId: 'other' };
+		await lifecycle.rebuild(true, true);
+		expect(readGraphPalette).toHaveBeenCalledTimes(4);
+		lifecycle.dispose();
 	});
 
 	it('keeps Sigma when switching planar modes with a legacy renderer preference', async () => {
@@ -754,6 +808,10 @@ describe('WorkspaceRendererLifecycle', () => {
 				expect(renderer.setGraph).toHaveBeenCalledWith(
 					vi.mocked(createWorkspaceRuntimeGraph).mock.results[0]
 						?.value,
+					{
+						preserveViewportScale: false,
+						parallelEdgeStyle: 'straight',
+					},
 				);
 			}
 			expect(yieldToMainThread).toHaveBeenCalled();

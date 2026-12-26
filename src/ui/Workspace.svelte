@@ -612,6 +612,10 @@
 			handleCanvasResize(entries[0]?.contentRect);
 		});
 		resizeObserver.observe(canvas);
+		// Snippets and accent changes may leave the light/dark classes intact.
+		const cssChange = app.workspace.on('css-change', () =>
+			rendererLifecycle.refreshPalette(),
+		);
 		lastThemeSignature = readThemeSignature(readWorkspaceDocument());
 		const themeObserver = new MutationObserver(() => {
 			refreshRendererTheme();
@@ -721,6 +725,7 @@
 			void saver.flush().catch(reportAutoSaveError);
 			unsubscribe();
 			resizeObserver.disconnect();
+			app.workspace.offref(cssChange);
 			themeObserver.disconnect();
 			workspaceRoot.removeEventListener(
 				'keydown',

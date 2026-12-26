@@ -34,6 +34,11 @@ export interface ForceSimulationRenderer {
 	};
 }
 
+export interface PlanarGraphUpdate {
+	preserveViewportScale?: boolean;
+	parallelEdgeStyle?: 'straight' | 'curve';
+}
+
 /** Renderer-neutral contract shared by 2D graph implementations. */
 export interface PlanarRenderer {
 	onNodeBadgeFrame?(listener: () => void): () => void;
@@ -47,10 +52,7 @@ export interface PlanarRenderer {
 	): Promise<void>;
 	readonly capabilities: RendererCapabilities;
 	readonly runtimeGraph: RuntimeGraph;
-	setGraph(
-		graph: RuntimeGraph,
-		options?: { preserveViewportScale?: boolean },
-	): void;
+	setGraph(graph: RuntimeGraph, options?: PlanarGraphUpdate): void;
 	setPalette(palette: GraphPalette): void;
 	refresh(): void;
 	/** IDs are supplied only after color/opacity merges on the live graph.

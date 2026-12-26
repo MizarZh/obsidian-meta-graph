@@ -39,7 +39,9 @@ export function syncRendererDisplaySettings(
 	state: WorkspaceState,
 	changes: WorkspaceStateChanges,
 ): void {
-	if (changes.parallelEdgeStyleChanged)
+	// A replacement applies its own routing style in setGraph. Keep the
+	// visible chart intact while the next layout is being calculated.
+	if (changes.parallelEdgeStyleChanged && !changes.shouldRebuild)
 		renderer?.setParallelEdgeStyle?.(getPlanarParallelEdgeStyle(state));
 	if (changes.fadeDistanceChanged) {
 		renderer?.setFadeDistance(state.fadeDistance);

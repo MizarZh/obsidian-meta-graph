@@ -75,6 +75,7 @@ import {
 	NodeTriangleProgram,
 } from '@/graph/renderers/sigma/node-shape-programs';
 import type { RendererCapabilities } from '@/graph/renderers/renderer-capabilities';
+import type { PlanarGraphUpdate } from '@/graph/renderers/renderer-contracts';
 import type { SigmaRendererOptions } from '@/graph/renderers/renderer-options';
 import {
 	getPlanarLabelVisualScale,
@@ -567,10 +568,7 @@ export class SigmaRenderer {
 		this.instance.scheduleRefresh();
 	}
 
-	setGraph(
-		graph: RuntimeGraph,
-		options?: { preserveViewportScale?: boolean },
-	): void {
+	setGraph(graph: RuntimeGraph, options?: PlanarGraphUpdate): void {
 		this.wheel?.cancel();
 		if (options?.preserveViewportScale) {
 			this.holdCurrentBounds();
@@ -585,6 +583,9 @@ export class SigmaRenderer {
 		this.graph.off('cleared', this.clearSizes);
 		this.clearSizes();
 		this.graph = graph;
+		// The incoming frame already redraws the parallel edge layer.
+		if (options?.parallelEdgeStyle)
+			this.parallelEdgeStyle = options.parallelEdgeStyle;
 		this.graph.on('nodeDropped', this.dropSize);
 		this.graph.on('cleared', this.clearSizes);
 		if (

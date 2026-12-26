@@ -7,7 +7,7 @@ import {
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
 
 describe('renderer display sync', () => {
-	it('restores Network curves when switching a shared Sigma instance back from Flow', () => {
+	it('avoids painting the outgoing chart when a new graph will supply its routing style', () => {
 		const renderer = { ...createRenderer(), setParallelEdgeStyle: vi.fn() };
 		const network = {
 			...createWorkspaceState(200),
@@ -15,16 +15,28 @@ describe('renderer display sync', () => {
 			parallelEdgeStyle: 'curve' as const,
 		};
 		const flow = { ...network, mode: 'flow' as const };
-		syncRendererDisplaySettings(
-			renderer,
-			flow,
-			analyzeWorkspaceStateChanges(flow, network, {}),
-		);
-		syncRendererDisplaySettings(
-			renderer,
-			network,
-			analyzeWorkspaceStateChanges(network, flow, {}),
-		);
+		const toFlow = analyzeWorkspaceStateChanges(flow, network, {});
+		const toNetwork = analyzeWorkspaceStateChanges(network, flow, {});
+		expect(toFlow.parallelEdgeStyleChanged).toBe(true);
+		expect(toNetwork.parallelEdgeStyleChanged).toBe(true);
+		syncRendererDisplaySettings(renderer, flow, toFlow);
+		syncRendererDisplaySettings(renderer, network, toNetwork);
+		expect(renderer.setParallelEdgeStyle).not.toHaveBeenCalled();
+	});
+
+	it('still redraws parallel edges immediately for style-only edits', () => {
+		const renderer = { ...createRenderer(), setParallelEdgeStyle: vi.fn() };
+		const network = {
+			...createWorkspaceState(200),
+			mode: 'graph' as const,
+		};
+		for (const style of ['straight', 'curve'] as const) {
+			syncRendererDisplaySettings(
+				renderer,
+				{ ...network, parallelEdgeStyle: style },
+				{ ...noChanges(), parallelEdgeStyleChanged: true },
+			);
+		}
 		expect(renderer.setParallelEdgeStyle.mock.calls).toEqual([
 			['straight'],
 			['curve'],

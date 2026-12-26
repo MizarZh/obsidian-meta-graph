@@ -40,6 +40,7 @@ import { createChartGroupByNode } from '@/query/group-ownership';
 import {
 	getNetworkLayout,
 	getFlowLayout,
+	getPlanarParallelEdgeStyle,
 	isStableNetworkEnabled,
 	getWorkspaceGraphForceSettings,
 } from '@/ui/workspace/graph-settings';
@@ -87,6 +88,11 @@ export class WorkspaceRendererLifecycle {
 	private requestedChartId?: string;
 	private currentRendererMode?: WorkspaceState['mode'];
 	private rendererHost: HTMLDivElement | undefined;
+	private canvasPalette?: {
+		canvas: HTMLDivElement;
+		ownerDocument: Document;
+		colors: GraphPalette;
+	};
 	private unbindEvents: (() => void) | undefined;
 	private unbindZoomLevel: (() => void) | undefined;
 	private renderVersion = 0;
@@ -183,10 +189,34 @@ export class WorkspaceRendererLifecycle {
 	}
 
 	refreshPalette(): void {
+		this.canvasPalette = undefined;
 		const canvas = this.options.readCanvas();
 		if (this.currentRenderer && canvas) {
-			setRendererPalette(this.currentRenderer, readGraphPalette(canvas));
+			setRendererPalette(this.currentRenderer, this.readPalette(canvas));
 		}
+	}
+
+	private readPalette(
+		canvas: HTMLDivElement,
+		chartSwitch = false,
+	): GraphPalette {
+		// A chart switch updates the toolbar in the same frame. Probing CSS
+		// here would force the browser to lay it out synchronously.
+		const cached = this.canvasPalette;
+		if (
+			chartSwitch &&
+			this.currentRenderer &&
+			cached?.canvas === canvas &&
+			cached.ownerDocument === canvas.ownerDocument
+		)
+			return cached.colors;
+		const colors = readGraphPalette(canvas);
+		this.canvasPalette = {
+			canvas,
+			ownerDocument: canvas.ownerDocument,
+			colors,
+		};
+		return colors;
 	}
 
 	handleForceLayoutToggle(enableForceLayout: boolean): void {
@@ -342,7 +372,7 @@ export class WorkspaceRendererLifecycle {
 			return;
 		}
 
-		const palette = readGraphPalette(canvas);
+		const palette = this.readPalette(canvas, chartSwitch);
 		const layoutSnapshot = this.options.readLayoutSnapshot();
 		hydrateManualLayoutPositions(
 			layoutSnapshot,
@@ -570,7 +600,11 @@ export class WorkspaceRendererLifecycle {
 		if (this.currentRenderer) {
 			this.unbindEvents?.();
 			this.stopForceLayoutSimulation();
-			setRendererPalette(this.currentRenderer, palette);
+			// A theme change can arrive while an asynchronous layout runs.
+			setRendererPalette(
+				this.currentRenderer,
+				this.canvasPalette?.colors ?? palette,
+			);
 			setRendererManualLayout(
 				this.currentRenderer,
 				state.mode === 'cube'
@@ -590,13 +624,11 @@ export class WorkspaceRendererLifecycle {
 				this.currentRenderer.setLayoutEdgeRoutes?.(
 					layoutSnapshot.edgeRoutes,
 				);
-			}
-			if (
-				isPlanarRenderer(this.currentRenderer) &&
-				preserveViewportScale
-			) {
 				this.currentRenderer.setGraph(graph, {
-					preserveViewportScale: true,
+					preserveViewportScale,
+					parallelEdgeStyle: getPlanarParallelEdgeStyle(
+						this.options.readState(),
+					),
 				});
 			} else {
 				this.currentRenderer.setGraph(graph);
@@ -715,6 +747,7 @@ export class WorkspaceRendererLifecycle {
 			this.currentRenderer?.kill();
 		} finally {
 			this.currentRenderer = undefined;
+			this.canvasPalette = undefined;
 			this.currentRendererMode = undefined;
 			this.currentChartId = undefined;
 			this.rendererHost?.remove();
