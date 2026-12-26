@@ -37,6 +37,24 @@ describe('Sigma hover refresh planning', () => {
 		expect(new Set(plan.edgeIds)).toEqual(new Set(graph.edges()));
 	});
 
+	it('limits emphasis hover entry and exit to the active node and incident edges', () => {
+		const graph = createGraph();
+		const index = createSigmaHoverRefreshIndex(graph);
+		const idle = { ...hoverState(undefined, []), localHover: false };
+		const active = { ...hoverState('a', []), localHover: false };
+		for (const [from, to] of [
+			[idle, active],
+			[active, idle],
+		] as const) {
+			expect(createSigmaHoverRefreshPlan(graph, index, from, to)).toEqual(
+				{
+					nodeIds: ['a'],
+					edgeIds: ['ab-1', 'ab-2'],
+				},
+			);
+		}
+	});
+
 	it('refreshes every runtime segment of changed logical edges', () => {
 		const graph = createGraph();
 		const index = createSigmaHoverRefreshIndex(graph);

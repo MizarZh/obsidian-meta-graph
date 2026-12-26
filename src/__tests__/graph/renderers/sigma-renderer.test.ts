@@ -178,7 +178,7 @@ describe('SigmaRenderer refresh', () => {
 		const renderer = Object.create(
 			SigmaRenderer.prototype,
 		) as SigmaRendererType;
-		const graph = new Graphology() as RuntimeGraph;
+		const graph: RuntimeGraph = new Graphology();
 		for (let i = 0; i < 1000; i++) graph.addNode(`node-${i}`);
 		const refresh = vi.fn();
 		const animate = vi.fn();
@@ -187,7 +187,10 @@ describe('SigmaRenderer refresh', () => {
 			instance: {
 				refresh,
 				getNodeDisplayData: () => ({ x: 0.2, y: 0.7 }),
-				getCamera: () => ({ animate }),
+				getCamera: () => ({
+					animate,
+					getState: () => ({ ratio: 0.25 }),
+				}),
 			},
 		});
 		renderer.setSelected('node-0');
@@ -203,7 +206,10 @@ describe('SigmaRenderer refresh', () => {
 			schedule: true,
 		});
 		renderer.focusNode('node-999');
-		expect(animate).toHaveBeenCalledOnce();
+		expect(animate).toHaveBeenCalledWith(
+			{ x: 0.2, y: 0.7, ratio: 0.25 },
+			{ duration: 350 },
+		);
 		renderer.setSelected('node-999');
 		expect(refresh).toHaveBeenCalledTimes(2);
 		graph.dropNode('node-999');
@@ -242,6 +248,9 @@ describe('SigmaRenderer refresh', () => {
 		const animatedReset = vi.fn();
 		const getBBox = vi.fn(() => originalBounds);
 		Object.assign(renderer, {
+			graph: new Graphology(),
+			dropSize: vi.fn(),
+			clearSizes: vi.fn(),
 			instance: {
 				resize: vi.fn(),
 				getBBox,
@@ -260,7 +269,7 @@ describe('SigmaRenderer refresh', () => {
 			groupOverlayLayer: { update: vi.fn() },
 		});
 		for (const span of [200, 400]) {
-			const graph = new Graphology() as RuntimeGraph;
+			const graph: RuntimeGraph = new Graphology();
 			renderer.clearHeldBounds();
 			renderer.setGraph(graph, { preserveViewportScale: true });
 			expect(bounds).toEqual(originalBounds);
@@ -270,6 +279,75 @@ describe('SigmaRenderer refresh', () => {
 		renderer.fit();
 		expect(bounds).toBeNull();
 		expect(animatedReset).toHaveBeenCalledOnce();
+	});
+
+	it('coalesces node paint events through Sigma without another full refresh', async () => {
+		const context = Object.assign(class {}, {
+			BOOL: 35670,
+			BYTE: 5120,
+			UNSIGNED_BYTE: 5121,
+			SHORT: 5122,
+			UNSIGNED_SHORT: 5123,
+			INT: 5124,
+			UNSIGNED_INT: 5125,
+			FLOAT: 5126,
+			TRIANGLES: 4,
+		});
+		vi.stubGlobal('WebGLRenderingContext', context);
+		vi.stubGlobal('WebGL2RenderingContext', context);
+		const frame = vi.fn<FrameRequestCallback>();
+		const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+			frame.mockImplementation(callback);
+			return 1;
+		});
+		vi.stubGlobal('requestAnimationFrame', requestFrame);
+		try {
+			const { default: Sigma } = await import('sigma');
+			const { SigmaRenderer } =
+				await import('@/graph/renderers/sigma/sigma-renderer');
+			const graph = new Graphology();
+			graph.addNode('a');
+			graph.addNode('b');
+			graph.addNode('untouched');
+			graph.addEdge('a', 'b');
+			const render = vi.fn();
+			const updateNode = vi.fn();
+			// Exercise Sigma's actual graph listeners, refresh and frame scheduler
+			// without constructing a WebGL context.
+			const instance = Object.assign(Object.create(Sigma.prototype), {
+				graph,
+				activeListeners: {},
+				render,
+				updateNode,
+			}) as { bindGraphHandlers(): void };
+			instance.bindGraphHandlers();
+			const refresh = vi.fn();
+			const refreshRoutingIndex = vi.fn();
+			const renderer = Object.assign(
+				Object.create(SigmaRenderer.prototype),
+				{
+					graph,
+					instance,
+					refresh,
+					parallelEdgeLayer: { refreshRoutingIndex },
+				},
+			) as SigmaRendererType;
+			graph.mergeNodeAttributes('a', { color: '#aaaaaa' });
+			graph.mergeNodeAttributes('b', { opacity: 0.5 });
+			renderer.refreshGraphStyles(['a', 'b']);
+			expect(updateNode.mock.calls).toEqual([['a'], ['b']]);
+			expect(requestFrame).toHaveBeenCalledOnce();
+			expect(refreshRoutingIndex).not.toHaveBeenCalled();
+			expect(refresh).not.toHaveBeenCalled();
+			frame(0);
+			expect(render).toHaveBeenCalledOnce();
+
+			renderer.refreshGraphStyles();
+			expect(refreshRoutingIndex).toHaveBeenCalledOnce();
+			expect(refresh).toHaveBeenCalledOnce();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('lets the Sigma afterRender event own the parallel Canvas update', async () => {

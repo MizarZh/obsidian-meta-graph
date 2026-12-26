@@ -299,9 +299,9 @@ export function bindGraphEvents(
 			};
 			if (callbacks.enableForceLayout) {
 				const { width, height } = sigma.getDimensions();
-				const size = sigma
-					.getGraph()
-					.getNodeAttribute(draggedNodeId, 'size');
+				const size =
+					sigma.getNodeDisplayData?.(draggedNodeId)?.size ??
+					sigma.getGraph().getNodeAttribute(draggedNodeId, 'size');
 				const padding = Math.max(12, sigma.scaleSize(size) + 4);
 				const insetX = Math.min(padding, width / 2);
 				const insetY = Math.min(padding, height / 2);

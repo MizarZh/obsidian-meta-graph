@@ -7,6 +7,11 @@ import type { GraphPalette } from '@/graph/styles/graph-styles';
 import { withAlpha } from '@/graph/styles/graph-styles';
 import { isCanvasParallelEdge } from '@/graph/renderers/sigma/sigma-parallel-edge-policy';
 
+import {
+	getPlanarNodeRadius,
+	planarZoomToSizeRatio,
+} from '@/graph/renderers/planar-viewport-scale';
+
 export interface SigmaHoverState {
 	traceActive?: boolean;
 	localHover?: boolean;
@@ -44,6 +49,8 @@ export function reduceSigmaNode(
 			zIndex: -1,
 		};
 	}
+	const ratio = planarZoomToSizeRatio(state.sizeRatio ?? 1);
+	const size = getPlanarNodeRadius(data.size, 100 / ratio) * ratio;
 	if (
 		!state.traceActive &&
 		state.activeHoverNodeId &&
@@ -52,6 +59,7 @@ export function reduceSigmaNode(
 	) {
 		return {
 			...data,
+			size,
 			color:
 				opacity === 1
 					? palette.mutedNode
@@ -68,7 +76,8 @@ export function reduceSigmaNode(
 				opacity === 1
 					? palette.selected
 					: withAlpha(palette.selected, opacity),
-			size: data.size + screenSizeIncrement(3, state.sizeRatio),
+			size:
+				getPlanarNodeRadius(data.size, 100 / ratio, 'selected') * ratio,
 			highlighted: true,
 			forceLabel: true,
 			zIndex: 3,
@@ -78,7 +87,8 @@ export function reduceSigmaNode(
 		return {
 			...data,
 			...styledColor,
-			size: data.size + screenSizeIncrement(2, state.sizeRatio),
+			size:
+				getPlanarNodeRadius(data.size, 100 / ratio, 'hovered') * ratio,
 			highlighted: true,
 			forceLabel: true,
 			zIndex: 2,
@@ -87,6 +97,7 @@ export function reduceSigmaNode(
 	return {
 		...data,
 		...styledColor,
+		size,
 		forceLabel: state.forceLabels,
 		zIndex: 0,
 	};

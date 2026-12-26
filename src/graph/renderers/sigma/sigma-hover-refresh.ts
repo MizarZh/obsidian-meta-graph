@@ -2,6 +2,7 @@ import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 
 export interface SigmaHoverRefreshState {
 	activeNodeId?: string;
+	localHover?: boolean;
 	pinnedNodeId?: string;
 	neighborhood: ReadonlySet<string>;
 	edgeId?: string;
@@ -40,13 +41,18 @@ export class SigmaHoverRefreshCoordinator {
 		if (this.frame !== undefined) return;
 		this.frame = this.frames.requestAnimationFrame(() => {
 			this.frame = undefined;
-			const next = this.pendingState;
-			this.pendingState = undefined;
-			if (!next) return;
-			const previous = this.renderedState;
-			this.renderedState = next;
-			this.apply(previous, next);
+			this.flush();
 		});
+	}
+
+	// Picking already runs in an animation frame. Apply its final enter/leave
+	// pair together without introducing a second frame of hover latency.
+	flush(): void {
+		const next = this.pendingState;
+		if (!next) return;
+		const previous = this.renderedState;
+		this.synchronize(next);
+		this.apply(previous, next);
 	}
 
 	synchronize(state: SigmaHoverRefreshState): void {
@@ -101,14 +107,20 @@ export function createSigmaHoverRefreshPlan(
 	const nodeIds = new Set<string>();
 	const edgeIds = new Set<string>();
 	if (previous.activeNodeId !== next.activeNodeId) {
-		if (!previous.activeNodeId || !next.activeNodeId) {
+		const wasLocal =
+			!!previous.activeNodeId &&
+			(previous.localHover !== false || !!previous.pinnedNodeId);
+		const isLocal =
+			!!next.activeNodeId &&
+			(next.localHover !== false || !!next.pinnedNodeId);
+		if (wasLocal !== isLocal) {
 			graph.nodes().forEach((nodeId) => nodeIds.add(nodeId));
 			graph.edges().forEach((edgeId) => edgeIds.add(edgeId));
 		} else {
 			addSetDifference(nodeIds, previous.neighborhood, next.neighborhood);
 			addSetDifference(nodeIds, next.neighborhood, previous.neighborhood);
-			nodeIds.add(previous.activeNodeId);
-			nodeIds.add(next.activeNodeId);
+			if (previous.activeNodeId) nodeIds.add(previous.activeNodeId);
+			if (next.activeNodeId) nodeIds.add(next.activeNodeId);
 			addIndexedValues(
 				edgeIds,
 				index.runtimeEdgeIdsByNode,

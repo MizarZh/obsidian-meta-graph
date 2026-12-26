@@ -1,8 +1,12 @@
+import { installSigmaWheel } from './sigma-wheel';
 import { withAlpha } from '@/graph/styles/graph-styles';
 import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
 import { createFlowTextNodeProgram } from './flow-text-node-program';
 import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import Sigma from 'sigma';
+import { installHoverPicking } from './sigma-hover-picking';
+import { SigmaSizeIndex } from './sigma-size-index';
+import { SigmaLabelOccupancy } from './sigma-label-geometry';
 import { setSigmaExportResolution } from './sigma-export-resolution';
 import type { ExportViewport } from '@/graph/renderers/renderer-export';
 import {
@@ -13,10 +17,7 @@ import {
 	PlanarPerformance,
 	isPlanarPerformanceLoggingEnabled,
 } from '@/graph/renderers/planar-performance';
-import {
-	AlphaEdgeRectangleProgram,
-	AlphaNodeCircleProgram,
-} from './sigma-alpha-programs';
+import { AlphaNodeCircleProgram } from './sigma-alpha-programs';
 import type { LabelPosition } from '@/core/types';
 import {
 	type GraphPosition,
@@ -43,6 +44,7 @@ import {
 	DottedChevronArrowEdgeProgram,
 	DottedArrowEdgeProgram,
 	DottedEdgeProgram,
+	SolidEdgeProgram,
 } from '@/graph/renderers/sigma/patterned-edge-program';
 import {
 	createEdgeLabelDrawer,
@@ -124,6 +126,7 @@ export class SigmaRenderer {
 	private labelItalic: boolean;
 	private labelTheme: LabelThemeConfig;
 	private forceLabels: boolean;
+	private avoidLabelOverlap: boolean;
 	private scaleLabelsWithZoom: boolean;
 	private forceMotionActive = false;
 	private readonly groupOverlayLayer: GroupOverlayLayer;
@@ -131,14 +134,74 @@ export class SigmaRenderer {
 	private parallelEdgeStyle: 'straight' | 'curve' = 'straight';
 	private readonly parallelEdgeLayer: SigmaParallelEdgeLayer;
 	private hoverRefreshIndex: SigmaHoverRefreshIndex;
+	private readonly wheel: ReturnType<typeof installSigmaWheel>;
+	private readonly disposeHoverPicking: () => void;
 	private readonly hoverRefreshCoordinator: SigmaHoverRefreshCoordinator;
 	private readonly textWidthCache = new CanvasTextWidthCache();
 	private readonly zoomLevelListeners = new Set<(level: number) => void>();
+	private readonly labelOccupancy = new SigmaLabelOccupancy((grid) => {
+		// The first label sees the current frame's camera and reduced display data.
+		const instance = this.instance;
+		if (!instance) return;
+		const { width, height } = instance.getDimensions();
+		const scale = instance.scaleSize(1);
+		this.graph.forEachNode((id, attributes) => {
+			if (
+				attributes.isBend ||
+				attributes.flowTextBox ||
+				attributes.flowLabel
+			)
+				return;
+			const data = instance.getNodeDisplayData(id);
+			if (!data || data.hidden || data.size <= 0) return;
+			const { x, y } = instance.framedGraphToViewport(data);
+			const radius = data.size * scale + 1;
+			if (
+				x + radius < 0 ||
+				y + radius < 0 ||
+				x - radius > width ||
+				y - radius > height
+			)
+				return;
+			grid.reserveNode(id, x, y, radius);
+		});
+	});
+	private renderedSizeRatio = 1;
+	private sizeIndex = new SigmaSizeIndex();
+	private readonly dropSize = ({ key }: { key: string }) =>
+		this.sizeIndex.update(key, undefined);
+	private readonly clearSizes = () => {
+		this.sizeIndex = new SigmaSizeIndex();
+	};
+	private readonly prepareFrame = (): void => {
+		this.labelOccupancy.clear();
+		const ratio = this.instance.getCamera().getState().ratio;
+		const previous = this.renderedSizeRatio;
+		if (ratio === previous) return;
+		this.renderedSizeRatio = ratio;
+		const minRatio = Math.min(previous, ratio);
+		if (minRatio >= 1) return;
+		const nodes = this.sizeIndex.affected(
+			minRatio,
+			this.selectedNodeId,
+			this.getActiveHoverNodeId(),
+		);
+		// Sigma emits beforeRender before processing its pending indices.
+		// Rebuild label priority and native arrow endpoints in that same frame.
+		if (nodes.length)
+			this.instance.refresh({
+				partialGraph: { nodes },
+				skipIndexation: false,
+				schedule: true,
+			});
+	};
+
 	private readonly handleCameraUpdated = (): void => {
 		this.emitZoomLevel();
 	};
 
 	constructor(options: SigmaRendererOptions) {
+		this.avoidLabelOverlap = options.avoidLabelOverlap ?? true;
 		const {
 			graph,
 			container,
@@ -193,7 +256,7 @@ export class SigmaRenderer {
 				doubleClickZoomingRatio: 1,
 				defaultEdgeType: 'line',
 				edgeProgramClasses: {
-					line: AlphaEdgeRectangleProgram,
+					line: SolidEdgeProgram,
 					arrow: ArrowEdgeProgram,
 					dashed: DashedEdgeProgram,
 					'dashed-arrow': DashedArrowEdgeProgram,
@@ -218,6 +281,10 @@ export class SigmaRenderer {
 					star: NodeStarProgram,
 				},
 				nodeReducer: (node, data) => {
+					this.sizeIndex.update(
+						node,
+						data.isBend || data.flowTextBox ? undefined : data.size,
+					);
 					const reduced = reduceSigmaNode(
 						node,
 						data,
@@ -270,6 +337,9 @@ export class SigmaRenderer {
 							? 0
 							: this.labelMaxWidth,
 					(size) => this.scaleTextBoxSize(size),
+					this.labelOccupancy,
+					() => this.avoidLabelOverlap,
+					() => this.labelMaxWidth === 0,
 				),
 				defaultDrawNodeHover: createNodeHoverDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
@@ -282,6 +352,7 @@ export class SigmaRenderer {
 					this.textWidthCache,
 					() => 0,
 					(size) => this.scaleTextBoxSize(size),
+					() => this.labelMaxWidth === 0,
 				),
 				defaultDrawEdgeLabel: createEdgeLabelDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
@@ -357,6 +428,12 @@ export class SigmaRenderer {
 			(previous, next) => this.applyHoverRefresh(previous, next),
 		);
 		this.raiseHoverLabelLayer();
+		this.wheel = installSigmaWheel(this.instance);
+		this.disposeHoverPicking = installHoverPicking(
+			this.instance,
+			() => this.forceMotionActive,
+			() => this.hoverRefreshCoordinator.flush(),
+		);
 		this.diagnostics = new PlanarPerformance({
 			owner: this,
 			engine: 'sigma',
@@ -410,6 +487,9 @@ export class SigmaRenderer {
 		});
 		if (graph.someNode((_id, node) => !!node.flowTextBox))
 			this.syncFlowTitleReference();
+		this.graph.on('nodeDropped', this.dropSize);
+		this.graph.on('cleared', this.clearSizes);
+		this.instance.on('beforeRender', this.prepareFrame);
 		this.instance.getCamera().on('updated', this.handleCameraUpdated);
 		if (
 			this.scaleLabelsWithZoom ||
@@ -482,6 +562,7 @@ export class SigmaRenderer {
 		graph: RuntimeGraph,
 		options?: { preserveViewportScale?: boolean },
 	): void {
+		this.wheel?.cancel();
 		if (options?.preserveViewportScale) {
 			this.holdCurrentBounds();
 			this.spacingBoundsHeld = true;
@@ -491,7 +572,12 @@ export class SigmaRenderer {
 		}
 		this.diagnostics?.setEnabled(false);
 		const hadTextReference = this.hasTextLayoutReference();
+		this.graph.off('nodeDropped', this.dropSize);
+		this.graph.off('cleared', this.clearSizes);
+		this.clearSizes();
 		this.graph = graph;
+		this.graph.on('nodeDropped', this.dropSize);
+		this.graph.on('cleared', this.clearSizes);
 		if (
 			hadTextReference &&
 			!this.hasTextLayoutReference() &&
@@ -524,7 +610,11 @@ export class SigmaRenderer {
 		this.instance.refresh();
 	}
 
-	refreshGraphStyles(): void {
+	refreshGraphStyles(changedNodeIds?: readonly string[]): void {
+		// Color/opacity-only changes arrive via mergeNodeAttributes. Sigma 3
+		// already runs the node reducer and queues a frame for each event.
+		// Leave pending hover work and the afterRender overlays intact.
+		if (changedNodeIds !== undefined) return;
 		this.parallelEdgeLayer.refreshRoutingIndex();
 		this.updateHoveredNeighborhood();
 		this.refresh();
@@ -748,6 +838,7 @@ export class SigmaRenderer {
 	setHoverMode(mode: import('@/settings/settings').NodeHoverMode): void {
 		if (this.hoverMode === mode) return;
 		this.hoverMode = mode;
+		this.updateHoveredNeighborhood();
 		this.refresh();
 	}
 
@@ -831,6 +922,11 @@ export class SigmaRenderer {
 		this.instance.setSetting('labelDensity', labelDensity);
 	}
 
+	setAvoidLabelOverlap(value: boolean): void {
+		this.avoidLabelOverlap = value;
+		this.instance.scheduleRender();
+	}
+
 	setForceLabels(forceLabels: boolean): void {
 		this.forceLabels = forceLabels;
 		this.refresh();
@@ -852,6 +948,7 @@ export class SigmaRenderer {
 	}
 
 	focusNode(nodeId: string): void {
+		this.wheel?.cancel();
 		const displayData = this.instance.getNodeDisplayData(nodeId);
 		if (!displayData) {
 			return;
@@ -861,13 +958,14 @@ export class SigmaRenderer {
 			{
 				x: displayData.x,
 				y: displayData.y,
-				ratio: 0.35,
+				ratio: Math.min(camera.getState().ratio, 0.35),
 			},
 			{ duration: 350 },
 		);
 	}
 
 	centerViewport(position: GraphPosition): void {
+		this.wheel?.cancel();
 		const camera = this.instance.getCamera();
 		const { width, height } = this.instance.getDimensions();
 		const target = this.instance.viewportToFramedGraph(
@@ -937,7 +1035,10 @@ export class SigmaRenderer {
 			const distance = Math.hypot(dx, dy);
 			const hitRadius = Math.max(
 				14,
-				sizeScaler.scaleSize(attributes.size) + 8,
+				sizeScaler.scaleSize(
+					this.instance.getNodeDisplayData(nodeId)?.size ??
+						attributes.size,
+				) + 8,
 			);
 			if (
 				(attributes.flowTextBox
@@ -959,6 +1060,7 @@ export class SigmaRenderer {
 	}
 
 	fit(options?: { layoutReference?: boolean }): void {
+		this.wheel?.cancel();
 		const hadTextReference = this.hasTextLayoutReference();
 		this.useTextLayoutReference = options?.layoutReference === true;
 		this.instance.resize();
@@ -1012,6 +1114,7 @@ export class SigmaRenderer {
 	}
 
 	zoomBy(factor: number): void {
+		this.wheel?.cancel();
 		const camera = this.instance.getCamera();
 		if (factor > 1) {
 			void camera.animatedZoom({ factor, duration: 180 });
@@ -1025,6 +1128,7 @@ export class SigmaRenderer {
 	}
 
 	setZoomLevel(level: number, anchor?: GraphPosition): void {
+		this.wheel?.cancel();
 		if (!Number.isFinite(level) || level <= 0) return;
 		const camera = this.instance.getCamera();
 		const ratio = 100 / Math.max(25, Math.min(400, level));
@@ -1080,7 +1184,12 @@ export class SigmaRenderer {
 
 	kill(): void {
 		this.diagnostics?.destroy();
+		this.wheel.dispose();
+		this.disposeHoverPicking();
 		this.hoverRefreshCoordinator.dispose();
+		this.graph.off('nodeDropped', this.dropSize);
+		this.graph.off('cleared', this.clearSizes);
+		this.instance.off('beforeRender', this.prepareFrame);
 		this.instance.getCamera().off('updated', this.handleCameraUpdated);
 		this.zoomLevelListeners.clear();
 		this.parallelEdgeLayer.kill();
@@ -1119,7 +1228,7 @@ export class SigmaRenderer {
 			hoveredNeighborhood: this.hoveredNeighborhood,
 			forceLabels: this.forceLabels,
 			forceMotionActive: this.forceMotionActive,
-			sizeRatio: instance?.getCamera().getState().ratio ?? 1,
+			sizeRatio: instance?.getCamera().ratio ?? 1,
 		};
 	}
 
@@ -1139,7 +1248,9 @@ export class SigmaRenderer {
 	private updateHoveredNeighborhood(): void {
 		const nodeId = this.getActiveHoverNodeId();
 		this.hoveredNeighborhood =
-			nodeId && this.graph.hasNode(nodeId)
+			nodeId &&
+			(this.hoverMode === 'local' || this.pinnedNodeId) &&
+			this.graph.hasNode(nodeId)
 				? immediateNeighborhood(this.graph, nodeId)
 				: new Set();
 	}
@@ -1172,6 +1283,7 @@ export class SigmaRenderer {
 			activeNodeId: this.getActiveHoverNodeId(),
 			pinnedNodeId: this.pinnedNodeId,
 			neighborhood: this.hoveredNeighborhood,
+			localHover: this.hoverMode === 'local',
 			edgeId: this.hoveredEdgeId,
 		};
 	}

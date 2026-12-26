@@ -1,6 +1,6 @@
 import { FLOW_TEXT_FONT, type FlowTextBox } from '@/graph/flow-text-box';
 import { type NodeHoverDrawingFunction } from 'sigma/rendering';
-import { truncateLabel } from '@/graph/label-text';
+import { truncateLabel, wrapFlowLabel } from '@/graph/label-text';
 import type {
 	EdgeLabelDrawingFunction,
 	NodeLabelDrawingFunction,
@@ -12,8 +12,9 @@ import type {
 	RuntimeNodeAttributes,
 } from '@/graph/model/graphology-adapter';
 import {
-	getNodeLabelBox,
+	getViewportNodeLabelBox,
 	getRotatedNodeLabelBox,
+	type SigmaLabelOccupancy,
 } from '@/graph/renderers/sigma/sigma-label-geometry';
 import { CanvasTextWidthCache } from '@/graph/renderers/sigma/canvas-text-metrics';
 
@@ -28,7 +29,11 @@ export function createNodeLabelDrawer(
 	textWidthCache: CanvasTextWidthCache,
 	getMaxWidth: () => number = () => 0,
 	scaleNodeSize: (size: number) => number = (size) => size,
+	occupancy?: SigmaLabelOccupancy,
+	avoidOverlap: () => boolean = () => true,
+	canWrapFlow: () => boolean = () => getMaxWidth() === 0,
 ): NodeLabelDrawingFunction<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
+	const wrap = createFlowLineCache();
 	return (context, data, settings) => {
 		const box = (data as typeof data & { flowTextBox?: FlowTextBox })
 			.flowTextBox;
@@ -45,27 +50,25 @@ export function createNodeLabelDrawer(
 			context.restore();
 			return;
 		}
-		data = {
-			...data,
-			label:
-				typeof data.label === 'string'
-					? truncateLabel(
-							data.label,
-							getMaxWidth() > 0
-								? getRenderedLabelSize(getMaxWidth())
-								: 0,
-							(text) =>
-								textWidthCache.measure(context, text, {
-									family: settings.labelFont,
-									weight: settings.labelWeight,
-									style: getLabelStyle(),
-									size: getRenderedLabelSize(
-										settings.labelSize,
-									),
-								}),
-						)
-					: data.label,
-		};
+		const opacity = getOpacity();
+		if (opacity === 0 || data.hidden || typeof data.label !== 'string')
+			return;
+		const maxWidth = getMaxWidth();
+		if (maxWidth > 0) {
+			const label = truncateLabel(
+				data.label,
+				getRenderedLabelSize(maxWidth),
+				(text) =>
+					textWidthCache.measure(context, text, {
+						family: settings.labelFont,
+						weight: settings.labelWeight,
+						style: getLabelStyle(),
+						size: getRenderedLabelSize(settings.labelSize),
+					}),
+			);
+			if (label !== data.label) data = { ...data, label };
+		}
+
 		if (!data.label) {
 			return;
 		}
@@ -78,15 +81,31 @@ export function createNodeLabelDrawer(
 		context.save();
 		context.font = font;
 		context.textBaseline = 'middle';
-		const textWidth = textWidthCache.measure(context, data.label, {
-			family: settings.labelFont,
-			weight: settings.labelWeight,
-			style: labelStyle,
-			size: labelSize,
-		});
-		const width = textWidth + paddingX * 2;
-		const height = labelSize + paddingY * 2;
-		context.globalAlpha = getOpacity();
+		const measure = (text: string) =>
+			textWidthCache.measure(context, text, {
+				family: settings.labelFont,
+				weight: settings.labelWeight,
+				style: labelStyle,
+				size: labelSize,
+			});
+		const lines =
+			(data as { flowLabel?: boolean }).flowLabel && canWrapFlow()
+				? wrap(
+						data.label,
+						measure,
+						labelSize,
+						settings.labelFont,
+						settings.labelWeight,
+						labelStyle,
+					)
+				: undefined;
+		const width =
+			(lines ? Math.max(...lines.map(measure)) : measure(data.label)) +
+			paddingX * 2;
+		const height =
+			(lines && lines.length > 1 ? labelSize * 2.4 : labelSize) +
+			paddingY * 2;
+		context.globalAlpha = opacity;
 		drawNodeLabel(
 			context,
 			data,
@@ -97,6 +116,12 @@ export function createNodeLabelDrawer(
 			getLabelGap(labelSize, getLabelOffset()),
 			getLabelBackground(),
 			getLabelColor(),
+			data.forceLabel || data.highlighted || !avoidOverlap()
+				? undefined
+				: occupancy,
+			avoidOverlap(),
+			lines,
+			labelSize * 1.2,
 		);
 		context.restore();
 	};
@@ -113,7 +138,9 @@ export function createNodeHoverDrawer(
 	textWidthCache: CanvasTextWidthCache,
 	getMaxWidth: () => number = () => 0,
 	scaleNodeSize: (size: number) => number = (size) => size,
+	canWrapFlow: () => boolean = () => getMaxWidth() === 0,
 ): NodeHoverDrawingFunction<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
+	const wrap = createFlowLineCache();
 	return (context, data, settings) => {
 		const box = (data as typeof data & { flowTextBox?: FlowTextBox })
 			.flowTextBox;
@@ -130,28 +157,25 @@ export function createNodeHoverDrawer(
 			context.restore();
 			return;
 		}
-		data = {
-			...data,
-			label:
-				typeof data.label === 'string'
-					? truncateLabel(
-							data.label,
-							getMaxWidth() > 0
-								? getRenderedLabelSize(getMaxWidth())
-								: 0,
-							(text) =>
-								textWidthCache.measure(context, text, {
-									family: settings.labelFont,
-									weight: settings.labelWeight,
-									style: getLabelStyle(),
-									size: getRenderedLabelSize(
-										settings.labelSize,
-									),
-								}),
-						)
-					: data.label,
-		};
-		if (data.hidden) return;
+		const opacity = getOpacity();
+		if (opacity === 0 || data.hidden || typeof data.label !== 'string')
+			return;
+		const maxWidth = getMaxWidth();
+		if (maxWidth > 0) {
+			const label = truncateLabel(
+				data.label,
+				getRenderedLabelSize(maxWidth),
+				(text) =>
+					textWidthCache.measure(context, text, {
+						family: settings.labelFont,
+						weight: settings.labelWeight,
+						style: getLabelStyle(),
+						size: getRenderedLabelSize(settings.labelSize),
+					}),
+			);
+			if (label !== data.label) data = { ...data, label };
+		}
+
 		if (typeof data.label !== 'string') return;
 
 		const { labelFont: font, labelWeight: weight } = settings;
@@ -160,7 +184,7 @@ export function createNodeHoverDrawer(
 		context.font = `${labelStyle} ${weight} ${size}px ${font}`;
 
 		context.save();
-		context.globalAlpha = getOpacity();
+		context.globalAlpha = opacity;
 		context.fillStyle = getLabelBackground();
 		context.shadowOffsetX = 0;
 		context.shadowOffsetY = 0;
@@ -169,14 +193,22 @@ export function createNodeHoverDrawer(
 
 		const paddingX = 5;
 		const paddingY = 3;
-		const textWidth = textWidthCache.measure(context, data.label, {
-			family: font,
-			weight,
-			style: labelStyle,
-			size,
-		});
-		const width = textWidth + paddingX * 2;
-		const height = size + paddingY * 2;
+		const measure = (text: string) =>
+			textWidthCache.measure(context, text, {
+				family: font,
+				weight,
+				style: labelStyle,
+				size,
+			});
+		const lines =
+			(data as { flowLabel?: boolean }).flowLabel && canWrapFlow()
+				? wrap(data.label, measure, size, font, weight, labelStyle)
+				: undefined;
+		const width =
+			(lines ? Math.max(...lines.map(measure)) : measure(data.label)) +
+			paddingX * 2;
+		const height =
+			(lines && lines.length > 1 ? size * 2.4 : size) + paddingY * 2;
 		drawNodeLabel(
 			context,
 			data,
@@ -187,6 +219,10 @@ export function createNodeHoverDrawer(
 			getLabelGap(size, getLabelOffset()),
 			getLabelBackground(),
 			getLabelColor(),
+			undefined,
+			true,
+			lines,
+			size * 1.2,
 		);
 
 		context.restore();
@@ -200,6 +236,8 @@ export function createEdgeLabelDrawer(
 	getMaxWidth: () => number = () => 0,
 ): EdgeLabelDrawingFunction<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
 	return (context, edgeData, sourceData, targetData, settings) => {
+		const opacity = getOpacity();
+		if (opacity === 0) return;
 		const label = edgeData.label
 			? truncateLabel(
 					edgeData.label,
@@ -267,7 +305,7 @@ export function createEdgeLabelDrawer(
 			'#000';
 
 		context.save();
-		context.globalAlpha = getOpacity();
+		context.globalAlpha = opacity;
 		context.translate(midpoint.x, midpoint.y);
 		context.rotate(angle);
 		context.font = `${settings.edgeLabelWeight} ${size}px ${settings.edgeLabelFont}`;
@@ -302,6 +340,8 @@ export function fitEdgeLabel(
 function drawNodeLabel(
 	context: CanvasRenderingContext2D,
 	data: Pick<NodeDisplayData, 'x' | 'y' | 'label' | 'size'> & {
+		key?: string;
+		flowLabel?: boolean;
 		labelRotation?: number;
 		labelDirection?: 1 | -1;
 	},
@@ -312,6 +352,10 @@ function drawNodeLabel(
 	labelGap: number,
 	labelBackground: string,
 	labelColor: string,
+	occupancy?: SigmaLabelOccupancy,
+	avoidOverlap = true,
+	lines?: string[],
+	lineHeight = 0,
 ): void {
 	if (typeof data.label !== 'string') {
 		return;
@@ -343,16 +387,57 @@ function drawNodeLabel(
 		return;
 	}
 
-	const box = getNodeLabelBox(
-		data.x,
-		data.y,
-		data.size,
-		width,
-		height,
-		paddingX,
-		labelPosition,
-		labelGap,
-	);
+	// Sigma sets inline pixel dimensions in CSS coordinates, independent of DPR.
+	const viewportWidth = Number.parseFloat(context.canvas?.style?.width);
+	const viewportHeight = Number.parseFloat(context.canvas?.style?.height);
+	const at = (position: LabelPosition) =>
+		getViewportNodeLabelBox(
+			data,
+			width,
+			height,
+			paddingX,
+			position,
+			labelGap,
+			avoidOverlap ? viewportWidth : 0,
+			viewportHeight,
+		);
+	let box = at(labelPosition);
+	// Cull only after positioning. Leave room for glyph overhang and hover shadows.
+	const margin = Math.max(32, height);
+	if (
+		viewportWidth > 0 &&
+		viewportHeight > 0 &&
+		(box.x + width < -margin ||
+			box.y + height < -margin ||
+			box.x > viewportWidth + margin ||
+			box.y > viewportHeight + margin)
+	)
+		return;
+	if (occupancy) {
+		const place = (candidate: typeof box) =>
+			occupancy.place(
+				{ x: candidate.x, y: candidate.y, width, height },
+				data.key,
+				!data.flowLabel,
+			);
+		if (!place(box)) {
+			if (data.flowLabel || labelPosition === 'center') return;
+			let found = false;
+			for (const side of ['right', 'left', 'top', 'bottom'] as const) {
+				if (
+					side === labelPosition ||
+					(labelPosition === 'auto' && side === 'right')
+				)
+					continue;
+				const candidate = at(side);
+				if (!place(candidate)) continue;
+				box = candidate;
+				found = true;
+				break;
+			}
+			if (!found) return;
+		}
+	}
 	context.textBaseline = 'middle';
 	context.textAlign = box.textAlign;
 	context.beginPath();
@@ -361,7 +446,30 @@ function drawNodeLabel(
 	context.fill();
 	context.shadowBlur = 0;
 	context.fillStyle = labelColor;
-	context.fillText(data.label, box.textX, box.textY);
+	if (lines && lines.length === 2) {
+		context.fillText(lines[0]!, box.textX, box.textY - lineHeight / 2);
+		context.fillText(lines[1]!, box.textX, box.textY + lineHeight / 2);
+	} else context.fillText(data.label, box.textX, box.textY);
+}
+
+function createFlowLineCache() {
+	const cache = new Map<string, string[]>();
+	return (
+		text: string,
+		measure: (text: string) => number,
+		size: number,
+		family: string,
+		weight: string | number,
+		style: string,
+	) => {
+		const key = [family, weight, style, text].join('\0');
+		const cached = cache.get(key);
+		if (cached) return cached;
+		const lines = wrapFlowLabel(text, measure, size);
+		if (cache.size >= 4096) cache.clear();
+		cache.set(key, lines);
+		return lines;
+	};
 }
 
 function getLabelGap(labelSize: number, labelOffset: number): number {

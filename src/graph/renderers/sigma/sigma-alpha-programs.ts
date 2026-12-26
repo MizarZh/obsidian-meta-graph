@@ -1,4 +1,4 @@
-import { EdgeRectangleProgram, NodeCircleProgram } from 'sigma/rendering';
+import { NodeCircleProgram } from 'sigma/rendering';
 import type {
 	RuntimeNodeAttributes,
 	RuntimeEdgeAttributes,
@@ -16,21 +16,6 @@ export function premultiplySigmaVertexColors(source: string): string {
 }
 
 export class AlphaNodeCircleProgram extends NodeCircleProgram<
-	RuntimeNodeAttributes,
-	RuntimeEdgeAttributes
-> {
-	getDefinition() {
-		const definition = super.getDefinition();
-		return {
-			...definition,
-			VERTEX_SHADER_SOURCE: premultiplySigmaVertexColors(
-				definition.VERTEX_SHADER_SOURCE,
-			),
-		};
-	}
-}
-
-export class AlphaEdgeRectangleProgram extends EdgeRectangleProgram<
 	RuntimeNodeAttributes,
 	RuntimeEdgeAttributes
 > {
