@@ -20,12 +20,16 @@ import {
 	createG6LabelVisibilityIndex,
 	resolveG6LabelVisibilityFromIndex,
 } from '@/graph/renderers/g6/g6-data';
-import { getCanonicalParallelLane } from '@/graph/model/parallel-edges';
+import {
+	getCanonicalParallelLane,
+	parallelCurveOffset,
+} from '@/graph/model/parallel-edges';
 import { resolveEdgeVisualMetrics } from '@/graph/renderers/sigma/sigma-edge-visual-metrics';
 import { createParallelCanvasRoute } from '@/graph/renderers/sigma/sigma-parallel-edge-layer';
 import { createParallelCurveRoute } from '@/graph/renderers/sigma/sigma-parallel-curve';
 import { buildGraphLegend } from '@/ui/workspace/graph-legend';
-import { truncateLabel } from '@/graph/label-text';
+import { truncateLabel, wrapFlowLabel } from '@/graph/label-text';
+import { getNodeLabelBox } from '@/graph/renderers/sigma/sigma-label-geometry';
 import { SvgDrawing } from './svg-drawing';
 import { logicalExportEdges } from './logical-export-graph';
 
@@ -105,6 +109,7 @@ export async function createSvgExport(input: {
 		state.projection?.edges,
 	)) {
 		const a = edge.attributes;
+		if (a.mergedInto) continue;
 		const metrics = resolveEdgeVisualMetrics({
 			edgeSize: a.size,
 			arrowSize: a.arrowSize,
@@ -151,13 +156,15 @@ export async function createSvgExport(input: {
 				end = project(graph.getNodeAttributes(edge.target));
 			const lane = getCanonicalParallelLane(a) * metrics.laneStep;
 			const routed =
-				state.parallelEdgeStyle === 'curve'
+				state.mode === 'graph' &&
+				(state.renderer === 'g6' ||
+					state.parallelEdgeStyle !== 'straight')
 					? createParallelCurveRoute(
 							start,
 							end,
 							radius(edge.source),
 							radius(edge.target),
-							lane,
+							parallelCurveOffset(a, visualScale),
 						)
 					: createParallelCanvasRoute(
 							start,
@@ -214,37 +221,48 @@ export async function createSvgExport(input: {
 						y: placement.position.y - Math.sin(placement.angle),
 					})
 				: path.getPointAtLength(Math.max(0, length - 1));
-			const angle =
-				(Math.atan2(tip.y - previous.y, tip.x - previous.x) * 180) /
-				Math.PI;
-			const arrow = draw.element(
-				'g',
-				{ transform: `translate(${tip.x} ${tip.y}) rotate(${angle})` },
-				group,
-			);
-			if (a.arrowStyle === 'chevron')
-				draw.element(
-					'path',
+			const drawArrow = (tip: GraphPosition, previous: GraphPosition) => {
+				const angle =
+					(Math.atan2(tip.y - previous.y, tip.x - previous.x) * 180) /
+					Math.PI;
+				const arrow = draw.element(
+					'g',
 					{
-						d: `M ${-metrics.arrowLength} ${-metrics.arrowHalfWidth} L 0 0 L ${-metrics.arrowLength} ${metrics.arrowHalfWidth}`,
-						fill: 'none',
-						stroke: draw.color(a.color),
-						'stroke-width': Math.max(
-							1,
-							metrics.arrowHalfWidth * 0.3,
-						),
+						transform: `translate(${tip.x} ${tip.y}) rotate(${angle})`,
 					},
-					arrow,
+					group,
 				);
-			else
-				draw.element(
-					'polygon',
-					{
-						points: `0,0 ${-metrics.arrowLength},${-metrics.arrowHalfWidth} ${-metrics.arrowLength},${metrics.arrowHalfWidth}`,
-						fill: draw.color(a.color),
-					},
-					arrow,
+				if (a.arrowStyle === 'chevron')
+					draw.element(
+						'path',
+						{
+							d: `M ${-metrics.arrowLength} ${-metrics.arrowHalfWidth} L 0 0 L ${-metrics.arrowLength} ${metrics.arrowHalfWidth}`,
+							fill: 'none',
+							stroke: draw.color(a.color),
+							'stroke-width': Math.max(
+								1,
+								metrics.arrowHalfWidth * 0.3,
+							),
+						},
+						arrow,
+					);
+				else
+					draw.element(
+						'polygon',
+						{
+							points: `0,0 ${-metrics.arrowLength},${-metrics.arrowHalfWidth} ${-metrics.arrowLength},${metrics.arrowHalfWidth}`,
+							fill: draw.color(a.color),
+						},
+						arrow,
+					);
+			};
+			drawArrow(tip, previous);
+			if (a.mergedReverse && a.relation === 'related') {
+				drawArrow(
+					path.getPointAtLength(0),
+					path.getPointAtLength(Math.min(1, length)),
 				);
+			}
 		}
 		if (edge.runtimeIds.some((id) => visibility.edgeIds.has(id))) {
 			const placement = edge.route?.label;
@@ -318,18 +336,90 @@ export async function createSvgExport(input: {
 			attributes.color,
 			group,
 		);
-		if (visibility.nodeIds.has(id))
-			draw.label(
-				attributes.label,
-				point,
-				radius(id),
-				labelSize,
-				state,
-				theme,
-				labels,
-				attributes.labelRotation,
-				attributes.labelDirection,
-			);
+		if (!visibility.nodeIds.has(id)) return;
+		if (
+			attributes.flowLabel &&
+			!state.labelMaxWidth &&
+			attributes.labelRotation === undefined
+		) {
+			draw.context.font = `${state.labelItalic ? 'italic' : 'normal'} ${state.labelBold ? 'bold' : 'normal'} ${labelSize}px ${draw.fontFamily}`;
+			const measure = (text: string) =>
+				draw.context.measureText(text).width;
+			const lines = wrapFlowLabel(attributes.label, measure, labelSize);
+			if (lines.length > 1) {
+				const width = Math.max(...lines.map(measure)) + 8;
+				const lineHeight = labelSize * 1.2;
+				const height = lineHeight * lines.length + 6;
+				const box = getNodeLabelBox(
+					point.x,
+					point.y,
+					radius(id),
+					width,
+					height,
+					4,
+					state.labelPosition,
+					labelSize * state.labelOffset,
+				);
+				const title = draw.element(
+					'g',
+					{ 'data-flow-label': id },
+					labels,
+				);
+				draw.element(
+					'rect',
+					{
+						x: box.x,
+						y: box.y,
+						width,
+						height,
+						rx: 4,
+						fill: draw.color(theme.backgroundColor),
+					},
+					title,
+				);
+				lines.forEach((line, index) => {
+					const y =
+						box.textY +
+						(index - (lines.length - 1) / 2) * lineHeight;
+					const text = draw.text(
+						line,
+						box.textX,
+						y,
+						labelSize,
+						theme.textColor,
+						title,
+					);
+					text.setAttribute(
+						'text-anchor',
+						box.textAlign === 'center'
+							? 'middle'
+							: box.textAlign === 'right'
+								? 'end'
+								: 'start',
+					);
+					text.setAttribute(
+						'font-weight',
+						state.labelBold ? 'bold' : 'normal',
+					);
+					text.setAttribute(
+						'font-style',
+						state.labelItalic ? 'italic' : 'normal',
+					);
+				});
+				return;
+			}
+		}
+		draw.label(
+			attributes.label,
+			point,
+			radius(id),
+			labelSize,
+			state,
+			theme,
+			labels,
+			attributes.labelRotation,
+			attributes.labelDirection,
+		);
 	});
 	if (!nodes.children.length) throw new Error('No visible graph to export');
 	// Measurement uses real SVG text/geometry; the exported document has no host CSS.
