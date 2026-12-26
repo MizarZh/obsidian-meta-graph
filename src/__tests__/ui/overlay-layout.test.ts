@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	createOverlayLayout,
+	initialSidePanels,
 	normalizeOverlayLayout,
 	sidePanelsAt,
 	activeOverlayTab,
@@ -19,6 +20,26 @@ import {
 } from '@/workspace/meta-graph-v2/codec';
 
 describe('overlay layout', () => {
+	it('uses document defaults until a side has a saved shell preference', () => {
+		const display = { showFilters: false, showInspector: false };
+		expect(initialSidePanels(display)).toEqual({
+			curatedPanelOpen: false,
+			dockOpen: false,
+		});
+		expect(initialSidePanels(display, { dockOpen: true })).toEqual({
+			curatedPanelOpen: false,
+			dockOpen: true,
+		});
+		expect(
+			initialSidePanels(
+				{ showFilters: true, showInspector: true },
+				{ curatedPanelOpen: false },
+			),
+		).toEqual({
+			curatedPanelOpen: false,
+			dockOpen: true,
+		});
+	});
 	it('keeps the existing arrangement for older views and normalizes invalid positions', () => {
 		const layout = normalizeOverlayLayout({
 			positions: { nodes: 'top', timeline: 'left', trace: 'top-left' },

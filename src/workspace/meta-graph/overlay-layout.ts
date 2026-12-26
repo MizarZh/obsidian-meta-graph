@@ -90,3 +90,13 @@ export function activeOverlayTab<T extends OverlayPanelId>(
 	const active = layout.activeTabs[position];
 	return panels.find((id) => id === active) ?? panels[0];
 }
+
+export function initialSidePanels(
+	display: { showFilters: boolean; showInspector: boolean },
+	shell?: { curatedPanelOpen?: boolean; dockOpen?: boolean },
+) {
+	return {
+		curatedPanelOpen: shell?.curatedPanelOpen ?? display.showFilters,
+		dockOpen: shell?.dockOpen ?? display.showInspector,
+	};
+}

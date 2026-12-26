@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getActiveChartStyle } from '@/workspace/state/chart-selectors';
+	import { getActiveChart, getActiveChartStyle } from '@/workspace/state/chart-selectors';
 
 	import { createWorkspaceContextMenu } from '@/ui/workspace/context-menu';
 	import { createWorkspaceExport } from '@/ui/workspace/export-actions';
@@ -12,6 +12,7 @@
 		CORNER_POSITIONS,
 		COLLAPSED_SIDE_WIDTH,
 		activeOverlayTab,
+		initialSidePanels,
 		sidePanelsAt,
 	} from '@/workspace/meta-graph/overlay-layout';
 	import type {
@@ -333,10 +334,12 @@
 	let dockConnectionDrag = $state<DockDragPayload | undefined>(undefined);
 	let dockTargetNodeId = $state<string | undefined>(undefined);
 	const initialShellSession = readInitialShellSession();
-	let dockOpen = $state(initialShellSession?.dockOpen ?? true);
-	let curatedPanelOpen = $state(
-		initialShellSession?.curatedPanelOpen ?? true,
+	const initialPanels = initialSidePanels(
+		getActiveChart(initialTimelineState).display,
+		initialShellSession,
 	);
+	let dockOpen = $state(initialPanels.dockOpen);
+	let curatedPanelOpen = $state(initialPanels.curatedPanelOpen);
 	let connectionOpen = $state(initialShellSession?.connectionOpen ?? true);
 	let connectionLayout = $state<ConnectionPanelLayout>(
 		initialShellSession?.connectionLayout ?? 'single',
@@ -1552,15 +1555,19 @@
 				supportsTimeline(workspaceState.mode)}
 			style="--overlay-side-count: {Math.max(
 				1,
-				Number(Boolean(leftPanels.length)) +
-					Number(Boolean(rightPanels.length)),
-			)}; --dock-panel-width: {rightPanels.length
+				Number(Boolean(leftPanels.length && curatedPanelOpen)) +
+					Number(Boolean(rightPanels.length && dockOpen)),
+			)}; --canvas-left: {leftPanels.length && curatedPanelOpen
+				? 'var(--curated-panel-width)'
+				: '0px'}; --canvas-right: {rightPanels.length && dockOpen
+				? 'var(--dock-panel-width)'
+				: '0px'}; --dock-panel-width: {rightPanels.length
 				? dockOpen
-					? `calc(min(${workspaceState.dock.dockWidth}px, calc((100% - 64px) / var(--overlay-side-count))) + var(--size-4-3))`
+					? `calc(min(${workspaceState.dock.dockWidth}px, var(--side-limit)) + var(--size-4-3))`
 					: `calc(${COLLAPSED_SIDE_WIDTH}px + var(--size-4-3))`
 				: '0px'}; --curated-panel-width: {leftPanels.length
 				? curatedPanelOpen
-					? `calc(min(${workspaceState.dock.curatedPanelWidth}px, calc((100% - 64px) / var(--overlay-side-count))) + var(--size-4-3))`
+					? `calc(min(${workspaceState.dock.curatedPanelWidth}px, var(--side-limit)) + var(--size-4-3))`
 					: `calc(${COLLAPSED_SIDE_WIDTH}px + var(--size-4-3))`
 				: '0px'}; --connection-panel-height: {connectionOpen
 				? `${connectionPanelHeight}px`
