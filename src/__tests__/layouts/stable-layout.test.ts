@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GraphProjection } from '@/core/types';
 import {
 	GraphologyAdapter,
 	type GraphPosition,
 } from '@/graph/model/graphology-adapter';
 import type { GraphPalette } from '@/graph/styles/graph-styles';
-import { DEFAULT_GRAPH_FORCE_SETTINGS } from '@/layouts/force-layout';
+import { MultilevelStressLayout } from '@/layouts/multilevel-stress-layout';
+import {
+	DEFAULT_GRAPH_FORCE_SETTINGS,
+	ForceAtlasLayout,
+} from '@/layouts/force-layout';
 import {
 	applyStableLayout,
 	createLayoutSnapshot,
@@ -64,12 +68,13 @@ describe('stable layout orchestration', () => {
 			new Map(),
 		);
 		const snapshot = createLayoutSnapshot();
-		const solve = (forceLayout: boolean) =>
+		const solver = vi.spyOn(ForceAtlasLayout.prototype, 'apply');
+		const solve = (forceLayout: boolean, graphSpacing = 1) =>
 			applyStableLayout(graph, snapshot, [], {
 				mode: 'graph',
 				stableLayout: true,
 				forceLayout,
-				graphSpacing: 1,
+				graphSpacing,
 				graphForceSettings: DEFAULT_GRAPH_FORCE_SETTINGS,
 				flowEdgeStyle: 'straight',
 				flowDirection: 'LR',
@@ -88,9 +93,18 @@ describe('stable layout orchestration', () => {
 				graph.mergeNodeAttributes(id, { x: 900, y: -200 });
 				snapshot.positions.set(id, { x: 900, y: -200 });
 			});
+			solver.mockClear();
 			await solve(forceLayout);
+			expect(solver.mock.calls.length > 0).toBe(forceLayout);
 			expect(snapshot.positions).toEqual(baseline);
 		}
+		await solve(false, 2);
+		expect(solver).toHaveBeenCalled();
+		solver.mockClear();
+		graph.setEdgeAttribute('A-to-B', 'hidden', true);
+		await solve(false, 2);
+		expect(solver).toHaveBeenCalled();
+		solver.mockRestore();
 	});
 
 	it('restores the Multilevel stress baseline despite dragged snapshot positions', async () => {
@@ -99,12 +113,13 @@ describe('stable layout orchestration', () => {
 			new Map(),
 		);
 		const snapshot = createLayoutSnapshot();
-		const solve = (forceLayout: boolean) =>
+		const solver = vi.spyOn(MultilevelStressLayout.prototype, 'apply');
+		const solve = (forceLayout: boolean, graphSpacing = 1) =>
 			applyStableLayout(graph, snapshot, [], {
 				mode: 'graph',
 				networkLayout: 'multilevel-stress',
 				forceLayout,
-				graphSpacing: 1,
+				graphSpacing,
 				graphForceSettings: DEFAULT_GRAPH_FORCE_SETTINGS,
 				flowEdgeStyle: 'straight',
 				flowDirection: 'LR',
@@ -123,9 +138,18 @@ describe('stable layout orchestration', () => {
 				graph.mergeNodeAttributes(id, { x: 900, y: -200 });
 				snapshot.positions.set(id, { x: 900, y: -200 });
 			});
+			solver.mockClear();
 			await solve(forceLayout);
+			expect(solver.mock.calls.length > 0).toBe(forceLayout);
 			expect(snapshot.positions).toEqual(baseline);
 		}
+		await solve(false, 2);
+		expect(solver).toHaveBeenCalled();
+		solver.mockClear();
+		graph.setEdgeAttribute('A-to-B', 'hidden', true);
+		await solve(false, 2);
+		expect(solver).toHaveBeenCalled();
+		solver.mockRestore();
 	});
 
 	it('keys layout snapshots by mode-specific layout inputs', () => {

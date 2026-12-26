@@ -1,5 +1,12 @@
 import { createDeterministicForceGraph } from '@/layouts/deterministic-force-graph';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
+import defaults from 'graphology-layout-forceatlas2/defaults.js';
+import {
+	assignLayoutChanges,
+	graphToByteArrays,
+	validateSettings,
+} from 'graphology-layout-forceatlas2/helpers.js';
+import iterate from 'graphology-layout-forceatlas2/iterate.js';
 import ForceAtlas2LayoutSupervisor from 'graphology-layout-forceatlas2/worker';
 import type {
 	RuntimeEdgeAttributes,
@@ -39,25 +46,27 @@ export class ForceAtlasLayout implements LayoutEngine {
 		private readonly options: {
 			stable?: boolean;
 			iterations?: number;
+			yieldControl?: () => Promise<void>;
 		} = {},
 	) {}
 
 	async apply(graph: RuntimeGraph): Promise<void> {
 		if (this.options.stable) {
+			if (this.isStale()) return;
 			const working = createDeterministicForceGraph(graph);
 			const groups = new Map(
 				[...this.groupByNode].sort(([a], [b]) =>
 					a < b ? -1 : a > b ? 1 : 0,
 				),
 			);
-			// One fixed synchronous solve avoids worker timing and fallback histories.
+			// Keep a fixed solve independent of worker timing and fallback histories.
 			await new ForceAtlasLayout(
 				this.spacing,
 				this.forceSettings,
 				groups,
 				false,
 				this.isStale,
-				{ iterations: 250 },
+				{ iterations: 250, yieldControl: this.options.yieldControl },
 			).apply(working);
 			if (this.isStale()) return;
 			working.forEachNode((id, { x, y }) =>
@@ -91,6 +100,19 @@ export class ForceAtlasLayout implements LayoutEngine {
 			this.spacing,
 			this.forceSettings,
 		);
+		const solveLocally = async (): Promise<void> => {
+			if (layoutGraph.order < 200) {
+				forceAtlas2.assign(layoutGraph, { iterations, settings });
+				return;
+			}
+			await assignForceAtlasInSlices(
+				layoutGraph,
+				iterations,
+				settings,
+				this.isStale,
+				this.options.yieldControl,
+			);
+		};
 		if (
 			this.useWorker &&
 			layoutGraph.order >= 200 &&
@@ -106,10 +128,10 @@ export class ForceAtlasLayout implements LayoutEngine {
 				);
 			} catch {
 				if (this.isStale()) return;
-				forceAtlas2.assign(layoutGraph, { iterations, settings });
+				await solveLocally();
 			}
 		} else {
-			forceAtlas2.assign(layoutGraph, { iterations, settings });
+			await solveLocally();
 		}
 		if (this.isStale()) return;
 		if (layoutGraph !== graph) {
@@ -132,6 +154,39 @@ export class ForceAtlasLayout implements LayoutEngine {
 			this.forceSettings.linkDistance,
 		);
 	}
+}
+
+// Repeated assign() calls reset displacement and convergence state. Mirror
+// Graphology's synchronous loop with one pair of matrices across all slices.
+async function assignForceAtlasInSlices(
+	graph: RuntimeGraph,
+	iterations: number,
+	settings: ReturnType<typeof getForceAtlasSettings>,
+	isStale: () => boolean,
+	yieldControl = () =>
+		new Promise<void>((resolve) => window.setTimeout(resolve, 0)),
+): Promise<void> {
+	// Give the host a turn after graph preparation, before allocating the
+	// solver matrices. A stale layout must not start a new solve.
+	await yieldControl();
+	if (isStale()) return;
+	let deadline = performance.now() + 8;
+	const options = { ...defaults, ...settings };
+	const error = validateSettings(options);
+	if (error)
+		throw new Error('graphology-layout-forceatlas2: ' + error.message);
+	const { nodes, edges } = graphToByteArrays(graph, (_, { weight }) =>
+		typeof weight === 'number' && !Number.isNaN(weight) ? weight : 1,
+	);
+	for (let i = 0; i < iterations; i++) {
+		if ((i > 0 && i % 25 === 0) || performance.now() >= deadline) {
+			await yieldControl();
+			if (isStale()) return;
+			deadline = performance.now() + 8;
+		}
+		iterate(options, nodes, edges);
+	}
+	assignLayoutChanges(graph, nodes);
 }
 
 async function assignForceAtlasInWorker(

@@ -1,3 +1,4 @@
+import { GraphLayoutCache } from '@/layouts/graph-layout-cache';
 import { MultilevelStressLayout } from '@/layouts/multilevel-stress-layout';
 import { setsEqual } from '@/core/sets';
 import type {
@@ -118,7 +119,10 @@ export function createLayoutSnapshot(): LayoutSnapshot {
 	};
 }
 
+const graphCaches = new WeakMap<LayoutSnapshot, GraphLayoutCache>();
+
 export class LayoutSnapshotStore {
+	private readonly graphCache = new GraphLayoutCache();
 	private readonly snapshots = new Map<string, LayoutSnapshot>();
 
 	get(options: LayoutSnapshotKeyOptions): LayoutSnapshot {
@@ -127,6 +131,8 @@ export class LayoutSnapshotStore {
 		if (!snapshot) {
 			snapshot = createLayoutSnapshot();
 			this.snapshots.set(key, snapshot);
+			if (options.mode === 'graph')
+				graphCaches.set(snapshot, this.graphCache);
 		}
 
 		return snapshot;
@@ -391,26 +397,41 @@ async function applyGraphLayout({
 	firstLayout,
 	currentEdgeIds,
 }: StableLayoutContext): Promise<void> {
-	if (options.networkLayout === 'multilevel-stress') {
-		await new MultilevelStressLayout(
-			options.graphSpacing,
-			options.graphForceSettings.linkDistance,
-			options.groupByNode,
-			options.isStale,
-			options.yieldControl,
-			{ groups: options.groups },
-		).apply(graph);
-		if (options.isStale?.()) return;
-	} else if (options.stableLayout || firstLayout || options.forceLayout) {
-		await new ForceAtlasLayout(
-			options.graphSpacing,
-			options.graphForceSettings,
-			options.groupByNode,
-			options.useLayoutWorker,
-			options.isStale,
-			{ stable: options.stableLayout },
-		).apply(graph);
-		if (options.isStale?.()) return;
+	const stress = options.networkLayout === 'multilevel-stress';
+	let cache = graphCaches.get(snapshot);
+	if ((stress || options.stableLayout) && !cache) {
+		cache = new GraphLayoutCache();
+		graphCaches.set(snapshot, cache);
+	}
+	const key =
+		stress || options.stableLayout ? cache?.key(graph, options) : undefined;
+	const reused = !options.forceLayout && key && cache?.restore(graph, key);
+	if (!reused) {
+		if (stress) {
+			await new MultilevelStressLayout(
+				options.graphSpacing,
+				options.graphForceSettings.linkDistance,
+				options.groupByNode,
+				options.isStale,
+				options.yieldControl,
+				{ groups: options.groups },
+			).apply(graph);
+			if (options.isStale?.()) return;
+		} else if (options.stableLayout || firstLayout || options.forceLayout) {
+			await new ForceAtlasLayout(
+				options.graphSpacing,
+				options.graphForceSettings,
+				options.groupByNode,
+				options.useLayoutWorker,
+				options.isStale,
+				{
+					stable: options.stableLayout,
+					yieldControl: options.yieldControl,
+				},
+			).apply(graph);
+			if (options.isStale?.()) return;
+		}
+		if (key) cache?.save(graph, key);
 	}
 	snapshot.groupGeometries = createGraphGroupGeometries(
 		graph,

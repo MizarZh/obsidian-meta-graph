@@ -6,8 +6,6 @@ import { compactGraphGroups } from '@/layouts/graph-group-layout';
 
 type Point = [number, number];
 type Matrix = Float64Array[];
-const matrix = (n: number): Matrix =>
-	Array.from({ length: n }, () => new Float64Array(n));
 
 /** Browser port of the research multilevel-stress candidate: one greedy
  * coarsening, 180 coarse iterations, then 180 fine iterations anchored at 0.3.
@@ -50,9 +48,10 @@ export class MultilevelStressLayout implements LayoutEngine {
 		const neighbors = adjacency.map((set) =>
 			[...set].sort((a, b) => a - b),
 		);
-		const distance = matrix(n);
+		const distance: Matrix = [];
 		for (let i = 0; i < n; i++) {
-			const row = distance[i]!;
+			const row = new Float64Array(n);
+			distance.push(row);
 			row.fill(Infinity);
 			row[i] = 0;
 			const queue = [i];
@@ -84,6 +83,7 @@ export class MultilevelStressLayout implements LayoutEngine {
 		const remaining = new Set(ids.map((_, i) => i));
 		const clusters: number[][] = [];
 		for (let i = 0; i < n; i++) {
+			if (i % 16 === 0 && !(await this.checkpoint())) return;
 			if (!remaining.delete(i)) continue;
 			let best = -1,
 				score = -1;
@@ -103,14 +103,14 @@ export class MultilevelStressLayout implements LayoutEngine {
 				members.push(best);
 			}
 			clusters.push(members);
-			if (i % 16 === 0 && !(await this.checkpoint())) return;
 		}
-		const coarse = matrix(clusters.length);
+		const coarse: Matrix = [];
 		const initial: Point[] = clusters.map((members) => [
 			members.reduce((sum, i) => sum + seeds[i]![0], 0) / members.length,
 			members.reduce((sum, i) => sum + seeds[i]![1], 0) / members.length,
 		]);
 		for (let a = 0; a < clusters.length; a++) {
+			coarse.push(new Float64Array(clusters.length));
 			for (let b = 0; b < clusters.length; b++) {
 				let minimum = Infinity;
 				for (const i of clusters[a]!)
@@ -192,19 +192,20 @@ export class MultilevelStressLayout implements LayoutEngine {
 		strength: number,
 	): Promise<Point[] | undefined> {
 		const n = distance.length;
-		const weights = matrix(n),
-			ideal = matrix(n),
-			lower = matrix(n);
+		// Each distance matrix is consumed once. Reuse it for the weighted
+		// distances instead of allocating two more dense matrices per level.
+		const weighted = distance;
+		const lower: Matrix = [];
 		for (let i = 0; i < n; i++) {
+			lower.push(new Float64Array(i + 1));
 			let diagonal = strength;
 			for (let j = 0; j < n; j++) {
 				const d = Number.isFinite(distance[i]![j])
 					? distance[i]![j]!
 					: 12;
 				const w = i === j ? 0 : 1 / Math.max(d, 1) ** 2;
-				ideal[i]![j] = d;
-				weights[i]![j] = w;
-				lower[i]![j] = 1 / n - w;
+				weighted[i]![j] = w * d;
+				if (j < i) lower[i]![j] = 1 / n - w;
 				diagonal += w;
 			}
 			lower[i]![i] = diagonal + 1 / n;
@@ -213,6 +214,8 @@ export class MultilevelStressLayout implements LayoutEngine {
 		// Cholesky solves the same SPD system as the reference's explicit inverse.
 		for (let i = 0; i < n; i++) {
 			for (let j = 0; j <= i; j++) {
+				if (j > 0 && j % 256 === 0 && !(await this.checkpoint()))
+					return;
 				let value = lower[i]![j]!;
 				for (let k = 0; k < j; k++)
 					value -= lower[i]![k]! * lower[j]![k]!;
@@ -238,8 +241,7 @@ export class MultilevelStressLayout implements LayoutEngine {
 					const dx = x[i]![0] - x[j]![0],
 						dy = x[i]![1] - x[j]![1];
 					const ratio =
-						(weights[i]![j]! * ideal[i]![j]!) /
-						Math.max(Math.hypot(dx, dy), 1e-9);
+						weighted[i]![j]! / Math.max(Math.hypot(dx, dy), 1e-9);
 					rhs[i]![0] += ratio * dx;
 					rhs[i]![1] += ratio * dy;
 					rhs[j]![0] -= ratio * dx;
@@ -254,6 +256,7 @@ export class MultilevelStressLayout implements LayoutEngine {
 				}
 				rhs[i]![0] /= lower[i]![i]!;
 				rhs[i]![1] /= lower[i]![i]!;
+				if (i % 32 === 0 && !(await this.checkpoint())) return;
 			}
 			for (let i = n - 1; i >= 0; i--) {
 				for (let j = i + 1; j < n; j++) {
@@ -262,6 +265,7 @@ export class MultilevelStressLayout implements LayoutEngine {
 				}
 				rhs[i]![0] /= lower[i]![i]!;
 				rhs[i]![1] /= lower[i]![i]!;
+				if (i % 32 === 0 && !(await this.checkpoint())) return;
 			}
 			x = rhs;
 		}

@@ -1,6 +1,7 @@
 import { createDeterministicForceGraph } from '@/layouts/deterministic-force-graph';
 import Graph from 'graphology';
-import { describe, expect, it } from 'vitest';
+import forceAtlas2 from 'graphology-layout-forceatlas2';
+import { describe, expect, it, vi } from 'vitest';
 import type {
 	RuntimeEdgeAttributes,
 	RuntimeGraph,
@@ -12,6 +13,82 @@ import {
 } from '@/layouts/force-layout';
 
 describe('ForceAtlasLayout', () => {
+	function largeGraph(): RuntimeGraph {
+		const graph = new Graph<RuntimeNodeAttributes, RuntimeEdgeAttributes>();
+		for (let i = 0; i < 200; i++) {
+			graph.addNode(String(i), node(i, -i));
+			if (i)
+				graph.addEdgeWithKey(String(i), String(i - 1), String(i), {
+					...edge(),
+					hidden: true,
+					...(i % 2 ? { weight: 2 } : {}),
+				});
+		}
+		return graph;
+	}
+
+	it('matches all 250 synchronous iterations exactly across yields', async ({
+		onTestFinished,
+	}) => {
+		vi.stubGlobal('window', { setTimeout });
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const graph = largeGraph();
+		const baseline = createDeterministicForceGraph(graph);
+		forceAtlas2.assign(baseline, {
+			iterations: 250,
+			settings: {
+				...forceAtlas2.inferSettings(baseline),
+				barnesHutOptimize: true,
+				barnesHutTheta: 0.5,
+				gravity: 1,
+				scalingRatio: 8,
+				edgeWeightInfluence: 1.5,
+				slowDown: 2.5,
+			},
+		});
+		let timerRan = false;
+		window.setTimeout(() => {
+			timerRan = true;
+		}, 0);
+		await new ForceAtlasLayout(1, undefined, undefined, true, undefined, {
+			stable: true,
+		}).apply(graph);
+		expect(timerRan).toBe(true);
+		graph.forEachNode((id, { x, y }) => {
+			expect({ x, y }).toEqual({
+				x: baseline.getNodeAttribute(id, 'x'),
+				y: baseline.getNodeAttribute(id, 'y'),
+			});
+		});
+	});
+
+	it.each([false, true])(
+		'cancels during iteration without publishing positions (stable=%s)',
+		async (stable) => {
+			const graph = largeGraph();
+			let yields = 0;
+			await new ForceAtlasLayout(
+				1,
+				undefined,
+				undefined,
+				false,
+				() => yields >= 2,
+				{
+					stable,
+					yieldControl: async () => {
+						yields++;
+					},
+				},
+			).apply(graph);
+			expect(yields).toBe(2);
+			graph.forEachNode((id, { x, y }) => {
+				expect([x, y]).toEqual([Number(id), -Number(id)]);
+			});
+		},
+	);
+
 	it('reproduces stable positions across input order, dragging and worker preference', async () => {
 		const make = (reverse: boolean): RuntimeGraph => {
 			const graph = new Graph<
