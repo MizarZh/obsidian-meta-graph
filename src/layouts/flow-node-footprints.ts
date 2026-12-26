@@ -1,3 +1,4 @@
+import { truncateLabel, wrapFlowLabel } from '@/graph/label-text';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import type { LabelPosition } from '@/core/types';
 import { FLOW_GROUP_TITLE_RESERVE_SCALE } from '@/layouts/flow-group-frame';
@@ -28,12 +29,22 @@ export function createFlowNodeFootprints(
 	graph: RuntimeGraph,
 	labelSize: number,
 	labelOffset: number,
-	measure: (text: string) => number,
+	measureText: (text: string) => number,
 	position: LabelPosition = 'right',
 	scaleLabelsWithZoom = false,
 	reserveLabels = true,
+	labelMaxWidth?: number,
 ): Map<string, FlowNodeFootprint> {
 	const footprints = new Map<string, FlowNodeFootprint>();
+	// Wrapping scores individual characters. Reuse widths for this font and solve.
+	const widths = new Map<string, number>();
+	const measure = (text: string): number => {
+		const cached = widths.get(text);
+		if (cached !== undefined) return cached;
+		const width = measureText(text);
+		widths.set(text, width);
+		return width;
+	};
 	graph.forEachNode((id, node) => {
 		if (node.isBend || node.hidden) return;
 		const radius = Math.max(0, node.size) + 4;
@@ -42,13 +53,22 @@ export function createFlowNodeFootprints(
 			? 1 / Math.sqrt(FLOW_GROUP_TITLE_RESERVE_SCALE)
 			: 1 / FLOW_GROUP_TITLE_RESERVE_SCALE;
 		const gap =
-			(Math.abs(labelOffset) + 6) / FLOW_GROUP_TITLE_RESERVE_SCALE;
+			(Math.max(0, labelOffset * labelSize * 0.5) + 6) /
+			FLOW_GROUP_TITLE_RESERVE_SCALE;
+		const lines = !hasLabel
+			? []
+			: labelMaxWidth === 0
+				? wrapFlowLabel(node.label, measure, labelSize)
+				: [truncateLabel(node.label, labelMaxWidth ?? 0, measure)];
 		const width = hasLabel
-			? measure(node.label) * textScale +
+			? Math.max(0, ...lines.map(measure)) * textScale +
 				8 / FLOW_GROUP_TITLE_RESERVE_SCALE
 			: 0;
 		const height = hasLabel
-			? labelSize * textScale + 8 / FLOW_GROUP_TITLE_RESERVE_SCALE
+			? labelSize *
+					(lines.length > 1 ? lines.length * 1.2 : 1) *
+					textScale +
+				8 / FLOW_GROUP_TITLE_RESERVE_SCALE
 			: 0;
 		let halfWidth = radius,
 			halfHeight = radius;

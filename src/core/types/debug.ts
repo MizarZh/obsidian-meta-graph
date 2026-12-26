@@ -40,6 +40,8 @@ export interface RendererDebugState {
 			target: string;
 			type: string;
 			hidden: boolean;
+			mergedInto?: string;
+			mergedReverse?: string;
 		}>;
 	};
 	error?: string;

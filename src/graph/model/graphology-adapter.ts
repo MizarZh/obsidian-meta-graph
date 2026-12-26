@@ -30,6 +30,7 @@ export interface GraphPosition {
 export type FlowRouteKind = 'orthogonal' | 'rounded' | 'curve';
 
 export interface RuntimeNodeAttributes {
+	flowLabel?: boolean;
 	flowTextBox?: import('@/graph/flow-text-box').FlowTextBox;
 	label: string;
 	kind?: KnowledgeNodeKind;
@@ -57,6 +58,9 @@ export interface RuntimeNodeAttributes {
 }
 
 export interface RuntimeEdgeAttributes {
+	/** Display-only pairing. Both directed records stay in the runtime graph. */
+	mergedInto?: string;
+	mergedReverse?: string;
 	flowTextBoxEdge?: boolean;
 	relation: RelationType;
 	sourcePath?: string;
@@ -102,7 +106,7 @@ export interface RuntimeEdgeAttributes {
 export type RuntimeGraph = Graph<
 	RuntimeNodeAttributes,
 	RuntimeEdgeAttributes,
-	{ traceActive?: boolean }
+	{ traceActive?: boolean; mergeReciprocalEdges?: boolean }
 >;
 
 export class GraphologyAdapter {
@@ -164,11 +168,12 @@ export class GraphologyAdapter {
 	fromProjection(
 		projection: GraphProjection,
 		positions: ReadonlyMap<string, GraphPosition> = new Map(),
+		mergeReciprocalEdges = false,
 	): RuntimeGraph {
 		const graph = new Graph<
 			RuntimeNodeAttributes,
 			RuntimeEdgeAttributes,
-			Record<string, never>
+			{ traceActive?: boolean; mergeReciprocalEdges?: boolean }
 		>({ multi: true, type: 'mixed' });
 		const initialPositionIndex = createInitialPositionIndex(projection);
 
@@ -269,6 +274,8 @@ export class GraphologyAdapter {
 			}
 		}
 
+		if (mergeReciprocalEdges)
+			graph.setAttribute('mergeReciprocalEdges', true);
 		assignParallelEdgeLanes(graph);
 
 		return graph;

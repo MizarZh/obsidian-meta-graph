@@ -19,6 +19,12 @@ export function serializeRuntimeGraph(
 			target,
 			type: attributes.type,
 			hidden: attributes.hidden,
+			...(attributes.mergedInto
+				? { mergedInto: attributes.mergedInto }
+				: {}),
+			...(attributes.mergedReverse
+				? { mergedReverse: attributes.mergedReverse }
+				: {}),
 		})),
 	};
 }

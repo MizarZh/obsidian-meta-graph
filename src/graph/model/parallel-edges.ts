@@ -28,6 +28,7 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 	});
 	const groups = new Map<string, VisibleParallelEdgeRecord[]>();
 	const changed: string[] = [];
+	const merge = graph.getAttribute('mergeReciprocalEdges');
 	for (const edge of logicalEdges.values()) {
 		const [source, target] = canonicalPair(edge.source, edge.target);
 		const key = `${source}\u0000${target}`;
@@ -46,14 +47,35 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 	for (const [key, group] of groups) {
 		const [source] = key.split('\u0000');
 		group.sort(compareParallelEdges);
-		for (const [index, edge] of group.entries()) {
+		const pairs =
+			merge && group.length > 1
+				? reciprocalPairs(graph, group)
+				: undefined;
+		const count = group.length - (pairs?.size ?? 0);
+		const folded = pairs?.size ? new Set(pairs.values()) : undefined;
+		let index = 0;
+		for (const edge of group) {
+			if (folded?.has(edge)) continue;
+			const reverse = pairs?.get(edge);
+			const lane = index++ - (count - 1) / 2;
 			update(
 				edge.runtimeIds,
 				key,
-				index - (group.length - 1) / 2,
-				group.length,
+				lane,
+				count,
 				edge.source === source ? 1 : -1,
+				reverse?.id,
 			);
+			if (reverse)
+				update(
+					reverse.runtimeIds,
+					key,
+					lane,
+					count,
+					reverse.source === source ? 1 : -1,
+					undefined,
+					edge.id,
+				);
 		}
 	}
 	return changed;
@@ -64,6 +86,8 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 		lane: number,
 		count: number,
 		direction: 1 | -1,
+		mergedReverse?: string,
+		mergedInto?: string,
 	) {
 		for (const id of ids) {
 			const attributes = graph.getEdgeAttributes(id);
@@ -71,6 +95,8 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 				attributes.parallelGroupKey === key &&
 				attributes.parallelLane === lane &&
 				attributes.parallelCount === count &&
+				attributes.mergedReverse === mergedReverse &&
+				attributes.mergedInto === mergedInto &&
 				attributes.parallelDirection === direction
 			)
 				continue;
@@ -80,10 +106,63 @@ export function assignParallelEdgeLanes(graph: RuntimeGraph): string[] {
 				parallelLane: lane,
 				parallelCount: count,
 				parallelDirection: direction,
+				mergedReverse,
+				mergedInto,
 			});
 			changed.push(id);
 		}
 	}
+}
+
+// Match only unambiguous semantic inverses. Never hide distinct paint or labels.
+function reciprocalPairs(
+	graph: RuntimeGraph,
+	group: VisibleParallelEdgeRecord[],
+) {
+	const pairs = new Map<
+		VisibleParallelEdgeRecord,
+		VisibleParallelEdgeRecord
+	>();
+	// There is normally one directed record per relation and endpoint pair.
+	// Leave ambiguous duplicates separate rather than choosing an arbitrary ID.
+	const byDirection = new Map<string, VisibleParallelEdgeRecord | null>();
+	for (const edge of group) {
+		if (
+			!edge.directed ||
+			edge.source === edge.target ||
+			edge.runtimeIds.length !== 1 ||
+			edge.runtimeIds[0] !== edge.id ||
+			graph.getEdgeAttribute(edge.id, 'semantic') === false
+		)
+			continue;
+		const key = (edge.source < edge.target ? '+' : '-') + edge.relation;
+		byDirection.set(key, byDirection.has(key) ? null : edge);
+	}
+	for (const [primary, secondary] of [
+		['+related', '-related'],
+		['+next', '-prerequisite'],
+		['-next', '+prerequisite'],
+	] as const) {
+		const edge = byDirection.get(primary);
+		const reverse = byDirection.get(secondary);
+		if (!edge || !reverse) continue;
+		const a = graph.getEdgeAttributes(edge.id),
+			b = graph.getEdgeAttributes(reverse.id);
+		if (
+			a.color === b.color &&
+			a.size === b.size &&
+			a.opacity === b.opacity &&
+			a.arrowSize === b.arrowSize &&
+			a.arrowStyle === b.arrowStyle &&
+			a.lineStyle === b.lineStyle &&
+			a.label === b.label &&
+			a.type === b.type &&
+			!a.logicalEdgeId &&
+			!b.logicalEdgeId
+		)
+			pairs.set(edge, reverse);
+	}
+	return pairs;
 }
 
 export interface ParallelEdgeRouteAttributes {
@@ -114,6 +193,14 @@ export function getCanonicalParallelLane(
 	attributes: ParallelEdgeRouteAttributes,
 ): number {
 	return getParallelLane(attributes) * (attributes.parallelDirection ?? 1);
+}
+
+/** G6 quadratic control offset, measured in the renderer's geometry units. */
+export function parallelCurveOffset(
+	attributes: ParallelEdgeRouteAttributes,
+	scale: number,
+): number {
+	return getCanonicalParallelLane(attributes) * 30 * scale;
 }
 
 function canonicalPair(source: string, target: string): [string, string] {

@@ -30,6 +30,42 @@ const palette: GraphPalette = {
 };
 
 describe('Flow relation placement', () => {
+	it('separates round nodes using the widest wrapped line in actual ELK output', async () => {
+		const graph = runtimeGraph([
+			edge('A-B', 'A.md', 'B.md', 'A.md', 'leads-to'),
+		]);
+		graph.forEachNode((id) =>
+			graph.setNodeAttribute(id, 'label', '长'.repeat(24)),
+		);
+		const footprints = createFlowNodeFootprints(
+			graph,
+			20,
+			0,
+			(text) => text.length * 20,
+			'center',
+			false,
+			true,
+			0,
+		);
+		expect(footprints.get('A.md')).toEqual({ width: 248, height: 56 });
+		await new ElkFlowLayout(
+			'straight',
+			'LR',
+			1,
+			1,
+			[],
+			[],
+			new Map(),
+			0,
+			footprints,
+		).apply(graph);
+		const separation = Math.abs(
+			graph.getNodeAttribute('A.md', 'x') -
+				graph.getNodeAttribute('B.md', 'x'),
+		);
+		expect(separation).toBeGreaterThanOrEqual(248);
+		expect(graph.getNodeAttribute('A.md', 'label')).toBe('长'.repeat(24));
+	});
 	it('keeps a short-title singleton group compact in actual ELK output', async () => {
 		const graph = runtimeGraph([
 			edge('A-B', 'A.md', 'B.md', 'A.md', 'leads-to'),
