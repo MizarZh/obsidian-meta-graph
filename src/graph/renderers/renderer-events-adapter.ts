@@ -2,13 +2,11 @@ import { bindCube3DEvents } from '@/graph/renderers/cube-3d/cube-3d-events';
 import type { Cube3DRenderer } from '@/graph/renderers/cube-3d/cube-3d-renderer';
 import { bindForce3DEvents } from '@/graph/renderers/force-3d/force-3d-events';
 import type { Force3DRenderer } from '@/graph/renderers/force-3d/force-3d-renderer';
-import { bindG6Events } from '@/graph/renderers/g6/g6-events';
 import type { GraphEventCallbacks } from '@/graph/renderers/renderer-events';
 import { bindGraphEvents } from '@/graph/renderers/sigma/sigma-events';
 import {
 	isCube3DRenderer,
 	isForce3DRenderer,
-	isG6Renderer,
 	isSigmaRenderer,
 	type GraphRenderer,
 	type PlanarRenderer,
@@ -34,10 +32,6 @@ export function bindRendererEvents(
 
 	if (isSigmaRenderer(renderer)) {
 		return bindGraphEvents(renderer, bindings.planar(renderer));
-	}
-
-	if (isG6Renderer(renderer)) {
-		return bindG6Events(renderer, bindings.planar(renderer));
 	}
 
 	return () => undefined;

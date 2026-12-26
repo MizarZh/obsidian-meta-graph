@@ -41,6 +41,23 @@ const forceWorkers = {
 	},
 };
 
+// Keep legacy sources testable without shipping them in the plugin.
+const excludeLegacyRenderer = {
+	name: 'exclude-legacy-renderer',
+	setup(build) {
+		build.onLoad(
+			{
+				filter: /[\\/](src[\\/]graph[\\/]renderers[\\/]g6|node_modules[\\/]@antv[\\/]g6)[\\/]/,
+			},
+			({ path }) => ({
+				errors: [
+					{ text: `Unexpected legacy renderer dependency: ${path}` },
+				],
+			}),
+		);
+	},
+};
+
 const context = await esbuild.context({
 	banner: {
 		js: banner,
@@ -50,7 +67,12 @@ const context = await esbuild.context({
 		'@': sourceRoot,
 	},
 	bundle: true,
-	plugins: [sveltePlugin(), forceWorkers, ...(prod ? [] : [localDeploy()])],
+	plugins: [
+		excludeLegacyRenderer,
+		sveltePlugin(),
+		forceWorkers,
+		...(prod ? [] : [localDeploy()]),
+	],
 	external: [
 		'obsidian',
 		'electron',

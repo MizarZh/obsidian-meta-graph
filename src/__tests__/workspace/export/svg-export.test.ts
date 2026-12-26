@@ -42,6 +42,7 @@ async function render(
 	merged = true,
 	flow = false,
 	maxWidth = 0,
+	renderer?: 'sigma' | 'g6',
 ) {
 	const elements: ElementStub[] = [];
 	vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
@@ -112,6 +113,10 @@ async function render(
 	});
 	const state = createWorkspaceState(200);
 	state.mode = flow ? 'flow' : 'graph';
+	if (renderer) {
+		state.renderer = renderer;
+		state.parallelEdgeStyle = 'straight';
+	}
 	state.forceLabels = true;
 	state.labelMaxWidth = maxWidth;
 	state.labelSize = 14;
@@ -145,6 +150,15 @@ async function render(
 }
 
 describe('SVG relationship and Flow labels', () => {
+	it('uses Sigma straight routes for legacy chart preferences', async () => {
+		const paths = async (kind: 'sigma' | 'g6') =>
+			(await render('related', false, false, 0, kind))
+				.filter((e) => e.tag === 'path' && e.attributes.d)
+				.map((e) => e.attributes.d);
+		const sigma = await paths('sigma');
+		expect(sigma.length).toBeGreaterThan(0);
+		expect(await paths('g6')).toEqual(sigma);
+	});
 	it.each([
 		['related', 2],
 		['next', 1],

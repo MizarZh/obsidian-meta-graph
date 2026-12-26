@@ -276,9 +276,15 @@ describe('Meta Graph v2 persistence', () => {
 
 			const parsed = parsePersistedMetaGraphDocumentV2(saved, 200, 1.5);
 			expect(parsed.document.charts[0]?.renderer).toBe('g6');
-			expect(
-				createWorkspaceState(200, 1.5, parsed.document).renderer,
-			).toBe('g6');
+			const restored = createWorkspaceState(200, 1.5, parsed.document);
+			expect(restored.renderer).toBe('g6');
+			const edited = serializeWorkspaceStateV2(
+				{ ...restored, labelSize: restored.labelSize + 1 },
+				parsed.persistence,
+			);
+			expect(edited.charts[0]?.extensions).toEqual(
+				saved.charts[0]?.extensions,
+			);
 
 			const sigmaState = createWorkspaceState(200, 1.5, parsed.document);
 			const sigmaChart = sigmaState.charts[0];

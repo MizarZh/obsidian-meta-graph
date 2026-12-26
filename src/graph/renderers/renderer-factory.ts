@@ -2,7 +2,6 @@ import type { GraphRenderer } from '@/graph/renderers/renderer-capabilities';
 import type {
 	Cube3DRendererOptions,
 	Force3DRendererOptions,
-	G6RendererOptions,
 	GraphRendererOptions,
 	RendererBaseOptions,
 	SigmaRendererOptions,
@@ -36,17 +35,6 @@ export async function createGraphRenderer(
 			enableForceLayout: options.enableForceLayout,
 		};
 		return Cube3DRenderer.create(cubeOptions);
-	}
-
-	if (options.kind === 'g6') {
-		const { G6Renderer } = await import('@/graph/renderers/g6/g6-renderer');
-		if (options.isStale()) return undefined;
-		const g6Options: G6RendererOptions = {
-			...readRendererBaseOptions(options),
-			scaleLabelsWithZoom: options.scaleLabelsWithZoom,
-			edgeRoutes: options.edgeRoutes,
-		};
-		return G6Renderer.create(g6Options);
 	}
 
 	const { SigmaRenderer } =

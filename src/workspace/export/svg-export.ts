@@ -17,9 +17,9 @@ import {
 } from '@/graph/renderers/planar-viewport-scale';
 import { resolveThreeLabelStyle } from '@/graph/renderers/renderer-label-style';
 import {
-	createG6LabelVisibilityIndex,
-	resolveG6LabelVisibilityFromIndex,
-} from '@/graph/renderers/g6/g6-data';
+	createPlanarLabelVisibilityIndex,
+	resolvePlanarLabelVisibilityFromIndex,
+} from '@/graph/renderers/planar-label-visibility';
 import {
 	getCanonicalParallelLane,
 	parallelCurveOffset,
@@ -83,8 +83,8 @@ export async function createSvgExport(input: {
 		(state.scaleLabelsWithZoom
 			? getPlanarLabelVisualScale(renderer.getZoomLevel())
 			: 1);
-	const visibility = resolveG6LabelVisibilityFromIndex(
-		createG6LabelVisibilityIndex(graph),
+	const visibility = resolvePlanarLabelVisibilityFromIndex(
+		createPlanarLabelVisibilityIndex(graph),
 		state,
 	);
 	const radius = (id: string) =>
@@ -156,9 +156,7 @@ export async function createSvgExport(input: {
 				end = project(graph.getNodeAttributes(edge.target));
 			const lane = getCanonicalParallelLane(a) * metrics.laneStep;
 			const routed =
-				state.mode === 'graph' &&
-				(state.renderer === 'g6' ||
-					state.parallelEdgeStyle !== 'straight')
+				state.mode === 'graph' && state.parallelEdgeStyle !== 'straight'
 					? createParallelCurveRoute(
 							start,
 							end,

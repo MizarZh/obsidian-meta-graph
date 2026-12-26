@@ -1,0 +1,46 @@
+.knowledge-workspace-g6-group-layer {
+	overflow: hidden;
+}
+
+/* Visible Group graphics live in G6's background scene. This SVG only keeps
+   native pointer targets for manual Group movement and resizing. */
+.knowledge-workspace-g6-group-interaction-layer
+	.knowledge-workspace-g6-svg-title-background,
+.knowledge-workspace-g6-group-interaction-layer
+	.knowledge-workspace-g6-svg-resize {
+	opacity: 0;
+}
+
+.knowledge-workspace-g6-svg-title {
+	pointer-events: none;
+}
+
+.knowledge-workspace-g6-svg-title.interactive {
+	cursor: move;
+	pointer-events: auto;
+}
+
+.knowledge-workspace-g6-svg-title-background {
+	fill: transparent;
+	pointer-events: all;
+}
+
+.knowledge-workspace-g6-svg-resize {
+	display: none;
+	fill: transparent;
+	pointer-events: auto;
+}
+
+.knowledge-workspace-g6-svg-region.selected .knowledge-workspace-g6-svg-resize {
+	display: block;
+}
+
+.knowledge-workspace-g6-svg-resize.resize-top-left,
+.knowledge-workspace-g6-svg-resize.resize-bottom-right {
+	cursor: nwse-resize;
+}
+
+.knowledge-workspace-g6-svg-resize.resize-top-right,
+.knowledge-workspace-g6-svg-resize.resize-bottom-left {
+	cursor: nesw-resize;
+}

@@ -1,4 +1,4 @@
-import { DEFAULT_LABEL_DENSITY } from '@/workspace/meta-graph/constants';
+import type { PlanarLabelVisibility as G6LabelVisibility } from '@/graph/renderers/planar-label-visibility';
 import type { EdgeData, GraphData, NodeData } from '@antv/g6';
 import type {
 	RuntimeEdgeAttributes,
@@ -51,23 +51,14 @@ export interface G6StylePatch {
 	>;
 }
 
-export interface G6LabelVisibilityOptions {
-	labelDensity: number;
-	forceLabels: boolean;
-	nodeCapacity?: number;
-}
-
-export interface G6LabelVisibility {
-	nodeIds: ReadonlySet<string>;
-	edgeIds: ReadonlySet<string>;
-}
-
-export interface G6LabelVisibilityIndex {
-	nodeIdsByPriority: readonly string[];
-	textBoxNodeIds?: readonly string[];
-	edgeIds: readonly string[];
-	forcedEdgeIds: readonly string[];
-}
+export {
+	type PlanarLabelVisibilityOptions as G6LabelVisibilityOptions,
+	type PlanarLabelVisibility as G6LabelVisibility,
+	type PlanarLabelVisibilityIndex as G6LabelVisibilityIndex,
+	resolvePlanarLabelVisibility as resolveG6LabelVisibility,
+	createPlanarLabelVisibilityIndex as createG6LabelVisibilityIndex,
+	resolvePlanarLabelVisibilityFromIndex as resolveG6LabelVisibilityFromIndex,
+} from '@/graph/renderers/planar-label-visibility';
 
 export function isG6RenderedNode(
 	attributes: RuntimeNodeAttributes,
@@ -495,90 +486,6 @@ export function resolveG6ParallelEdgeStyle(
 }
 
 /** Chooses a stable, monotonic label budget without a collision pass. */
-export function resolveG6LabelVisibility(
-	graph: RuntimeGraph,
-	options: G6LabelVisibilityOptions,
-): G6LabelVisibility {
-	return resolveG6LabelVisibilityFromIndex(
-		createG6LabelVisibilityIndex(graph),
-		options,
-	);
-}
-
-export function createG6LabelVisibilityIndex(
-	graph: RuntimeGraph,
-): G6LabelVisibilityIndex {
-	const edgeIds: string[] = [];
-	const forcedEdgeIds: string[] = [];
-	graph.forEachEdge((edgeId, attributes) => {
-		if (attributes.hidden || !attributes.label) return;
-		edgeIds.push(edgeId);
-		if (attributes.forceLabel) forcedEdgeIds.push(edgeId);
-	});
-	return {
-		textBoxNodeIds: graph.filterNodes(
-			(_id, node) => !!node.flowTextBox && !node.hidden && !node.isBend,
-		),
-		nodeIdsByPriority: graph
-			.mapNodes((nodeId, attributes) => ({
-				id: nodeId,
-				attributes,
-				degree: graph.degree(nodeId),
-			}))
-			.filter(
-				({ attributes }) =>
-					!attributes.hidden &&
-					!attributes.isBend &&
-					Boolean(attributes.label),
-			)
-			.sort((left, right) => {
-				if (
-					Boolean(left.attributes.isPrimary) !==
-					Boolean(right.attributes.isPrimary)
-				) {
-					return left.attributes.isPrimary ? -1 : 1;
-				}
-				if (left.attributes.size !== right.attributes.size) {
-					return right.attributes.size - left.attributes.size;
-				}
-				if (left.degree !== right.degree)
-					return right.degree - left.degree;
-				return left.id.localeCompare(right.id);
-			})
-			.map(({ id }) => id),
-		edgeIds,
-		forcedEdgeIds,
-	};
-}
-
-export function resolveG6LabelVisibilityFromIndex(
-	index: G6LabelVisibilityIndex,
-	options: G6LabelVisibilityOptions,
-): G6LabelVisibility {
-	const density = Math.min(1, Math.max(0, finiteOr(options.labelDensity, 1)));
-	const candidates = index.nodeIdsByPriority;
-	const capacity = Number.isFinite(options.nodeCapacity)
-		? Math.max(0, Math.floor(options.nodeCapacity ?? 0))
-		: candidates.length;
-	// Let collision detection decide which titles fit in small neighborhoods.
-	// Keep explicit lower densities (including zero) and hard budgets intact.
-	const candidateDensity =
-		candidates.length <= 12 && density >= DEFAULT_LABEL_DENSITY
-			? 1
-			: density;
-	const nodeBudget = options.forceLabels
-		? candidates.length
-		: Math.min(Math.ceil(candidates.length * candidateDensity), capacity);
-	const nodeIds = new Set([
-		...candidates.slice(0, nodeBudget),
-		...(index.textBoxNodeIds ?? []),
-	]);
-	const edgeIds = new Set(
-		options.forceLabels ? index.edgeIds : index.forcedEdgeIds,
-	);
-	return { nodeIds, edgeIds };
-}
-
 function toG6NodeData(
 	nodeId: string,
 	attributes: RuntimeNodeAttributes,
@@ -662,10 +569,4 @@ function normalizeOpacity(value: number | undefined): number {
 	const opacity =
 		typeof value === 'number' && Number.isFinite(value) ? value : 1;
 	return Math.min(1, Math.max(0, opacity));
-}
-
-function finiteOr(value: number | undefined, fallback: number): number {
-	return typeof value === 'number' && Number.isFinite(value)
-		? value
-		: fallback;
 }

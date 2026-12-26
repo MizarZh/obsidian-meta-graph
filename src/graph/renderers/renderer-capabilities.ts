@@ -1,8 +1,4 @@
-import {
-	supportsPlanarRenderer,
-	type PlanarRendererKind,
-	type ViewMode,
-} from '@/core/types';
+import { type PlanarRendererKind, type ViewMode } from '@/core/types';
 import type { Cube3DRenderer } from '@/graph/renderers/cube-3d/cube-3d-renderer';
 import type { Force3DRenderer } from '@/graph/renderers/force-3d/force-3d-renderer';
 import type { PlanarRenderer } from '@/graph/renderers/renderer-contracts';
@@ -90,9 +86,8 @@ export function getModeCapabilities(mode: ViewMode): ModeCapabilities {
 
 export function getRendererKindForMode(
 	mode: ViewMode,
-	graphRenderer: PlanarRendererKind = 'sigma',
+	_preference?: PlanarRendererKind,
 ): RendererKind {
-	return supportsPlanarRenderer(mode)
-		? graphRenderer
-		: getModeCapabilities(mode).rendererKind;
+	// Legacy chart preferences remain in the document for round trips.
+	return getModeCapabilities(mode).rendererKind;
 }

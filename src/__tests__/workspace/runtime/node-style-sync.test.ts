@@ -63,11 +63,11 @@ function setup() {
 
 describe('graph node style synchronization', () => {
 	it.each(['sigma', 'g6'] as const)(
-		'routes only paint changes to %s through the workspace coordinator',
-		(kind) => {
+		'routes paint-only changes to Sigma with a saved %s preference',
+		(preference) => {
 			const state = {
 				...createWorkspaceState(200),
-				renderer: kind,
+				renderer: preference,
 				projection,
 			};
 			const runtimeGraph = createWorkspaceRuntimeGraph(
@@ -80,7 +80,7 @@ describe('graph node style synchronization', () => {
 			const rebuild = vi.fn(async () => {});
 			const lifecycle = {
 				renderer: {
-					capabilities: { kind },
+					capabilities: { kind: 'sigma' },
 					runtimeGraph,
 					refreshGraphStyles,
 				},

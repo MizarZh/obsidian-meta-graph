@@ -1,6 +1,5 @@
 import type { Cube3DRenderer } from '@/graph/renderers/cube-3d/cube-3d-renderer';
 import type { Force3DRenderer } from '@/graph/renderers/force-3d/force-3d-renderer';
-import type { G6Renderer } from '@/graph/renderers/g6/g6-renderer';
 import {
 	type GraphRenderer,
 	type RendererCapabilities,
@@ -54,8 +53,4 @@ export function isSigmaRenderer(
 	renderer: GraphRenderer,
 ): renderer is SigmaRenderer {
 	return getRendererKind(renderer) === 'sigma';
-}
-
-export function isG6Renderer(renderer: GraphRenderer): renderer is G6Renderer {
-	return getRendererKind(renderer) === 'g6';
 }

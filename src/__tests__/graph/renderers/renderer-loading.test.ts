@@ -119,7 +119,7 @@ describe('renderer loading boundary', () => {
 			] as const;
 			const specificKeys = {
 				sigma: ['parallelEdgeStyle', 'scaleLabelsWithZoom'],
-				g6: ['edgeRoutes', 'scaleLabelsWithZoom'],
+				g6: ['parallelEdgeStyle', 'scaleLabelsWithZoom'],
 				'force-3d': ['enableForceLayout'],
 				'cube-3d': [
 					'manualLayout',
@@ -130,7 +130,7 @@ describe('renderer loading boundary', () => {
 				],
 			} as const;
 			expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
-				kind,
+				kind === 'g6' ? 'sigma' : kind,
 				Object.fromEntries(
 					[...baseKeys, ...specificKeys[kind]].map((key) => [
 						key,
@@ -160,7 +160,6 @@ describe('renderer loading boundary', () => {
 			);
 			expect(adapter.getRendererKind(renderer)).toBe(kind);
 			expect(adapter.isSigmaRenderer(renderer)).toBe(kind === 'sigma');
-			expect(adapter.isG6Renderer(renderer)).toBe(kind === 'g6');
 			expect(adapter.isForce3DRenderer(renderer)).toBe(
 				kind === 'force-3d',
 			);
@@ -184,7 +183,7 @@ describe('renderer loading boundary', () => {
 	});
 
 	it.each(['sigma', 'g6', 'force-3d', 'cube-3d'] as const)(
-		'loads only %s and rechecks staleness after import',
+		'loads only the effective renderer for %s and rechecks staleness after import',
 		async (kind) => {
 			const { createGraphRenderer } =
 				await import('@/graph/renderers/renderer-factory');
@@ -197,15 +196,23 @@ describe('renderer loading boundary', () => {
 			expect(
 				await createGraphRenderer(options(kind, isStale)),
 			).toBeUndefined();
-			expect(mocks.loaded).toEqual([...previous, kind]);
+			expect(mocks.loaded).toEqual([
+				...previous,
+				kind === 'g6' ? 'sigma' : kind,
+			]);
 			expect(mocks.create).not.toHaveBeenCalled();
 			const renderer = await createGraphRenderer(options(kind));
-			expect(renderer?.capabilities.kind).toBe(kind);
+			expect(renderer?.capabilities.kind).toBe(
+				kind === 'g6' ? 'sigma' : kind,
+			);
 			expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
-				kind,
+				kind === 'g6' ? 'sigma' : kind,
 				expect.objectContaining({ labelSize: 14 }),
 			);
-			expect(mocks.loaded).toEqual([...previous, kind]);
+			expect(mocks.loaded).toEqual([
+				...previous,
+				kind === 'g6' ? 'sigma' : kind,
+			]);
 		},
 	);
 });
