@@ -9,8 +9,8 @@
 	import FlowRelationRules from '@/ui/filter-panel/FlowRelationRules.svelte';
 	import ObsidianButton from '@/ui/obsidian/ObsidianButton.svelte';
 	import { MAX_FLOW_CORNER_RADIUS } from '@/workspace/meta-graph-model';
-	import { supportsTimeline } from '@/graph/timeline';
-	import { supportsPlanarRenderer } from '@/core/types';
+	import { getChartTypeName } from '@/core/chart-types';
+	import type { SettingOption } from '@/ui/settings/types';
 	import type {
 		ArcDirection,
 		NodeBadgeSettings,
@@ -20,7 +20,6 @@
 		GraphQuery,
 		LayoutNodeSort,
 		LayoutSortDirection,
-		PlanarRendererKind,
 		ViewMode,
 	} from '@/core/types';
 
@@ -29,9 +28,6 @@
 		nodeBadges,
 		onNodeBadges,
 		mode,
-		renderer,
-		fadeDistance,
-		labelDensity,
 		cubeFaceOpacity,
 		mergeReciprocalEdges = false,
 		onMergeReciprocalEdges,
@@ -60,6 +56,8 @@
 		graphCenterForce,
 		graphRepelForce,
 		graphLinkForce,
+		graphDragLinkForce,
+		graphReturnForce,
 		graphLinkDistance,
 		flowLayerSpacing,
 		flowLaneSpacing,
@@ -72,8 +70,6 @@
 		onArcDirection,
 		onLayoutNodeSort,
 		onLayoutSortDirection,
-		onFadeDistance,
-		onLabelDensity,
 		onCubeFaceOpacity,
 		onCubeSize,
 		onCubeFreeCamera,
@@ -81,6 +77,8 @@
 		onGraphCenterForce,
 		onGraphRepelForce,
 		onGraphLinkForce,
+		onGraphDragLinkForce,
+		onGraphReturnForce,
 		onResetGraphForces,
 		onGraphLinkDistance,
 		onFlowLayerSpacing,
@@ -92,9 +90,6 @@
 		nodeBadges: NodeBadgeSettings;
 		onNodeBadges: (value: NodeBadgeSettings) => void;
 		mode: ViewMode;
-		renderer: PlanarRendererKind;
-		fadeDistance: number;
-		labelDensity: number;
 		cubeFaceOpacity: number;
 		mergeReciprocalEdges?: boolean;
 		onMergeReciprocalEdges: (value: boolean) => void;
@@ -125,6 +120,8 @@
 		graphCenterForce: number;
 		graphRepelForce: number;
 		graphLinkForce: number;
+		graphDragLinkForce: number;
+		graphReturnForce: number;
 		graphLinkDistance: number;
 		flowLayerSpacing: number;
 		flowLaneSpacing: number;
@@ -137,8 +134,6 @@
 		onArcDirection: (direction: ArcDirection) => void;
 		onLayoutNodeSort: (sort: LayoutNodeSort) => void;
 		onLayoutSortDirection: (direction: LayoutSortDirection) => void;
-		onFadeDistance: (value: number) => void;
-		onLabelDensity: (value: number) => void;
 		onCubeFaceOpacity: (value: number) => void;
 		onCubeSize: (value: number) => void;
 		onCubeFreeCamera: (value: boolean) => void;
@@ -146,6 +141,8 @@
 		onGraphCenterForce: (value: number) => void;
 		onGraphRepelForce: (value: number) => void;
 		onGraphLinkForce: (value: number) => void;
+		onGraphDragLinkForce: (value: number) => void;
+		onGraphReturnForce: (value: number) => void;
 		onResetGraphForces: () => void;
 		onGraphLinkDistance: (value: number) => void;
 		onFlowLayerSpacing: (spacing: number) => void;
@@ -159,7 +156,6 @@
 	let forcesOpen = $state(true);
 	let displayOpen = $state(true);
 	let flowDetailsOpen = $state(true);
-	let arcDetailsOpen = $state(true);
 	let sortOpen = $state(true);
 
 	type ModeSettingVisibility = {
@@ -169,7 +165,6 @@
 		flowLayout: boolean;
 		arcLayout: boolean;
 		sort: boolean;
-		sigmaDisplay: boolean;
 		cubeDisplay: boolean;
 	};
 
@@ -181,7 +176,6 @@
 			flowLayout: false,
 			arcLayout: false,
 			sort: false,
-			sigmaDisplay: true,
 			cubeDisplay: false,
 		},
 		'graph-3d': {
@@ -191,7 +185,6 @@
 			flowLayout: false,
 			arcLayout: false,
 			sort: false,
-			sigmaDisplay: false,
 			cubeDisplay: false,
 		},
 		cube: {
@@ -201,7 +194,6 @@
 			flowLayout: false,
 			arcLayout: false,
 			sort: false,
-			sigmaDisplay: false,
 			cubeDisplay: true,
 		},
 		free: {
@@ -211,7 +203,6 @@
 			flowLayout: false,
 			arcLayout: false,
 			sort: false,
-			sigmaDisplay: true,
 			cubeDisplay: false,
 		},
 		flow: {
@@ -221,7 +212,6 @@
 			flowLayout: true,
 			arcLayout: false,
 			sort: false,
-			sigmaDisplay: true,
 			cubeDisplay: false,
 		},
 		arc: {
@@ -231,7 +221,6 @@
 			flowLayout: false,
 			arcLayout: true,
 			sort: true,
-			sigmaDisplay: true,
 			cubeDisplay: false,
 		},
 		'hierarchical-edge-bundling': {
@@ -241,7 +230,6 @@
 			flowLayout: false,
 			arcLayout: false,
 			sort: true,
-			sigmaDisplay: true,
 			cubeDisplay: false,
 		},
 	};
@@ -273,23 +261,42 @@
 		{ value: 'asc', label: 'Ascending' },
 		{ value: 'desc', label: 'Descending' },
 	];
-	const ARC_DIRECTION_OPTIONS: Array<{
-		value: ArcDirection;
-		label: string;
-	}> = [
-		{ value: 'right', label: 'Right' },
-		{ value: 'left', label: 'Left' },
-		{ value: 'up', label: 'Up' },
-		{ value: 'down', label: 'Down' },
+	const ARC_DIRECTION_OPTIONS: SettingOption<ArcDirection>[] = [
+		{
+			value: 'right',
+			label: 'Right',
+			icon: 'arrow-right',
+			tooltip: 'Right',
+		},
+		{ value: 'left', label: 'Left', icon: 'arrow-left', tooltip: 'Left' },
+		{ value: 'up', label: 'Up', icon: 'arrow-up', tooltip: 'Up' },
+		{ value: 'down', label: 'Down', icon: 'arrow-down', tooltip: 'Down' },
 	];
-	const FLOW_DIRECTION_OPTIONS: Array<{
-		value: FlowDirection;
-		label: string;
-	}> = [
-		{ value: 'LR', label: 'LR' },
-		{ value: 'RL', label: 'RL' },
-		{ value: 'TD', label: 'TD' },
-		{ value: 'DT', label: 'DT' },
+	const FLOW_DIRECTION_OPTIONS: SettingOption<FlowDirection>[] = [
+		{
+			value: 'LR',
+			label: 'Left to right',
+			icon: 'arrow-right',
+			tooltip: 'Left to right',
+		},
+		{
+			value: 'RL',
+			label: 'Right to left',
+			icon: 'arrow-left',
+			tooltip: 'Right to left',
+		},
+		{
+			value: 'TD',
+			label: 'Top to bottom',
+			icon: 'arrow-down',
+			tooltip: 'Top to bottom',
+		},
+		{
+			value: 'DT',
+			label: 'Bottom to top',
+			icon: 'arrow-up',
+			tooltip: 'Bottom to top',
+		},
 	];
 	const FLOW_EDGE_STYLE_OPTIONS: Array<{
 		value: FlowEdgeStyle;
@@ -307,18 +314,227 @@
 	] as const;
 </script>
 
-<section>
-	<header><h3>Graph settings</h3></header>
+<section class="knowledge-workspace-view-settings">
+	<header><h3>{getChartTypeName(mode)} settings</h3></header>
 
+	{#if settingsVisibility.graphLayout}
+		<SettingsSection title="Layout" bind:open={layoutOpen}>
+			<DropdownSetting
+				label="Algorithm"
+				description={networkLayout === 'multilevel-stress'
+					? 'Experimental. Use a repeatable initial layout when no positions are saved.'
+					: ''}
+				value={networkLayout}
+				options={[
+					{ value: 'force-atlas', label: 'ForceAtlas2' },
+					{ value: 'multilevel-stress', label: 'Multilevel stress' },
+				]}
+				onChange={(value) =>
+					onNetworkLayout(
+						value === 'multilevel-stress' ? value : 'force-atlas',
+					)}
+			/>
+			{#if networkLayout === 'force-atlas'}
+				<ToggleSetting
+					label="Stable layout"
+					description="Experimental. Start from the same positions on each run."
+					value={stableLayout}
+					onChange={onStableLayout}
+				/>
+			{/if}
+			<ToggleSetting
+				label="Interactive forces"
+				description="Let nearby nodes follow as you drag."
+				value={enableForceLayout}
+				onChange={onEnableForceLayout}
+			/>
+		</SettingsSection>
+	{:else if settingsVisibility.graph3dLayout}
+		<SettingsSection title="Layout" bind:open={layoutOpen}>
+			<ToggleSetting
+				label="Drag nodes"
+				value={enableForceLayout}
+				onChange={onEnableForceLayout}
+			/>
+		</SettingsSection>
+	{/if}
+	{#if settingsVisibility.graphForces}
+		<SettingsSection title="Forces" bind:open={forcesOpen}>
+			{#snippet actions()}
+				<ObsidianButton
+					text="Reset"
+					tooltip="Reset forces and link distance"
+					ariaLabel="Reset forces and link distance"
+					onClick={onResetGraphForces}
+				/>
+			{/snippet}
+			<SliderSetting
+				label="Link distance"
+				value={graphLinkDistance}
+				min={50}
+				max={Math.max(800, graphLinkDistance)}
+				step={10}
+				format={(value) => `${Math.round(value)}`}
+				onChange={onGraphLinkDistance}
+				commitOnRelease={true}
+			/>
+			<SliderSetting
+				label="Center force"
+				tooltip="Higher values keep the graph more compact."
+				value={graphCenterForce}
+				min={0}
+				max={Math.max(5, graphCenterForce)}
+				step={0.05}
+				format={(value) => formatCompact(value, 2)}
+				onChange={onGraphCenterForce}
+				commitOnRelease={true}
+			/>
+			<SliderSetting
+				label="Repel force"
+				tooltip="Higher values spread nearby nodes apart. Start with link distance to adjust spacing."
+				value={graphRepelForce}
+				min={0}
+				max={Math.max(20, graphRepelForce)}
+				step={0.1}
+				format={(value) => formatCompact(value, 1)}
+				onChange={onGraphRepelForce}
+				commitOnRelease={true}
+			/>
+			<SliderSetting
+				label="Link force"
+				tooltip="Higher values make connected nodes respond more strongly when dragging."
+				value={graphLinkForce}
+				min={0}
+				max={Math.max(5, graphLinkForce)}
+				step={0.05}
+				format={(value) => formatCompact(value, 2)}
+				onChange={onGraphLinkForce}
+				commitOnRelease={true}
+			/>
+			{#if enableForceLayout}
+				<SliderSetting
+					label="Drag response"
+					tooltip="How strongly neighbors move while you drag a note."
+					value={graphDragLinkForce}
+					min={0}
+					max={Math.max(2, graphDragLinkForce)}
+					step={0.05}
+					format={(value) => formatCompact(value, 2)}
+					onChange={onGraphDragLinkForce}
+					commitOnRelease={true}
+				/>
+				<SliderSetting
+					label="Spring back"
+					tooltip="How strongly links pull a released note back toward its neighbors."
+					value={graphReturnForce}
+					min={0}
+					max={Math.max(2.5, graphReturnForce)}
+					step={0.05}
+					disabled={graphLinkForce === 0}
+					format={(value) => formatCompact(value, 2)}
+					onChange={onGraphReturnForce}
+					commitOnRelease={true}
+				/>
+			{/if}
+		</SettingsSection>
+	{/if}
+	{#if settingsVisibility.flowLayout}
+		<SettingsSection title="Layout" bind:open={layoutOpen}>
+			<DropdownSetting
+				label="Algorithm"
+				value={flowLayout}
+				options={[
+					{ value: 'elk', label: 'ELK' },
+					{
+						value: 'elk-interactive',
+						label: 'ELK fully interactive',
+					},
+				]}
+				description={flowLayout === 'elk-interactive'
+					? 'Experimental. Reuse earlier layouts in this session.'
+					: ''}
+				onChange={(value) =>
+					onFlowLayout(value === 'elk-interactive' ? value : 'elk')}
+			/>
+			<SegmentedSetting
+				label="Direction"
+				value={flowDirection}
+				options={FLOW_DIRECTION_OPTIONS}
+				onChange={onFlowDirection}
+			/>
+			<ToggleSetting
+				label="Text box nodes"
+				value={flowTextNodes}
+				description="Show each title in a box. Switch off to restore node shapes."
+				onChange={onFlowTextNodes}
+			/>
+			<SliderSetting
+				label="Layer spacing"
+				value={flowLayerSpacing}
+				min={0.25}
+				max={4}
+				step={0.25}
+				format={(value) => formatCompact(value, 2)}
+				onChange={onFlowLayerSpacing}
+				commitOnRelease={true}
+			/>
+			<SliderSetting
+				label="Lane spacing"
+				value={flowLaneSpacing}
+				min={0.25}
+				max={4}
+				step={0.25}
+				format={(value) => formatCompact(value, 2)}
+				onChange={onFlowLaneSpacing}
+				commitOnRelease={true}
+			/>
+		</SettingsSection>
+	{:else if settingsVisibility.arcLayout}
+		<SettingsSection title="Layout" bind:open={layoutOpen}>
+			<SegmentedSetting
+				label="Direction"
+				value={arcDirection}
+				options={ARC_DIRECTION_OPTIONS}
+				onChange={onArcDirection}
+			/>
+			<SliderSetting
+				label="Spacing"
+				value={arcSpacing}
+				min={0.25}
+				max={4}
+				step={0.25}
+				format={(value) => formatCompact(value, 2)}
+				onChange={onArcSpacing}
+				commitOnRelease={true}
+			/>
+		</SettingsSection>
+	{/if}
+	{#if settingsVisibility.sort}
+		<SettingsSection title="Sort" bind:open={sortOpen}>
+			<DropdownSetting
+				label="Sort by"
+				value={nodeSort}
+				options={NODE_SORT_OPTIONS}
+				onChange={(value) => onLayoutNodeSort(value as LayoutNodeSort)}
+			/>
+			<DropdownSetting
+				label="Order"
+				value={nodeSortDirection}
+				options={SORT_DIRECTION_OPTIONS}
+				onChange={(value) =>
+					onLayoutSortDirection(value as LayoutSortDirection)}
+			/>
+		</SettingsSection>
+	{/if}
 	{#if mode === 'graph' || mode === 'free'}
-		<SettingsSection title="Edges">
+		<SettingsSection title="Links">
 			<ToggleSetting
 				label="Merge reciprocal links"
-				description="Combine matching related links and next / prerequisite pairs with the same style."
+				description="Combine matching related links and next/prerequisite pairs that share a style."
 				value={mergeReciprocalEdges}
 				onChange={onMergeReciprocalEdges}
 			/>
-			{#if mode === 'graph' && renderer === 'sigma'}
+			{#if mode === 'graph'}
 				<SegmentedSetting
 					label="Parallel edges"
 					value={parallelEdgeStyle}
@@ -331,7 +547,36 @@
 			{/if}
 		</SettingsSection>
 	{/if}
-	<SettingsSection title="Query" bind:open={queryOpen}>
+	{#if mode === 'flow'}
+		<SettingsSection title="Links" bind:open={flowDetailsOpen}>
+			<DropdownSetting
+				label="Line style"
+				value={flowEdgeStyle}
+				options={FLOW_EDGE_STYLE_OPTIONS}
+				onChange={(value) => onFlowEdgeStyle(value as FlowEdgeStyle)}
+			/>
+			{#if flowEdgeStyle === 'orthogonal' || flowEdgeStyle === 'bundled'}
+				<SliderSetting
+					label="Corner radius"
+					value={flowCornerRadius}
+					min={0}
+					max={MAX_FLOW_CORNER_RADIUS}
+					step={1}
+					format={(value) => `${Math.round(value)}`}
+					onChange={onFlowCornerRadius}
+					commitOnRelease={true}
+				/>
+			{/if}
+			<FlowRelationRules
+				{app}
+				rules={flowRelationRules}
+				fields={flowRelationFieldSuggestions}
+				conflictCount={flowRelationConflictCount}
+				onChange={onFlowRelationRules}
+			/>
+		</SettingsSection>
+	{/if}
+	<SettingsSection title="Visible nodes and links" bind:open={queryOpen}>
 		<TextSetting
 			label="Max nodes"
 			type="number"
@@ -362,279 +607,39 @@
 			onChange={(value) => onChange({ showUnresolvedLinks: value })}
 		/>
 	</SettingsSection>
-	{#if settingsVisibility.graphLayout}
-		<SettingsSection title="Layout" bind:open={layoutOpen}>
-			<DropdownSetting
-				label="Algorithm"
-				description={networkLayout === 'multilevel-stress'
-					? 'Experimental: repeatable initial layout without saved positions.'
-					: ''}
-				value={networkLayout}
-				options={[
-					{ value: 'force-atlas', label: 'ForceAtlas2' },
-					{ value: 'multilevel-stress', label: 'Multilevel stress' },
-				]}
-				onChange={(value) =>
-					onNetworkLayout(
-						value === 'multilevel-stress' ? value : 'force-atlas',
-					)}
-			/>
-			{#if networkLayout === 'force-atlas'}
-				<ToggleSetting
-					label="Stable"
-					description="Experimental: starts ForceAtlas2 from fixed initial conditions."
-					value={stableLayout}
-					onChange={onStableLayout}
-				/>
-			{/if}
-			<ToggleSetting
-				label="Force layout"
-				description="Let the network settle naturally and pull nearby nodes along when dragging."
-				value={enableForceLayout}
-				onChange={onEnableForceLayout}
+	{#if settingsVisibility.cubeDisplay}
+		<SettingsSection title="Display" bind:open={displayOpen}>
+			<SegmentedSetting
+				label="Camera mode"
+				value={cubeFreeCamera ? 'free' : 'locked'}
+				options={CAMERA_MODE_OPTIONS}
+				onChange={(value) => onCubeFreeCamera(value === 'free')}
 			/>
 			<SliderSetting
-				label="Link distance"
-				value={graphLinkDistance}
-				min={50}
-				max={800}
+				label="Cube size"
+				value={cubeSize}
+				min={120}
+				max={320}
 				step={10}
 				format={(value) => `${Math.round(value)}`}
-				onChange={onGraphLinkDistance}
-				onCommit={onGraphLinkDistance}
+				onChange={onCubeSize}
+				onCommit={onCubeSize}
 			/>
-		</SettingsSection>
-	{:else if settingsVisibility.graph3dLayout}
-		<SettingsSection title="Layout" bind:open={layoutOpen}>
-			<ToggleSetting
-				label="Drag nodes"
-				value={enableForceLayout}
-				onChange={onEnableForceLayout}
-			/>
-		</SettingsSection>
-	{/if}
-	{#if settingsVisibility.graphForces}
-		<SettingsSection title="Forces" bind:open={forcesOpen}>
-			{#snippet actions()}
-				<ObsidianButton
-					text="Reset"
-					tooltip="Reset forces"
-					ariaLabel="Reset forces"
-					onClick={onResetGraphForces}
-				/>
-			{/snippet}
 			<SliderSetting
-				label="Center force"
-				tooltip="Higher values keep the graph more compact."
-				value={graphCenterForce}
-				min={0}
-				max={5}
+				label="Face opacity"
+				value={cubeFaceOpacity}
+				min={0.05}
+				max={1}
 				step={0.05}
-				format={(value) => formatCompact(value, 2)}
-				onChange={onGraphCenterForce}
-				onCommit={onGraphCenterForce}
-			/>
-			<SliderSetting
-				label="Repel force"
-				tooltip="Higher values spread nearby nodes apart. Start with link distance to adjust spacing."
-				value={graphRepelForce}
-				min={0}
-				max={20}
-				step={0.1}
-				format={(value) => formatCompact(value, 1)}
-				onChange={onGraphRepelForce}
-				onCommit={onGraphRepelForce}
-			/>
-			<SliderSetting
-				label="Link force"
-				tooltip="Higher values make connected nodes respond more strongly when dragging."
-				value={graphLinkForce}
-				min={0}
-				max={5}
-				step={0.05}
-				format={(value) => formatCompact(value, 2)}
-				onChange={onGraphLinkForce}
-				onCommit={onGraphLinkForce}
-			/>
-		</SettingsSection>
-	{/if}
-	{#if settingsVisibility.flowLayout}
-		<SettingsSection title="Layout" bind:open={layoutOpen}>
-			<ToggleSetting
-				label="Text box nodes (experimental)"
-				value={flowTextNodes}
-				description="Frame each name. Text and boxes scale together; original node shapes and sizes are preserved."
-				onChange={onFlowTextNodes}
-			/>
-			<DropdownSetting
-				label="Algorithm"
-				value={flowLayout}
-				options={[
-					{ value: 'elk', label: 'ELK' },
-					{
-						value: 'elk-interactive',
-						label: 'ELK fully interactive',
-					},
-				]}
-				description={flowLayout === 'elk-interactive'
-					? 'Experimental: reuses automatic layouts within this session.'
-					: ''}
-				onChange={(value) =>
-					onFlowLayout(value === 'elk-interactive' ? value : 'elk')}
-			/>
-			<SliderSetting
-				label="Layer spacing"
-				value={flowLayerSpacing}
-				min={0.25}
-				max={4}
-				step={0.25}
-				format={(value) => formatCompact(value, 2)}
-				onChange={onFlowLayerSpacing}
-				onCommit={onFlowLayerSpacing}
-			/>
-			<SliderSetting
-				label="Lane spacing"
-				value={flowLaneSpacing}
-				min={0.25}
-				max={4}
-				step={0.25}
-				format={(value) => formatCompact(value, 2)}
-				onChange={onFlowLaneSpacing}
-				onCommit={onFlowLaneSpacing}
-			/>
-		</SettingsSection>
-	{:else if settingsVisibility.arcLayout}
-		<SettingsSection title="Layout" bind:open={layoutOpen}>
-			<SliderSetting
-				label="Spacing"
-				value={arcSpacing}
-				min={0.25}
-				max={4}
-				step={0.25}
-				format={(value) => formatCompact(value, 2)}
-				onChange={onArcSpacing}
-				onCommit={onArcSpacing}
-			/>
-		</SettingsSection>
-	{/if}
-	{#if settingsVisibility.sort}
-		<SettingsSection title="Sort" bind:open={sortOpen}>
-			<DropdownSetting
-				label="Sort by"
-				value={nodeSort}
-				options={NODE_SORT_OPTIONS}
-				onChange={(value) => onLayoutNodeSort(value as LayoutNodeSort)}
-			/>
-			<DropdownSetting
-				label="Order"
-				value={nodeSortDirection}
-				options={SORT_DIRECTION_OPTIONS}
-				onChange={(value) =>
-					onLayoutSortDirection(value as LayoutSortDirection)}
-			/>
-		</SettingsSection>
-	{/if}
-	{#if settingsVisibility.sigmaDisplay || settingsVisibility.cubeDisplay}
-		<SettingsSection title="Display" bind:open={displayOpen}>
-			{#if settingsVisibility.sigmaDisplay}
-				<SliderSetting
-					label="Fade distance"
-					value={fadeDistance}
-					min={0.25}
-					max={4}
-					step={0.05}
-					format={(value) => formatCompact(value, 2)}
-					onChange={onFadeDistance}
-					onCommit={onFadeDistance}
-				/>
-				<SliderSetting
-					label="Label density"
-					value={labelDensity}
-					min={0}
-					max={1}
-					step={0.05}
-					format={(value) => `${Math.round(value * 100)}%`}
-					onChange={onLabelDensity}
-					onCommit={onLabelDensity}
-				/>
-			{/if}
-			{#if settingsVisibility.cubeDisplay}
-				<SegmentedSetting
-					label="Camera mode"
-					value={cubeFreeCamera ? 'free' : 'locked'}
-					options={CAMERA_MODE_OPTIONS}
-					onChange={(value) => onCubeFreeCamera(value === 'free')}
-				/>
-				<SliderSetting
-					label="Cube size"
-					value={cubeSize}
-					min={120}
-					max={320}
-					step={10}
-					format={(value) => `${Math.round(value)}`}
-					onChange={onCubeSize}
-					onCommit={onCubeSize}
-				/>
-				<SliderSetting
-					label="Face opacity"
-					value={cubeFaceOpacity}
-					min={0.05}
-					max={1}
-					step={0.05}
-					format={(value) => `${Math.round(value * 100)}%`}
-					onChange={onCubeFaceOpacity}
-					onCommit={onCubeFaceOpacity}
-				/>
-			{/if}
-		</SettingsSection>
-	{/if}
-	{#if mode === 'flow'}
-		<SettingsSection title="Flowchart details" bind:open={flowDetailsOpen}>
-			<SegmentedSetting
-				label="Direction"
-				value={flowDirection}
-				options={FLOW_DIRECTION_OPTIONS}
-				onChange={onFlowDirection}
-			/>
-			<DropdownSetting
-				label="Line"
-				value={flowEdgeStyle}
-				options={FLOW_EDGE_STYLE_OPTIONS}
-				onChange={(value) => onFlowEdgeStyle(value as FlowEdgeStyle)}
-			/>
-			{#if flowEdgeStyle === 'orthogonal' || flowEdgeStyle === 'bundled'}
-				<SliderSetting
-					label="Corner radius"
-					value={flowCornerRadius}
-					min={0}
-					max={MAX_FLOW_CORNER_RADIUS}
-					step={1}
-					format={(value) => `${Math.round(value)}`}
-					onChange={onFlowCornerRadius}
-					onCommit={onFlowCornerRadius}
-				/>
-			{/if}
-			<FlowRelationRules
-				{app}
-				rules={flowRelationRules}
-				fields={flowRelationFieldSuggestions}
-				conflictCount={flowRelationConflictCount}
-				onChange={onFlowRelationRules}
-			/>
-		</SettingsSection>
-	{:else if mode === 'arc'}
-		<SettingsSection title="Arc details" bind:open={arcDetailsOpen}>
-			<SegmentedSetting
-				label="Direction"
-				value={arcDirection}
-				options={ARC_DIRECTION_OPTIONS}
-				onChange={onArcDirection}
+				format={(value) => `${Math.round(value * 100)}%`}
+				onChange={onCubeFaceOpacity}
+				onCommit={onCubeFaceOpacity}
 			/>
 		</SettingsSection>
 	{/if}
 	<SettingsSection title="Node badges">
 		<ToggleSetting
-			label="Show"
+			label="Show badges"
 			value={nodeBadges.enabled}
 			onChange={(enabled) => onNodeBadges({ ...nodeBadges, enabled })}
 		/>

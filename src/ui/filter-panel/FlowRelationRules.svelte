@@ -111,10 +111,12 @@
 		/>
 	</div>
 	<span class="knowledge-workspace-rule-hint">
-		Linked note position relative to the current note.
+		{knownFields.length
+			? 'Place linked notes relative to the current note.'
+			: 'Add a connection field to set the placement of linked notes.'}
 	</span>
 	{#if conflictCount > 0}
-		<span class="knowledge-workspace-flow-relation-warning">
+		<span class="knowledge-workspace-flow-relation-warning" role="status">
 			{conflictCount} conflicting layout {conflictCount === 1
 				? 'constraint was'
 				: 'constraints were'} ignored.

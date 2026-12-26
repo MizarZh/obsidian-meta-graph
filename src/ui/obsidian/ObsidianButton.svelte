@@ -13,6 +13,7 @@
 		tooltip,
 		ariaLabel,
 		ariaExpanded,
+		ariaPressed,
 		role,
 		class: className = '',
 		onClick,
@@ -28,6 +29,7 @@
 		tooltip?: string;
 		ariaLabel?: string;
 		ariaExpanded?: boolean;
+		ariaPressed?: boolean;
 		role?: string;
 		class?: string;
 		onClick?: (event: MouseEvent) => void;
@@ -94,6 +96,9 @@
 			button.buttonEl.removeAttribute('aria-expanded');
 		else
 			button.buttonEl.setAttribute('aria-expanded', String(ariaExpanded));
+		if (ariaPressed === undefined)
+			button.buttonEl.removeAttribute('aria-pressed');
+		else button.buttonEl.setAttribute('aria-pressed', String(ariaPressed));
 		if (ariaLabel) {
 			button.buttonEl.setAttribute('aria-label', ariaLabel);
 		} else {

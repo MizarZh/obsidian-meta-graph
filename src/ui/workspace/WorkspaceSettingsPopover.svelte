@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { App } from 'obsidian';
 	import type { SettingsPanelMode } from '@/core/types';
+	import ObsidianButton from '@/ui/obsidian/ObsidianButton.svelte';
 	import FilterPanel from '@/ui/FilterPanel.svelte';
 	import GroupPanel from '@/ui/GroupPanel.svelte';
 	import type {
@@ -48,9 +49,21 @@
 ></div>
 <div
 	class="knowledge-workspace-settings-popover"
+	class:knowledge-workspace-settings-compact={settingsPanel === 'graph' ||
+		settingsPanel === 'overlays' ||
+		settingsPanel === 'text-style'}
+	role="dialog"
+	aria-label="View settings"
 	class:knowledge-workspace-style-settings={stylePanel}
 	style:--knowledge-workspace-settings-left={`${settingsPopoverLeft}px`}
 >
+	<ObsidianButton
+		icon="x"
+		class="knowledge-workspace-close-settings"
+		ariaLabel="Close settings"
+		tooltip="Close settings (Esc)"
+		onClick={onClose}
+	/>
 	{#if settingsPanel === 'groups'}
 		<GroupPanel
 			{groupEditorRequest}

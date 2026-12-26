@@ -17,6 +17,7 @@
 		layout = 'row',
 		format = (nextValue) => String(nextValue),
 		disabled = false,
+		commitOnRelease = false,
 		ariaLabel = tooltip ? `${label}. ${tooltip}` : label,
 		class: className = '',
 		onChange,
@@ -32,25 +33,40 @@
 		layout?: SettingLayout;
 		format?: NumericSettingFormatter;
 		disabled?: boolean;
+		commitOnRelease?: boolean;
 		ariaLabel?: string;
 		class?: string;
 		onChange: (value: number) => void;
 		onCommit?: (value: number) => void;
 	} = $props();
+	// Expensive layout sliders preview the value locally while dragging.
+	// A native change event commits one layout, including keyboard input.
+	let preview = $derived(value);
+	function update(next: number): void {
+		if (commitOnRelease) preview = next;
+		else onChange(next);
+	}
+
+	function commit(next: number): void {
+		if (commitOnRelease) {
+			preview = next;
+			if (next !== value) onChange(next);
+		} else onCommit?.(next);
+	}
 </script>
 
 <SettingRow {label} {description} {tooltip} {layout} class={className}>
 	<div class="knowledge-workspace-slider-value">
 		<ObsidianSlider
-			{value}
+			value={preview}
 			{min}
 			{max}
 			{step}
 			{disabled}
 			{ariaLabel}
-			{onChange}
-			{onCommit}
+			onChange={update}
+			onCommit={commit}
 		/>
-		<span>{format(value)}</span>
+		<span>{format(preview)}</span>
 	</div>
 </SettingRow>

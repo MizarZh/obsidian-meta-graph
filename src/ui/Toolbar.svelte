@@ -5,17 +5,17 @@
 		CHART_TYPE_ORDER,
 		getChartTypeName,
 	} from '@/core/chart-types';
+	import ObsidianDropdown from '@/ui/obsidian/ObsidianDropdown.svelte';
 	import ObsidianButton from '@/ui/obsidian/ObsidianButton.svelte';
 	import ObsidianSlider from '@/ui/obsidian/ObsidianSlider.svelte';
 	import ObsidianSuggestInput from '@/ui/obsidian/ObsidianSuggestInput.svelte';
 	import ObsidianTextInput from '@/ui/obsidian/ObsidianTextInput.svelte';
-	import { supportsPlanarRenderer } from '@/core/types';
 	import type {
 		ChartSource,
+		FlowDirection,
 		CreateChartInput,
 		KnowledgeNode,
 		MetaGraphChart,
-		PlanarRendererKind,
 		SettingsPanelMode,
 		ViewMode,
 	} from '@/core/types';
@@ -23,8 +23,11 @@
 	let {
 		app,
 		mode,
-		renderer,
 		chartSource,
+		enableForceLayout,
+		onForceLayout,
+		flowDirection,
+		onFlowDirection,
 		charts,
 		activeChartId,
 		searchNodes,
@@ -35,7 +38,6 @@
 		onApplyConfiguration,
 		onRenameChart,
 		onChartType,
-		onRenderer,
 		onChartSource,
 		onDeleteChart,
 		onFocusNode,
@@ -62,8 +64,11 @@
 	}: {
 		app: App;
 		mode: ViewMode;
-		renderer: PlanarRendererKind;
 		chartSource: ChartSource;
+		enableForceLayout: boolean;
+		onForceLayout: (enabled: boolean) => void;
+		flowDirection: FlowDirection;
+		onFlowDirection: (direction: FlowDirection) => void;
 		charts: MetaGraphChart[];
 		activeChartId: string;
 		searchNodes: KnowledgeNode[];
@@ -74,7 +79,6 @@
 		onApplyConfiguration: () => void;
 		onRenameChart: (name: string) => void;
 		onChartType: (mode: ViewMode) => void;
-		onRenderer: (renderer: PlanarRendererKind) => void;
 		onChartSource: (source: ChartSource) => void;
 		onDeleteChart: () => void;
 		onFocusNode: (id: string) => void;
@@ -108,7 +112,6 @@
 	let draftName = $state('');
 	let createType = $state<ViewMode | undefined>(undefined);
 	let createSource = $state<ChartSource>('query');
-	let createRenderer = $state<PlanarRendererKind>('sigma');
 	let createName = $state('');
 	let createNameEdited = $state(false);
 	let zoomInput = $state('100');
@@ -141,7 +144,7 @@
 		})),
 	);
 	const VIEW_ICONS: Record<ViewMode, IconName> = {
-		graph: 'grip',
+		graph: 'waypoints',
 		'graph-3d': 'scale-3d',
 		cube: 'box',
 		free: 'move',
@@ -158,16 +161,6 @@
 		{ value: 'query', label: 'Query' },
 		{ value: 'curated', label: 'Curated' },
 	];
-	const RENDERER_OPTIONS: Array<{
-		value: PlanarRendererKind;
-		label: string;
-	}> = [
-		{ value: 'sigma', label: 'Sigma' },
-		{ value: 'g6', label: 'G6' },
-	];
-	function supportsAvailableG6Renderer(value: ViewMode): boolean {
-		return supportsPlanarRenderer(value);
-	}
 	const SETTINGS_TABS = $derived<
 		Array<{
 			mode: SettingsPanelMode;
@@ -175,21 +168,21 @@
 			label: string;
 		}>
 	>([
-		{ mode: 'graph', icon: 'sliders-horizontal', label: 'Graph' },
-		{ mode: 'overlays', icon: 'panels-top-left', label: 'Overlays' },
+		{ mode: 'graph', icon: 'sliders-horizontal', label: 'Layout' },
 		...(chartSource === 'query'
 			? [
 					{
 						mode: 'filters',
 						icon: 'list-filter',
-						label: 'Filter',
+						label: 'Filters',
 					} as const,
 				]
 			: []),
-		{ mode: 'groups', icon: 'group', label: 'Group' },
-		{ mode: 'text-style', icon: 'type', label: 'Label settings' },
-		{ mode: 'note-style', icon: 'palette', label: 'Note style' },
-		{ mode: 'link-style', icon: 'route', label: 'Link style' },
+		{ mode: 'groups', icon: 'group', label: 'Groups' },
+		{ mode: 'text-style', icon: 'type', label: 'Labels' },
+		{ mode: 'note-style', icon: 'palette', label: 'Notes' },
+		{ mode: 'link-style', icon: 'route', label: 'Links' },
+		{ mode: 'overlays', icon: 'panels-top-left', label: 'Overlays' },
 	]);
 	function getViewIcon(type: ViewMode | undefined): IconName {
 		return VIEW_ICONS[type ?? 'graph'];
@@ -250,7 +243,6 @@
 		if (readOnly) return;
 		createType = undefined;
 		createSource = 'query';
-		createRenderer = 'sigma';
 		createName = '';
 		createNameEdited = false;
 		createOpen = true;
@@ -291,9 +283,6 @@
 			type: createType,
 			source: createSource,
 			name,
-			...(supportsAvailableG6Renderer(createType)
-				? { renderer: createRenderer }
-				: {}),
 		});
 		closeCreate();
 	}
@@ -369,7 +358,7 @@
 					class:active={selectedMode === option.value}
 					role="radio"
 					aria-checked={selectedMode === option.value}
-					aria-label={option.tooltip}
+					aria-label={option.label}
 					use:obsidianTooltip={option.tooltip}
 					onclick={() => onSelect(option.value)}
 				>
@@ -380,24 +369,6 @@
 					></span>
 					<span>{option.label}</span>
 				</button>
-			{/each}
-		</div>
-	</div>
-{/snippet}
-
-{#snippet rendererSelector(
-	selectedRenderer: PlanarRendererKind,
-	onSelect: (renderer: PlanarRendererKind) => void,
-)}
-	<div class="knowledge-workspace-create-field">
-		<span class="knowledge-workspace-create-label">Renderer</span>
-		<div class="knowledge-workspace-segmented">
-			{#each RENDERER_OPTIONS as option}
-				<ObsidianButton
-					active={selectedRenderer === option.value}
-					text={option.label}
-					onClick={() => onSelect(option.value)}
-				/>
 			{/each}
 		</div>
 	</div>
@@ -448,7 +419,9 @@
 			active={configOpen}
 			disabled={readOnly}
 			icon="settings-2"
-			ariaLabel="Workspace settings"
+			ariaLabel="Configure view"
+			tooltip="Configure view"
+			ariaExpanded={configOpen}
 			onClick={() => openConfig()}
 		/>
 
@@ -467,7 +440,7 @@
 					<span aria-hidden="true"></span>
 					<ObsidianTextInput
 						type="search"
-						placeholder="Search views..."
+						placeholder="Search views…"
 						value={viewSearch}
 						onInput={(value) => {
 							viewSearch = value;
@@ -491,7 +464,10 @@
 									use:obsidianIcon={getViewIcon(chart.type)}
 									aria-hidden="true"
 								></span>
-								<span>{chart.name}</span>
+								<span class="knowledge-workspace-view-name"
+									>{chart.name}</span
+								>
+								<small>{getChartTypeName(chart.type)}</small>
 							</button>
 							<ObsidianButton
 								class="knowledge-workspace-view-row-config"
@@ -551,12 +527,6 @@
 					/>
 				</header>
 				{@render layoutSelector(createType, selectCreateType)}
-				{#if createType && supportsAvailableG6Renderer(createType)}
-					{@render rendererSelector(
-						createRenderer,
-						(value) => (createRenderer = value),
-					)}
-				{/if}
 				<label class="knowledge-workspace-create-field">
 					<span>Name</span>
 					<ObsidianTextInput
@@ -622,9 +592,6 @@
 					/>
 				</header>
 				{@render layoutSelector(mode, onChartType)}
-				{#if supportsAvailableG6Renderer(mode)}
-					{@render rendererSelector(renderer, onRenderer)}
-				{/if}
 				<label class="knowledge-workspace-create-field">
 					<span>Name</span>
 					<ObsidianTextInput
@@ -669,7 +636,11 @@
 			</div>
 		{/if}
 	</div>
-	<div class="knowledge-workspace-settings-tabs">
+	<div
+		class="knowledge-workspace-settings-tabs"
+		role="group"
+		aria-label="View settings"
+	>
 		{#each SETTINGS_TABS as tab}
 			<ObsidianButton
 				class={`knowledge-workspace-settings-tab knowledge-workspace-settings-tab-${tab.mode}`}
@@ -677,15 +648,56 @@
 				disabled={readOnly}
 				icon={tab.icon}
 				text={tab.label}
+				showLabelWithIcon
+				ariaLabel={tab.label}
+				ariaExpanded={settingsPanel === tab.mode}
+				tooltip={tab.mode === 'graph'
+					? getChartTypeName(mode) + ' settings'
+					: tab.label}
 				onClick={(event) => onSettingsPanel(tab.mode, event)}
 			/>
 		{/each}
 	</div>
+	{#if mode === 'graph' || mode === 'flow'}
+		<div class="knowledge-workspace-layout-quick">
+			{#if mode === 'graph'}
+				<ObsidianButton
+					icon="magnet"
+					text="Forces"
+					showLabelWithIcon
+					active={enableForceLayout}
+					ariaPressed={enableForceLayout}
+					ariaLabel="Interactive forces"
+					tooltip={enableForceLayout
+						? 'Turn off interactive forces'
+						: 'Let nearby nodes follow as you drag'}
+					disabled={readOnly}
+					onClick={() => onForceLayout(!enableForceLayout)}
+				/>
+			{:else}
+				<ObsidianDropdown
+					cssSized
+					class="knowledge-workspace-quick-direction"
+					ariaLabel="Flowchart direction"
+					value={flowDirection}
+					disabled={readOnly}
+					options={[
+						{ value: 'LR', label: '→ Right' },
+						{ value: 'RL', label: '← Left' },
+						{ value: 'TD', label: '↓ Down' },
+						{ value: 'DT', label: '↑ Up' },
+					]}
+					onChange={(value) =>
+						onFlowDirection(value as FlowDirection)}
+				/>
+			{/if}
+		</div>
+	{/if}
 	<div class="knowledge-workspace-node-search">
 		<ObsidianSuggestInput
 			{app}
 			type="search"
-			placeholder="Find note..."
+			placeholder="Find note…"
 			ariaLabel="Find note"
 			value={nodeSearch}
 			options={nodeSearchOptions}
@@ -734,6 +746,7 @@
 				/>
 			</div>
 			<ObsidianSlider
+				ariaLabel="Zoom level"
 				value={Math.round(zoomLevel)}
 				min={25}
 				max={400}
@@ -788,6 +801,7 @@
 		/>
 		<ObsidianButton
 			text="Export"
+			ariaLabel="Export"
 			icon="download"
 			tooltip="Export images or entries"
 			onClick={onExport}

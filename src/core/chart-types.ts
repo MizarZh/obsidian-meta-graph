@@ -20,12 +20,12 @@ export const CHART_TYPE_DEFINITIONS: Record<ViewMode, ChartTypeDefinition> = {
 
 export const CHART_TYPE_ORDER: readonly ViewMode[] = [
 	'graph',
-	'graph-3d',
-	'cube',
-	'free',
 	'flow',
+	'free',
 	'arc',
 	'hierarchical-edge-bundling',
+	'graph-3d',
+	'cube',
 ];
 
 export function getChartTypeName(type: ViewMode): string {

@@ -16,35 +16,16 @@ export class KnowledgeWorkspaceSettingsTab extends PluginSettingTab {
 		this.containerEl.empty();
 		this.containerEl.classList.add('knowledge-workspace-settings-page');
 
-		new Setting(this.containerEl).setName('Performance').setHeading();
-		new Setting(this.containerEl)
-			.setName('Large vault mode')
-			.setDesc(
-				'Use incremental indexing and cooperative rendering for large vaults. Auto enables it at 5,000 Markdown files.',
-			)
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('auto', 'Auto')
-					.addOption('on', 'On')
-					.addOption('off', 'Off')
-					.setValue(this.plugin.settings.largeVaultMode)
-					.onChange(async (value) => {
-						this.plugin.settings.largeVaultMode =
-							value as LargeVaultMode;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(this.containerEl).setName('Behavior').setHeading();
+		new Setting(this.containerEl).setName('Graph interaction').setHeading();
 		new Setting(this.containerEl)
 			.setName('Node hover')
 			.setDesc(
-				'In planar views, emphasize connections or show the local neighborhood. Space always pins the local neighborhood.',
+				'In planar views, press the space bar while hovering to pin the local neighborhood.',
 			)
 			.addDropdown((dropdown) =>
 				dropdown
-					.addOption('emphasis', 'Emphasize only')
-					.addOption('local', 'Local')
+					.addOption('emphasis', 'Highlight connections')
+					.addOption('local', 'Show neighborhood')
 					.setValue(this.plugin.settings.nodeHoverMode)
 					.onChange(async (value) => {
 						this.plugin.settings.nodeHoverMode =
@@ -53,9 +34,9 @@ export class KnowledgeWorkspaceSettingsTab extends PluginSettingTab {
 					}),
 			);
 		new Setting(this.containerEl)
-			.setName('Relayout Flowchart after connecting nodes')
+			.setName('Rearrange flowcharts after linking')
 			.setDesc(
-				'Run the Flowchart layout after creating a metadata link. Off keeps existing node positions until you refresh manually.',
+				'Recalculate the layout when you add a metadata link. Turn off to keep positions until the next refresh.',
 			)
 			.addToggle((toggle) =>
 				toggle
@@ -67,9 +48,9 @@ export class KnowledgeWorkspaceSettingsTab extends PluginSettingTab {
 					}),
 			);
 
+		new Setting(this.containerEl).setName('Notes').setHeading();
 		new Setting(this.containerEl)
 			.setName('Open notes in')
-			.setDesc('Choose where notes open.')
 			.addDropdown((dropdown) =>
 				dropdown
 					.addOption('tab', 'New tab')
@@ -84,9 +65,6 @@ export class KnowledgeWorkspaceSettingsTab extends PluginSettingTab {
 
 		new Setting(this.containerEl)
 			.setName('After creating a note')
-			.setDesc(
-				'Choose whether to stay on the graph or open the new note.',
-			)
 			.addDropdown((dropdown) =>
 				dropdown
 					.addOption('stay', 'Stay on graph')
@@ -103,11 +81,30 @@ export class KnowledgeWorkspaceSettingsTab extends PluginSettingTab {
 					}),
 			);
 
+		new Setting(this.containerEl).setName('Performance').setHeading();
+		new Setting(this.containerEl)
+			.setName('Large vault mode')
+			.setDesc(
+				'Index and render in smaller batches. Auto starts at 5,000 Markdown files.',
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('auto', 'Auto')
+					.addOption('on', 'On')
+					.addOption('off', 'Off')
+					.setValue(this.plugin.settings.largeVaultMode)
+					.onChange(async (value) => {
+						this.plugin.settings.largeVaultMode =
+							value as LargeVaultMode;
+						await this.plugin.saveSettings();
+					}),
+			);
+
 		new Setting(this.containerEl).setName('Diagnostics').setHeading();
 		new Setting(this.containerEl)
 			.setName('Performance logs')
 			.setDesc(
-				'Log graph rendering summaries every five seconds while active. Applies immediately; no note text or paths are logged.',
+				'Log rendering summaries every five seconds while active. Summaries exclude note text and paths.',
 			)
 			.addToggle((toggle) =>
 				toggle

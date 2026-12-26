@@ -31,6 +31,7 @@
 		{#each options as option}
 			<ObsidianButton
 				active={value === option.value}
+				ariaPressed={value === option.value}
 				text={option.icon ? '' : option.label}
 				icon={option.icon}
 				ariaLabel={option.ariaLabel ?? option.label}

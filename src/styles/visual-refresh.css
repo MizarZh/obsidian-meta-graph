@@ -25,7 +25,7 @@
 		--shadow-l,
 		0 10px 28px rgb(0 0 0 / 16%)
 	);
-	container-type: inline-size;
+	container-type: size;
 }
 
 .knowledge-workspace :is(button, input, select, textarea):focus-visible {
@@ -70,7 +70,7 @@
 	flex: 0 1 auto;
 	gap: 2px;
 	min-width: 0;
-	max-width: min(460px, 38vw);
+	max-width: none;
 	overflow-x: auto;
 	scrollbar-width: none;
 }
@@ -80,6 +80,9 @@
 }
 
 .knowledge-workspace-settings-tabs button {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
 	flex: 0 0 auto;
 	height: 32px;
 	margin: 0;
@@ -192,6 +195,7 @@
 }
 
 .knowledge-workspace-zoom-controls {
+	flex: 0 0 auto;
 	gap: 0;
 	min-height: 32px;
 	border: 1px solid var(--knowledge-workspace-border-subtle);
@@ -257,23 +261,77 @@
 }
 
 .knowledge-workspace-settings-popover {
-	left: max(
-		var(--knowledge-workspace-space-3),
-		min(
-			var(
-				--knowledge-workspace-settings-left,
-				var(--knowledge-workspace-space-3)
-			),
-			calc(100% - 572px)
-		)
+	--panel-width: 552px;
+	left: clamp(
+		8px,
+		calc(var(--knowledge-workspace-settings-left, 8px) - 72px),
+		100% - var(--panel-width) - 8px
 	);
-	width: min(560px, calc(100% - 24px));
-	max-height: min(76vh, 640px);
+	width: min(var(--panel-width), 100% - 16px);
+	max-height: min(100% - 16px, 680px);
+	display: flex;
+	flex-direction: column;
 	padding: 0;
 	border-color: var(--knowledge-workspace-border-subtle);
 	border-radius: var(--knowledge-workspace-radius-panel);
 	background: var(--background-primary);
 	box-shadow: var(--knowledge-workspace-shadow-float);
+}
+
+.knowledge-workspace-settings-popover.knowledge-workspace-settings-compact {
+	--panel-width: 464px;
+}
+
+.knowledge-workspace-settings-popover > .knowledge-workspace-filters {
+	min-height: 0;
+	max-height: none;
+}
+
+.knowledge-workspace-settings-popover .knowledge-workspace-close-settings {
+	position: absolute;
+	right: 14px;
+	top: 10px;
+	z-index: 2;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	box-shadow: none;
+	color: var(--text-muted);
+	background: var(--background-primary);
+}
+
+.knowledge-workspace-settings-popover
+	.knowledge-workspace-close-settings:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.knowledge-workspace-settings-popover
+	.knowledge-workspace-filters
+	> section:first-child
+	> header:first-child {
+	position: sticky;
+	top: -16px;
+	z-index: 1;
+	margin: -16px -16px 10px;
+	padding: 12px 52px 12px 16px;
+	min-height: 48px;
+	display: flex;
+	align-items: center;
+	background: var(--background-primary);
+	border-bottom: 1px solid var(--knowledge-workspace-border-subtle);
+}
+
+.knowledge-workspace-settings-popover
+	.knowledge-workspace-filters
+	> section:first-child
+	> header:first-child
+	h3 {
+	margin: 0;
+	line-height: 1.4;
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold, 600);
 }
 
 .knowledge-workspace-filters {
@@ -289,11 +347,6 @@
 	margin-block: var(--knowledge-workspace-space-4);
 	padding-top: var(--knowledge-workspace-space-3);
 	border-top-color: var(--knowledge-workspace-border-subtle);
-}
-
-.knowledge-workspace-settings-group-title h4 {
-	color: var(--text-normal);
-	font-weight: var(--font-semibold, 600);
 }
 
 .knowledge-workspace-group-card,
@@ -330,8 +383,8 @@
 
 .knowledge-workspace-dock-panel:not(.knowledge-workspace-dock-panel-collapsed),
 .knowledge-workspace-curated-panel:not(
-		.knowledge-workspace-curated-panel-collapsed
-	) {
+	.knowledge-workspace-curated-panel-collapsed
+) {
 	gap: 0;
 	overflow: hidden;
 	border: 1px solid var(--knowledge-workspace-border-subtle);
@@ -340,7 +393,9 @@
 	box-shadow: var(--knowledge-workspace-shadow-float);
 }
 
-.knowledge-workspace-curated-panel:not(.knowledge-workspace-curated-panel-collapsed)
+.knowledge-workspace-curated-panel:not(
+		.knowledge-workspace-curated-panel-collapsed
+	)
 	.knowledge-workspace-curated-toggle {
 	margin: var(--size-4-1);
 }
@@ -353,7 +408,9 @@
 	box-shadow: none;
 }
 
-.knowledge-workspace-curated-panel.target:not(.knowledge-workspace-curated-panel-collapsed) {
+.knowledge-workspace-curated-panel.target:not(
+		.knowledge-workspace-curated-panel-collapsed
+	) {
 	border-color: var(--interactive-accent);
 	box-shadow:
 		0 0 0 2px color-mix(in srgb, var(--interactive-accent) 22%, transparent),
@@ -798,87 +855,223 @@
 	margin-top: 0;
 }
 
-@container (max-width: 900px) {
-	.knowledge-workspace-settings-tabs {
-		flex: 1 1 220px;
-		max-width: min(360px, 45vw);
-	}
+.knowledge-workspace-toolbar {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
+	grid-template-areas:
+		'views tabs tabs'
+		'quick find actions';
+	column-gap: 12px;
+	row-gap: 6px;
+}
 
+.knowledge-workspace-view-switcher {
+	grid-area: views;
+}
+
+.knowledge-workspace-toolbar .knowledge-workspace-view-trigger {
+	max-width: min(240px, 28cqw);
+	overflow: hidden;
+	box-shadow: none;
+}
+
+.knowledge-workspace-toolbar .knowledge-workspace-view-config-button,
+.knowledge-workspace-toolbar .knowledge-workspace-icon-button {
+	box-shadow: none;
+	border: 0;
+	background: transparent;
+}
+
+.knowledge-workspace-settings-tabs {
+	grid-area: tabs;
+	padding-left: 10px;
+	border-left: 1px solid var(--knowledge-workspace-border-subtle);
+}
+
+.knowledge-workspace-settings-tabs svg,
+.knowledge-workspace-layout-quick svg {
+	width: 16px;
+	height: 16px;
+	flex-shrink: 0;
+}
+
+.knowledge-workspace-toolbar .knowledge-workspace-settings-tabs button.active {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-accent);
+	box-shadow: none;
+}
+
+.knowledge-workspace-layout-quick {
+	grid-area: quick;
+	display: flex;
+	align-items: center;
+}
+
+.knowledge-workspace-layout-quick :is(button, select.dropdown) {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding-inline: 8px;
+	border: 1px solid var(--knowledge-workspace-border-subtle);
+	border-radius: var(--knowledge-workspace-radius-control);
+	background: var(--background-secondary);
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.knowledge-workspace-layout-quick button.active {
+	color: var(--text-accent);
+	border-color: color-mix(
+		in srgb,
+		var(--interactive-accent) 32%,
+		transparent
+	);
+	background: color-mix(
+		in srgb,
+		var(--interactive-accent) 9%,
+		var(--background-primary)
+	);
+}
+
+.knowledge-workspace-layout-quick button:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.knowledge-workspace-node-search {
+	grid-area: find;
+	min-width: 0;
+	max-width: none;
+}
+
+.knowledge-workspace-toolbar:not(:has(.knowledge-workspace-layout-quick))
 	.knowledge-workspace-node-search {
-		order: 4;
-		flex: 1 1 220px;
-		max-width: none;
+	grid-column: 1 / 3;
+}
+
+.knowledge-workspace-graph-actions {
+	grid-area: actions;
+	min-width: 0;
+}
+
+@container (min-width: 1240px) {
+	.knowledge-workspace-toolbar {
+		grid-template-columns:
+			minmax(0, max-content) auto auto minmax(110px, 1fr)
+			auto;
+		grid-template-areas: 'views tabs quick find actions';
+		column-gap: 8px;
 	}
 
-	.knowledge-workspace-graph-actions {
-		order: 3;
+	.knowledge-workspace-toolbar:not(:has(.knowledge-workspace-layout-quick))
+		.knowledge-workspace-node-search {
+		grid-column: 3 / 5;
 	}
 
-	.knowledge-workspace-graph-actions
-		> .knowledge-workspace-obsidian-control
-		> button.knowledge-workspace-toolbar-fit,
-	.knowledge-workspace-graph-actions
-		> .knowledge-workspace-obsidian-control
-		> button.knowledge-workspace-toolbar-refresh {
-		width: 32px;
-		padding-inline: 0;
-		font-size: 0;
-	}
-
-	.knowledge-workspace-toolbar-fit svg,
-	.knowledge-workspace-toolbar-refresh svg {
-		width: 16px;
-		height: 16px;
+	.knowledge-workspace-settings-tabs
+		button:not(.knowledge-workspace-settings-tab-graph)
+		span {
+		display: none;
 	}
 }
 
-@container (max-width: 620px) {
+@container (min-width: 1600px) {
+	.knowledge-workspace-settings-tabs
+		button:not(.knowledge-workspace-settings-tab-graph)
+		span {
+		display: inline;
+	}
+}
+
+@container (max-width: 840px) {
+	.knowledge-workspace-settings-tabs
+		button:not(.knowledge-workspace-settings-tab-graph)
+		span {
+		display: none;
+	}
+
+	.knowledge-workspace-zoom-controls input[type='range'] {
+		width: 68px;
+		flex-basis: 68px;
+	}
+}
+
+@container (max-width: 790px) {
 	.knowledge-workspace-toolbar {
-		row-gap: var(--knowledge-workspace-space-2);
-		padding: var(--knowledge-workspace-space-2);
+		grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
+		grid-template-areas:
+			'views tabs tabs'
+			'quick find find'
+			'actions actions actions';
 	}
 
-	.knowledge-workspace-view-switcher {
-		order: 1;
-		flex: 1 1 calc(100% - 180px);
-		min-width: 0;
-	}
-
-	.knowledge-workspace-view-trigger {
-		min-width: 0;
-		max-width: none;
-	}
-
-	.knowledge-workspace-node-search {
-		order: 4;
-		flex-basis: 100%;
-		width: 100%;
-		max-width: none;
+	.knowledge-workspace-toolbar:not(:has(.knowledge-workspace-layout-quick))
+		.knowledge-workspace-node-search {
+		grid-column: 1 / -1;
 	}
 
 	.knowledge-workspace-graph-actions {
-		order: 2;
-		max-width: 100%;
+		margin: 0;
+		justify-content: space-between;
 		overflow-x: auto;
+		max-width: 100%;
+	}
+}
+
+@container (max-width: 520px) {
+	.knowledge-workspace-toolbar {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			'views quick'
+			'tabs tabs'
+			'find find'
+			'actions actions';
+	}
+
+	.knowledge-workspace-toolbar .knowledge-workspace-view-trigger {
+		max-width: none;
+		min-width: 0;
 	}
 
 	.knowledge-workspace-settings-tabs {
-		order: 3;
-		flex: 1 1 100%;
-		max-width: 100%;
+		border-left: 0;
+		padding-left: 0;
+		justify-content: space-between;
 	}
 
-	.knowledge-workspace-settings-popover {
-		left: var(--knowledge-workspace-space-2) !important;
-		width: calc(100% - var(--knowledge-workspace-space-4));
+	.knowledge-workspace-graph-actions {
+		gap: 0;
 	}
 
-	.knowledge-workspace-filters {
-		padding: var(--knowledge-workspace-space-3);
+	.knowledge-workspace-zoom-controls input[type='range'] {
+		display: none;
 	}
 
 	.knowledge-workspace-connection-heading {
 		display: none;
+	}
+}
+
+@container (max-width: 365px) {
+	.knowledge-workspace-settings-tabs button {
+		padding-inline: 6px;
+	}
+
+	.knowledge-workspace-graph-actions
+		> .knowledge-workspace-obsidian-control
+		> button,
+	.knowledge-workspace-toolbar-connection-undo button,
+	.knowledge-workspace-zoom-controls .knowledge-workspace-segmented button {
+		min-width: 24px;
+		width: 24px;
+		padding-inline: 3px;
+	}
+
+	.knowledge-workspace-zoom-input input {
+		width: 46px;
+		padding-inline: 2px;
 	}
 }
 

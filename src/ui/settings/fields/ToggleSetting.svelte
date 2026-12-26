@@ -24,6 +24,11 @@
 	} = $props();
 </script>
 
-<SettingRow {label} {description} {layout} class={className}>
+<SettingRow
+	{label}
+	{description}
+	{layout}
+	class={`knowledge-workspace-setting-toggle ${className}`.trim()}
+>
 	<ObsidianToggle {value} {disabled} {ariaLabel} {onChange} />
 </SettingRow>

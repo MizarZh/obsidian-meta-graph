@@ -28,7 +28,7 @@
 	} = $props();
 </script>
 
-<aside class="knowledge-workspace-filters">
+<aside class="knowledge-workspace-filters" aria-label="View settings">
 	{#if panel === 'overlays'}
 		<OverlaySettingsPanel view={view.graph} actions={actions.graph} />
 	{:else if panel === 'graph'}
@@ -37,9 +37,6 @@
 			onNodeBadges={actions.graph.setNodeBadges}
 			{app}
 			mode={view.graph.mode}
-			renderer={view.graph.renderer}
-			fadeDistance={view.graph.fadeDistance}
-			labelDensity={view.graph.labelDensity}
 			cubeFaceOpacity={view.graph.cubeFaceOpacity}
 			mergeReciprocalEdges={view.graph.mergeReciprocalEdges}
 			onMergeReciprocalEdges={actions.graph.setMergeReciprocalEdges}
@@ -68,6 +65,8 @@
 			graphCenterForce={view.graph.graphCenterForce}
 			graphRepelForce={view.graph.graphRepelForce}
 			graphLinkForce={view.graph.graphLinkForce}
+			graphDragLinkForce={view.graph.graphDragLinkForce}
+			graphReturnForce={view.graph.graphReturnForce}
 			graphLinkDistance={view.graph.graphLinkDistance}
 			flowLayerSpacing={view.graph.flowLayerSpacing}
 			flowLaneSpacing={view.graph.flowLaneSpacing}
@@ -80,8 +79,6 @@
 			onArcDirection={actions.graph.setArcDirection}
 			onLayoutNodeSort={actions.graph.setLayoutNodeSort}
 			onLayoutSortDirection={actions.graph.setLayoutSortDirection}
-			onFadeDistance={actions.graph.setFadeDistance}
-			onLabelDensity={actions.graph.setLabelDensity}
 			onCubeFaceOpacity={actions.graph.setCubeFaceOpacity}
 			onCubeSize={actions.graph.setCubeSize}
 			onCubeFreeCamera={actions.graph.setCubeFreeCamera}
@@ -89,6 +86,8 @@
 			onGraphCenterForce={actions.graph.setGraphCenterForce}
 			onGraphRepelForce={actions.graph.setGraphRepelForce}
 			onGraphLinkForce={actions.graph.setGraphLinkForce}
+			onGraphDragLinkForce={actions.graph.setGraphDragLinkForce}
+			onGraphReturnForce={actions.graph.setGraphReturnForce}
 			onResetGraphForces={actions.graph.resetGraphForces}
 			onGraphLinkDistance={actions.graph.setGraphLinkDistance}
 			onFlowLayerSpacing={actions.graph.setFlowLayerSpacing}
@@ -98,6 +97,10 @@
 		/>
 	{:else if panel === 'text-style'}
 		<TextStylePanel
+			fadeDistance={view.labels.fadeDistance}
+			labelDensity={view.labels.labelDensity}
+			onFadeDistance={actions.labels.setFadeDistance}
+			onLabelDensity={actions.labels.setLabelDensity}
 			mode={view.labels.mode}
 			labelSize={view.labels.labelSize}
 			scaleLabelsWithZoom={view.labels.scaleLabelsWithZoom}

@@ -16,7 +16,7 @@
 
 <section class="knowledge-workspace-settings-group">
 	<header class="knowledge-workspace-settings-group-header">
-		<div class="knowledge-workspace-settings-group-title">
+		<h4 class="knowledge-workspace-settings-group-title">
 			<button
 				type="button"
 				class="knowledge-workspace-settings-collapse-button"
@@ -29,9 +29,9 @@
 					class="knowledge-workspace-settings-collapse-icon"
 					aria-hidden="true"
 				></span>
+				<span>{title}</span>
 			</button>
-			<h4>{title}</h4>
-		</div>
+		</h4>
 		{#if actions}
 			<div class="knowledge-workspace-settings-group-actions">
 				{@render actions()}

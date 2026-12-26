@@ -42,6 +42,10 @@
 	let {
 		mode,
 		labelSize,
+		fadeDistance,
+		labelDensity,
+		onFadeDistance,
+		onLabelDensity,
 		labelMaxWidth,
 		onLabelMaxWidth,
 		scaleLabelsWithZoom,
@@ -78,6 +82,10 @@
 	}: {
 		mode: ViewMode;
 		labelSize: number;
+		fadeDistance: number;
+		labelDensity: number;
+		onFadeDistance: (value: number) => void;
+		onLabelDensity: (value: number) => void;
 		labelMaxWidth: number;
 		onLabelMaxWidth: (value: number) => void;
 		scaleLabelsWithZoom: boolean;
@@ -117,30 +125,44 @@
 	let darkProfileOpen = $state(true);
 </script>
 
-<section>
+<section class="knowledge-workspace-view-settings">
 	<header><h3>Label settings</h3></header>
-	<SliderSetting
-		label="Max text width"
-		tooltip="Text width in pixels at 100% zoom, including ...; scales with text. Original names stay unchanged."
-		value={labelMaxWidth}
-		min={0}
-		max={600}
-		step={10}
-		format={(value) => (value === 0 ? 'Unlimited' : `${value}px`)}
-		onChange={onLabelMaxWidth}
-		onCommit={onLabelMaxWidth}
-	/>
-	<SliderSetting
-		label="Font size"
-		value={labelSize}
-		min={4}
-		max={28}
-		step={0.5}
-		format={(value) => value.toFixed(1)}
-		onChange={onLabelSize}
-		onCommit={onLabelSize}
-	/>
-	<SettingGrid>
+	<SettingsSection title="Typography">
+		<SliderSetting
+			label="Max text width"
+			tooltip="Limit the label width at 100% zoom. Note names stay unchanged."
+			value={labelMaxWidth}
+			min={0}
+			max={600}
+			step={10}
+			format={(value) => (value === 0 ? 'Unlimited' : `${value}px`)}
+			onChange={onLabelMaxWidth}
+			onCommit={onLabelMaxWidth}
+		/>
+		<SliderSetting
+			label="Font size"
+			value={labelSize}
+			min={4}
+			max={28}
+			step={0.5}
+			format={(value) => value.toFixed(1)}
+			onChange={onLabelSize}
+			onCommit={onLabelSize}
+		/>
+		<SettingGrid>
+			<ToggleSetting
+				label="Bold"
+				value={labelBold}
+				onChange={onLabelBold}
+			/>
+			<ToggleSetting
+				label="Italic"
+				value={labelItalic}
+				onChange={onLabelItalic}
+			/>
+		</SettingGrid>
+	</SettingsSection>
+	<SettingsSection title="Visibility">
 		{#if mode !== 'graph-3d' && mode !== 'cube'}
 			<ToggleSetting
 				label="Scale text with zoom"
@@ -166,50 +188,69 @@
 			disabled={mode === 'graph-3d'}
 			onChange={onForceLabels}
 		/>
-	</SettingGrid>
-	{#if mode === 'graph-3d' || mode === 'cube'}
-		<DropdownSetting
-			label="3D text clarity"
-			value={threeLabelResolution}
-			options={THREE_LABEL_RESOLUTION_OPTIONS}
-			onChange={(value) =>
-				onThreeLabelResolution(value as ThreeLabelResolution)}
+		{#if mode !== 'graph-3d'}
+			<SliderSetting
+				label="Label density"
+				value={labelDensity}
+				min={0}
+				max={1}
+				step={0.05}
+				disabled={forceLabels}
+				format={(value) => `${Math.round(value * 100)}%`}
+				onChange={onLabelDensity}
+				commitOnRelease={mode === 'cube'}
+			/>
+		{/if}
+		{#if mode !== 'graph-3d' && mode !== 'cube'}
+			<SliderSetting
+				label="Fade distance"
+				tooltip="Control how far you can zoom out before labels fade."
+				value={fadeDistance}
+				min={0.25}
+				max={4}
+				step={0.05}
+				format={(value) => String(Number(value.toFixed(2)))}
+				onChange={onFadeDistance}
+			/>
+		{/if}
+		{#if mode === 'graph-3d' || mode === 'cube'}
+			<DropdownSetting
+				label="3D text clarity"
+				value={threeLabelResolution}
+				options={THREE_LABEL_RESOLUTION_OPTIONS}
+				onChange={(value) =>
+					onThreeLabelResolution(value as ThreeLabelResolution)}
+			/>
+		{/if}
+	</SettingsSection>
+	<SettingsSection title="Position">
+		{#if mode !== 'hierarchical-edge-bundling'}
+			<DropdownSetting
+				label="Text position"
+				value={labelPosition}
+				options={LABEL_POSITION_OPTIONS}
+				onChange={(value) => onLabelPosition(value as LabelPosition)}
+			/>
+		{/if}
+		<SliderSetting
+			label="Text offset"
+			value={labelOffset}
+			min={0}
+			max={2.5}
+			step={0.1}
+			format={(value) => value.toFixed(1)}
+			onChange={onLabelOffset}
+			onCommit={onLabelOffset}
 		/>
-	{/if}
-	<SettingGrid>
-		<ToggleSetting label="Bold" value={labelBold} onChange={onLabelBold} />
-		<ToggleSetting
-			label="Italic"
-			value={labelItalic}
-			onChange={onLabelItalic}
-		/>
-	</SettingGrid>
-	{#if mode !== 'hierarchical-edge-bundling'}
-		<SegmentedSetting
-			label="Text position"
-			value={labelPosition}
-			options={LABEL_POSITION_OPTIONS}
-			onChange={onLabelPosition}
-		/>
-	{/if}
-	<SliderSetting
-		label="Text offset"
-		value={labelOffset}
-		min={0}
-		max={2.5}
-		step={0.1}
-		format={(value) => value.toFixed(1)}
-		onChange={onLabelOffset}
-		onCommit={onLabelOffset}
-	/>
-	{#if mode === 'arc'}
-		<SegmentedSetting
-			label="Label angle"
-			value={arcLabelAngle}
-			options={ARC_LABEL_ANGLE_OPTIONS}
-			onChange={(value) => onArcLabelAngle(value as ArcLabelAngle)}
-		/>
-	{/if}
+		{#if mode === 'arc'}
+			<SegmentedSetting
+				label="Label angle"
+				value={arcLabelAngle}
+				options={ARC_LABEL_ANGLE_OPTIONS}
+				onChange={(value) => onArcLabelAngle(value as ArcLabelAngle)}
+			/>
+		{/if}
+	</SettingsSection>
 	<SettingsSection title="Light profile" bind:open={lightProfileOpen}>
 		<SettingGrid density="compact">
 			<ColorSetting

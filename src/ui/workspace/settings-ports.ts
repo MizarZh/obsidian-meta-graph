@@ -24,7 +24,6 @@ import type {
 	LinkStyleRule,
 	ManualLayoutConfig,
 	NodeStyleRule,
-	PlanarRendererKind,
 	ThreeLabelResolution,
 	ViewMode,
 	WorkspaceState,
@@ -50,9 +49,6 @@ export interface WorkspaceGraphSettingsView {
 	showTrace: boolean;
 	overlayLayout: import('@/core/types/overlay').OverlayLayout;
 	mode: ViewMode;
-	renderer: PlanarRendererKind;
-	fadeDistance: number;
-	labelDensity: number;
 	cubeFaceOpacity: number;
 	mergeReciprocalEdges: boolean;
 	parallelEdgeStyle?: 'straight' | 'curve';
@@ -85,6 +81,8 @@ export interface WorkspaceGraphSettingsView {
 
 export interface WorkspaceLabelSettingsView {
 	mode: ViewMode;
+	fadeDistance: number;
+	labelDensity: number;
 	labelSize: number;
 	scaleLabelsWithZoom: boolean;
 	threeLabelResolution: ThreeLabelResolution;
@@ -155,7 +153,6 @@ export interface WorkspaceGraphSettingsActions {
 	setShowMinimap(value: boolean): void;
 	setShowTrace(value: boolean): void;
 	setOverlayLayout(value: import('@/core/types/overlay').OverlayLayout): void;
-	setRenderer(value: PlanarRendererKind): void;
 	setFlowEdgeStyle(value: FlowEdgeStyle): void;
 	setMergeReciprocalEdges(value: boolean): void;
 	setParallelEdgeStyle(value: 'straight' | 'curve'): void;
@@ -165,8 +162,6 @@ export interface WorkspaceGraphSettingsActions {
 	setArcDirection(value: ArcDirection): void;
 	setLayoutNodeSort(value: LayoutNodeSort): void;
 	setLayoutSortDirection(value: LayoutSortDirection): void;
-	setFadeDistance(value: number): void;
-	setLabelDensity(value: number): void;
 	setCubeFaceOpacity(value: number): void;
 	setCubeSize(value: number): void;
 	setCubeFreeCamera(value: boolean): void;
@@ -189,6 +184,8 @@ export interface WorkspaceGraphSettingsActions {
 }
 
 export interface WorkspaceLabelSettingsActions {
+	setFadeDistance(value: number): void;
+	setLabelDensity(value: number): void;
 	setLabelSize(value: number): void;
 	setScaleLabelsWithZoom(value: boolean): void;
 	setThreeLabelResolution(value: ThreeLabelResolution): void;
@@ -266,9 +263,6 @@ export function createWorkspaceSettingsView(
 			showTrace: state.showTrace,
 			overlayLayout: state.overlayLayout,
 			mode: state.mode,
-			renderer: state.renderer,
-			fadeDistance: state.fadeDistance,
-			labelDensity: state.labelDensity,
 			cubeFaceOpacity: state.cubeFaceOpacity,
 			mergeReciprocalEdges: state.mergeReciprocalEdges ?? false,
 			parallelEdgeStyle:
@@ -302,6 +296,8 @@ export function createWorkspaceSettingsView(
 		},
 		labels: {
 			mode: state.mode,
+			fadeDistance: state.fadeDistance,
+			labelDensity: state.labelDensity,
 			labelSize: state.labelSize,
 			scaleLabelsWithZoom: state.scaleLabelsWithZoom,
 			threeLabelResolution: state.threeLabelResolution,
@@ -369,7 +365,6 @@ export function createWorkspaceSettingsActions(
 ): WorkspaceSettingsActions {
 	return {
 		graph: {
-			setRenderer: (value) => controller.setActiveChartRenderer(value),
 			setNodeBadges: (value) => controller.setNodeBadges(value),
 			setShowLegend: (value) => controller.setShowLegend(value),
 			setShowMinimap: (value) => controller.setShowMinimap(value),
@@ -392,8 +387,6 @@ export function createWorkspaceSettingsActions(
 			setLayoutNodeSort: (value) => controller.setLayoutNodeSort(value),
 			setLayoutSortDirection: (value) =>
 				controller.setLayoutSortDirection(value),
-			setFadeDistance: (value) => controller.setFadeDistance(value),
-			setLabelDensity: (value) => controller.setLabelDensity(value),
 			setCubeFaceOpacity: (value) => controller.setCubeFaceOpacity(value),
 			setCubeSize: (value) => controller.setCubeSize(value),
 			setCubeFreeCamera: (value) => controller.setCubeFreeCamera(value),
@@ -420,6 +413,8 @@ export function createWorkspaceSettingsActions(
 			updateQuery: (value) => controller.updateQuery(value),
 		},
 		labels: {
+			setFadeDistance: (value) => controller.setFadeDistance(value),
+			setLabelDensity: (value) => controller.setLabelDensity(value),
 			setLabelSize: (value) => controller.setLabelSize(value),
 			setScaleLabelsWithZoom: (value) =>
 				controller.setScaleLabelsWithZoom(value),

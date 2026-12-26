@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { getActiveChart, getActiveChartStyle } from '@/workspace/state/chart-selectors';
+	import {
+		getActiveChart,
+		getActiveChartStyle,
+	} from '@/workspace/state/chart-selectors';
 
 	import { createWorkspaceContextMenu } from '@/ui/workspace/context-menu';
 	import { createWorkspaceExport } from '@/ui/workspace/export-actions';
@@ -1354,7 +1357,40 @@
 		);
 	}
 
+	function handleWorkspaceKeydown(event: KeyboardEvent): void {
+		// Escape also works on tab buttons and sliders, which are normally
+		// excluded from graph shortcuts. Nested editors can consume it first.
+		if (
+			settingsPanel &&
+			event.key === 'Escape' &&
+			!event.defaultPrevented &&
+			!event.isComposing &&
+			event.target instanceof Element &&
+			!event.target.closest(
+				'.knowledge-workspace-style-editor, [role="listbox"], input[type="color"]',
+			)
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+			const opener = workspaceRoot?.querySelector<HTMLButtonElement>(
+				`.knowledge-workspace-settings-tab-${settingsPanel}`,
+			);
+			settingsPanel = undefined;
+			opener?.focus({ preventScroll: true });
+			return;
+		}
+		handleWorkspaceCommand(event);
+	}
+
 	function focusWorkspaceForShortcuts(event: PointerEvent): void {
+		if (
+			settingsPanel &&
+			event.target instanceof Element &&
+			event.target.closest('.knowledge-workspace-toolbar') &&
+			!event.target.closest('.knowledge-workspace-settings-tabs')
+		) {
+			settingsPanel = undefined;
+		}
 		if (isEditableTarget(event.target)) {
 			return;
 		}
@@ -1419,7 +1455,7 @@
 	const {
 		canExecute: canExecuteWorkspaceAction,
 		execute: executeWorkspaceAction,
-		handleKeydown: handleWorkspaceKeydown,
+		handleKeydown: handleWorkspaceCommand,
 		undo: undoLastConnection,
 		redo: redoLastConnection,
 	} = createWorkspaceCommands({
@@ -1469,8 +1505,11 @@
 	<Toolbar
 		{app}
 		mode={workspaceState.mode}
-		renderer={workspaceState.renderer}
 		chartSource={workspaceState.chartSource}
+		enableForceLayout={workspaceState.enableForceLayout}
+		onForceLayout={settingsActions.graph.setEnableForceLayout}
+		flowDirection={workspaceState.flowDirection}
+		onFlowDirection={settingsActions.graph.setFlowDirection}
 		charts={workspaceState.charts}
 		activeChartId={workspaceState.activeChartId}
 		searchNodes={searchableNodes}
@@ -1493,7 +1532,6 @@
 		}}
 		onRenameChart={(name) => controller.setActiveChartName(name)}
 		onChartType={requestChartTypeChange}
-		onRenderer={(renderer) => controller.setActiveChartRenderer(renderer)}
 		onChartSource={requestChartSourceChange}
 		onDeleteChart={confirmDeleteActiveChart}
 		onFocusNode={focusNodeFromSearch}
@@ -1523,7 +1561,7 @@
 		class:knowledge-workspace-hidden={debugOpen}
 	>
 		{#if settingsPanel}
-			{#key workspaceState.activeChartId}
+			{#key workspaceState.activeChartId + ':' + settingsPanel}
 				<WorkspaceSettingsPopover
 					{app}
 					view={settingsView}
@@ -1752,15 +1790,6 @@
 				{/key}
 			{/if}
 
-			{#if supportsPlanarRenderer(workspaceState.mode)}
-				<span
-					class="knowledge-workspace-renderer-indicator"
-					aria-label={`Rendering engine: ${workspaceState.renderer === 'g6' ? 'G6' : 'Sigma.js'}`}
-					title={`Rendering engine: ${workspaceState.renderer === 'g6' ? 'G6' : 'Sigma.js'}`}
-				>
-					{workspaceState.renderer === 'g6' ? 'G6' : 'Sigma.js'}
-				</span>
-			{/if}
 			<GraphLoadingOverlay
 				visible={graphLoading}
 				label={graphLoadingName}
