@@ -7,7 +7,8 @@ import {
 	validateSettings,
 } from 'graphology-layout-forceatlas2/helpers.js';
 import iterate from 'graphology-layout-forceatlas2/iterate.js';
-import ForceAtlas2LayoutSupervisor from 'graphology-layout-forceatlas2/worker';
+import workerSource from '@/layouts/force-atlas-source';
+import type { AtlasRequest } from '@/layouts/force-atlas-worker';
 import type {
 	RuntimeEdgeAttributes,
 	RuntimeGraph,
@@ -64,7 +65,7 @@ export class ForceAtlasLayout implements LayoutEngine {
 				this.spacing,
 				this.forceSettings,
 				groups,
-				false,
+				this.useWorker,
 				this.isStale,
 				{ iterations: 250, yieldControl: this.options.yieldControl },
 			).apply(working);
@@ -115,6 +116,7 @@ export class ForceAtlasLayout implements LayoutEngine {
 		};
 		if (
 			this.useWorker &&
+			workerSource &&
 			layoutGraph.order >= 200 &&
 			typeof Worker !== 'undefined' &&
 			typeof Blob !== 'undefined'
@@ -171,13 +173,7 @@ async function assignForceAtlasInSlices(
 	await yieldControl();
 	if (isStale()) return;
 	let deadline = performance.now() + 8;
-	const options = { ...defaults, ...settings };
-	const error = validateSettings(options);
-	if (error)
-		throw new Error('graphology-layout-forceatlas2: ' + error.message);
-	const { nodes, edges } = graphToByteArrays(graph, (_, { weight }) =>
-		typeof weight === 'number' && !Number.isNaN(weight) ? weight : 1,
-	);
+	const { options, nodes, edges } = prepareSolve(graph, settings);
 	for (let i = 0; i < iterations; i++) {
 		if ((i > 0 && i % 25 === 0) || performance.now() >= deadline) {
 			await yieldControl();
@@ -189,43 +185,63 @@ async function assignForceAtlasInSlices(
 	assignLayoutChanges(graph, nodes);
 }
 
+function prepareSolve(
+	graph: RuntimeGraph,
+	settings: ReturnType<typeof getForceAtlasSettings>,
+) {
+	const options = { ...defaults, ...settings };
+	const error = validateSettings(options);
+	if (error)
+		throw new Error('graphology-layout-forceatlas2: ' + error.message);
+	const { nodes, edges } = graphToByteArrays(graph, (_, { weight }) =>
+		typeof weight === 'number' && !Number.isNaN(weight) ? weight : 1,
+	);
+	return { options, nodes, edges };
+}
+
 async function assignForceAtlasInWorker(
 	graph: RuntimeGraph,
 	iterations: number,
 	settings: ReturnType<typeof getForceAtlasSettings>,
 	isStale: () => boolean,
 ): Promise<void> {
-	const supervisor = new ForceAtlas2LayoutSupervisor(graph, { settings });
-	const worker = (
-		supervisor as unknown as {
-			worker: Worker;
-		}
-	).worker;
-	await new Promise<void>((resolve, reject) => {
-		let completedIterations = 0;
-		const cleanup = (): void => {
-			worker.removeEventListener('message', handleMessage);
-			worker.removeEventListener('error', handleError);
-			supervisor.kill();
+	if (isStale()) return;
+	const url = URL.createObjectURL(
+		new Blob([workerSource], { type: 'text/javascript' }),
+	);
+	let worker: Worker;
+	try {
+		worker = new Worker(url);
+	} finally {
+		URL.revokeObjectURL(url);
+	}
+	let timer: number | undefined;
+	try {
+		const request: AtlasRequest = {
+			...prepareSolve(graph, settings),
+			iterations,
 		};
-		const handleMessage = (): void => {
-			completedIterations += 1;
-			if (!isStale() && completedIterations < iterations) return;
-			cleanup();
-			resolve();
-		};
-		const handleError = (event: ErrorEvent): void => {
-			cleanup();
-			reject(
-				event.error instanceof Error
-					? event.error
-					: new Error(event.message),
-			);
-		};
-		worker.addEventListener('message', handleMessage);
-		worker.addEventListener('error', handleError);
-		supervisor.start();
-	});
+		const result = await new Promise<Float32Array | undefined>(
+			(resolve, reject) => {
+				worker.onmessage = ({ data }: MessageEvent<Float32Array>) =>
+					resolve(data);
+				worker.onerror = worker.onmessageerror = () =>
+					reject(new Error('ForceAtlas2 worker failed'));
+				// The solver sends only the final matrix. Cancel obsolete work independently.
+				timer = window.setInterval(() => {
+					if (isStale()) resolve(undefined);
+				}, 50);
+				worker.postMessage(request, [
+					request.nodes.buffer,
+					request.edges.buffer,
+				]);
+			},
+		);
+		if (result && !isStale()) assignLayoutChanges(graph, result);
+	} finally {
+		window.clearInterval(timer);
+		worker.terminate();
+	}
 }
 
 function createForceAtlasGroupGraph(

@@ -17,24 +17,27 @@ const prod = process.argv[2] === 'production' || analyze;
 const sourceRoot = fileURLToPath(new URL('./src', import.meta.url));
 
 // Keep the worker inside main.js so the plugin needs no extra runtime files.
-const repulsionWorker = {
-	name: 'repulsion-worker',
+const forceWorkers = {
+	name: 'force-workers',
 	setup(build) {
-		build.onLoad({ filter: /force-repulsion-source\.ts$/ }, async () => {
-			const entry = sourceRoot + '/layouts/force-repulsion-worker.ts';
-			const result = await esbuild.build({
-				entryPoints: [entry],
-				bundle: true,
-				target: 'es2021',
-				minify: prod,
-				write: false,
-			});
-			return {
-				contents: result.outputFiles[0].text,
-				loader: 'text',
-				watchFiles: [entry],
-			};
-		});
+		build.onLoad(
+			{ filter: /force-(repulsion|atlas)-source\.ts$/ },
+			async ({ path }) => {
+				const entry = path.replace('-source.ts', '-worker.ts');
+				const result = await esbuild.build({
+					entryPoints: [entry],
+					bundle: true,
+					target: 'es2021',
+					minify: prod,
+					write: false,
+				});
+				return {
+					contents: result.outputFiles[0].text,
+					loader: 'text',
+					watchFiles: [entry],
+				};
+			},
+		);
 	},
 };
 
@@ -47,11 +50,7 @@ const context = await esbuild.context({
 		'@': sourceRoot,
 	},
 	bundle: true,
-	plugins: [
-		sveltePlugin(),
-		repulsionWorker,
-		...(prod ? [] : [localDeploy()]),
-	],
+	plugins: [sveltePlugin(), forceWorkers, ...(prod ? [] : [localDeploy()])],
 	external: [
 		'obsidian',
 		'electron',

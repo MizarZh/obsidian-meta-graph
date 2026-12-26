@@ -1,7 +1,7 @@
 import { createDeterministicForceGraph } from '@/layouts/deterministic-force-graph';
 import Graph from 'graphology';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type {
 	RuntimeEdgeAttributes,
 	RuntimeGraph,
@@ -11,6 +11,8 @@ import {
 	DEFAULT_GRAPH_FORCE_SETTINGS,
 	ForceAtlasLayout,
 } from '@/layouts/force-layout';
+
+vi.mock('@/layouts/force-atlas-source', () => ({ default: 'worker' }));
 
 describe('ForceAtlasLayout', () => {
 	function largeGraph(): RuntimeGraph {
@@ -26,6 +28,76 @@ describe('ForceAtlasLayout', () => {
 		}
 		return graph;
 	}
+
+	it.each(['success', 'error', 'stale'])(
+		'runs one worker batch with %s',
+		async (mode) => {
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
+			const graph = largeGraph();
+			const baseline = largeGraph();
+			let stale = false;
+			const terminate = vi.fn();
+			const send = vi.fn();
+			const scope = { postMessage: vi.fn(), onmessage: vi.fn() };
+			vi.stubGlobal('self', scope);
+			vi.stubGlobal('window', { setInterval, clearInterval });
+			vi.resetModules();
+			await import('@/layouts/force-atlas-worker');
+			vi.stubGlobal(
+				'Worker',
+				class {
+					terminate = terminate;
+					onmessage!: (event: { data: Float32Array }) => void;
+					onerror!: () => void;
+					postMessage(request: unknown, transfer: ArrayBuffer[]) {
+						send();
+						const data = structuredClone(request, { transfer });
+						if (mode === 'error') return this.onerror();
+						if (mode === 'stale') {
+							stale = true;
+							return;
+						}
+						scope.postMessage.mockImplementation(
+							(nodes: Float32Array) =>
+								this.onmessage({ data: nodes }),
+						);
+						scope.onmessage({ data });
+					}
+				},
+			);
+			const options = { stable: true, yieldControl: async () => {} };
+			await new ForceAtlasLayout(
+				1,
+				undefined,
+				undefined,
+				true,
+				() => stale,
+				options,
+			).apply(graph);
+			expect(send).toHaveBeenCalledTimes(1);
+			expect(terminate).toHaveBeenCalledTimes(1);
+			expect(scope.postMessage).toHaveBeenCalledTimes(
+				mode === 'success' ? 1 : 0,
+			);
+			if (mode !== 'stale')
+				await new ForceAtlasLayout(
+					1,
+					undefined,
+					undefined,
+					false,
+					undefined,
+					options,
+				).apply(baseline);
+			graph.forEachNode((id, { x, y }) => {
+				expect({ x, y }).toEqual({
+					x: baseline.getNodeAttribute(id, 'x'),
+					y: baseline.getNodeAttribute(id, 'y'),
+				});
+			});
+		},
+	);
 
 	it('matches all 250 synchronous iterations exactly across yields', async ({
 		onTestFinished,
