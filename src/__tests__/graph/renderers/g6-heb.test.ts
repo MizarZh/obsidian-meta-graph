@@ -21,7 +21,7 @@ import {
 } from '@/layouts/stable-layout';
 
 describe('G6 HEB adapter', () => {
-	it('collapses a bundled route into one logical G6 edge', async () => {
+	it('renders the original logical edge using its bundled route', async () => {
 		const graph = createGraph();
 		const snapshot = createLayoutSnapshot();
 		await applyStableLayout(graph, snapshot, [], createLayoutOptions());
@@ -37,6 +37,8 @@ describe('G6 HEB adapter', () => {
 		expect(Number.isFinite(route?.arrow?.angle ?? Number.NaN)).toBe(true);
 		expect(Number.isFinite(route?.label?.angle ?? Number.NaN)).toBe(true);
 
+		expect(graph.order).toBe(3);
+		expect(graph.edges()).toEqual(['A-to-C']);
 		const data = toG6Data(
 			graph,
 			undefined,
@@ -54,11 +56,6 @@ describe('G6 HEB adapter', () => {
 			'Topics/A.md',
 			'Topics/B.md',
 		]);
-		expect(
-			data.nodes.some(({ id }) =>
-				id.startsWith('__hierarchical-edge-bundling-bend__'),
-			),
-		).toBe(false);
 		expect(data.edges).toHaveLength(1);
 		expect(data.edges[0]).toMatchObject({
 			id: 'A-to-C',

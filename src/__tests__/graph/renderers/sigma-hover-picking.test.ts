@@ -112,6 +112,42 @@ describe('hover picking', () => {
 		nodes.get('a')!.type = 'square';
 		expect(grid.node({ x: 50, y: 50 })).toBeUndefined();
 	});
+	it('does not reject an outer routed segment or treat its chord as a painted edge', () => {
+		const { sigma, nodes } = fixture();
+		nodes.set('b', { ...nodes.get('a')!, x: 350, y: 50 });
+		const graph = sigma.getGraph();
+		Object.assign(graph, {
+			forEachEdge: (fn: (...args: unknown[]) => void) =>
+				fn('ab', { type: 'arrow', size: 1 }, 'a', 'b'),
+		});
+		Object.assign(sigma, {
+			getGraph: () => graph,
+			graphToViewport: (p: unknown) => p,
+		});
+		const grid = new HoverGrid(
+			sigma,
+			new Map([
+				[
+					'ab',
+					{
+						id: 'ab',
+						source: 'a',
+						target: 'b',
+						start: { x: 50, y: 50 },
+						parallelRouteOwner: 'layout' as const,
+						commands: [
+							{ kind: 'line' as const, to: { x: 50, y: 230 } },
+							{ kind: 'line' as const, to: { x: 350, y: 230 } },
+							{ kind: 'line' as const, to: { x: 350, y: 50 } },
+						],
+					},
+				],
+			]),
+		);
+		expect(grid.outside(200, 230)).toBe(false);
+		expect(grid.outside(200, 50)).toBe(true);
+		expect(grid.outside(200, 290)).toBe(true);
+	});
 	it('skips empty space between disjoint edges and preserves native arrow hits', () => {
 		const { sigma, nodes } = fixture();
 		for (const [id, x, y] of [

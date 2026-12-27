@@ -42,6 +42,7 @@ export async function createGraphRenderer(
 	if (options.isStale()) return undefined;
 	const sigmaOptions: SigmaRendererOptions = {
 		...readRendererBaseOptions(options),
+		edgeRoutes: options.edgeRoutes,
 		parallelEdgeStyle: options.parallelEdgeStyle,
 		scaleLabelsWithZoom: options.scaleLabelsWithZoom,
 	};

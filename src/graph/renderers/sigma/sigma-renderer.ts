@@ -1,3 +1,6 @@
+import { createPlanarScene, type PlanarScene } from '../planar-scene';
+import { createRoutedEdgeProgram } from './routed-edge-program';
+import { getEdgeType } from '@/graph/model/graphology-adapter';
 import { deferredProgram } from './deferred-program';
 import { installSigmaWheel } from './sigma-wheel';
 import { withAlpha } from '@/graph/styles/graph-styles';
@@ -135,6 +138,9 @@ export class SigmaRenderer {
 	private readonly layoutGroupLayer: LayoutGroupLayer;
 	private parallelEdgeStyle: 'straight' | 'curve' = 'straight';
 	private readonly parallelEdgeLayer: SigmaParallelEdgeLayer;
+	private scene: PlanarScene;
+	private edgeLabelsEnabled = false;
+	private pendingRoutes?: ReadonlyMap<string, PlanarEdgeRoute>;
 	private hoverRefreshIndex: SigmaHoverRefreshIndex;
 	private readonly wheel: ReturnType<typeof installSigmaWheel>;
 	private readonly disposeHoverPicking: () => void;
@@ -225,6 +231,8 @@ export class SigmaRenderer {
 			labelDarkBackgroundOpacity,
 		} = options;
 		this.graph = graph;
+		this.scene = createPlanarScene(graph, options.edgeRoutes);
+		this.edgeLabelsEnabled = graph.someEdge((_id, edge) => !!edge.label);
 		this.parallelEdgeStyle = options.parallelEdgeStyle ?? 'straight';
 		this.palette = palette;
 		this.fadeDistance = fadeDistance;
@@ -244,6 +252,26 @@ export class SigmaRenderer {
 		};
 		this.forceLabels = forceLabels;
 		syncFlowTextBoxes(graph, options, container.ownerDocument);
+		const edgePrograms = {
+			line: deferredProgram(SolidEdgeProgram),
+			arrow: deferredProgram(ArrowEdgeProgram),
+			dashed: deferredProgram(DashedEdgeProgram),
+			'dashed-arrow': deferredProgram(DashedArrowEdgeProgram),
+			'chevron-arrow': deferredProgram(ChevronArrowEdgeProgram),
+			'dashed-chevron-arrow': deferredProgram(
+				DashedChevronArrowEdgeProgram,
+			),
+			dotted: deferredProgram(DottedEdgeProgram),
+			'dotted-arrow': deferredProgram(DottedArrowEdgeProgram),
+			'dotted-chevron-arrow': deferredProgram(
+				DottedChevronArrowEdgeProgram,
+			),
+			'dash-dot': deferredProgram(DashDotEdgeProgram),
+			'dash-dot-arrow': deferredProgram(DashDotArrowEdgeProgram),
+			'dash-dot-chevron-arrow': deferredProgram(
+				DashDotChevronArrowEdgeProgram,
+			),
+		};
 		this.instance = new Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>(
 			graph,
 			container,
@@ -258,24 +286,8 @@ export class SigmaRenderer {
 				doubleClickZoomingRatio: 1,
 				defaultEdgeType: 'line',
 				edgeProgramClasses: {
-					line: deferredProgram(SolidEdgeProgram),
-					arrow: deferredProgram(ArrowEdgeProgram),
-					dashed: deferredProgram(DashedEdgeProgram),
-					'dashed-arrow': deferredProgram(DashedArrowEdgeProgram),
-					'chevron-arrow': deferredProgram(ChevronArrowEdgeProgram),
-					'dashed-chevron-arrow': deferredProgram(
-						DashedChevronArrowEdgeProgram,
-					),
-					dotted: deferredProgram(DottedEdgeProgram),
-					'dotted-arrow': deferredProgram(DottedArrowEdgeProgram),
-					'dotted-chevron-arrow': deferredProgram(
-						DottedChevronArrowEdgeProgram,
-					),
-					'dash-dot': deferredProgram(DashDotEdgeProgram),
-					'dash-dot-arrow': deferredProgram(DashDotArrowEdgeProgram),
-					'dash-dot-chevron-arrow': deferredProgram(
-						DashDotChevronArrowEdgeProgram,
-					),
+					...edgePrograms,
+					routed: createRoutedEdgeProgram(edgePrograms),
 				},
 				nodeProgramClasses: {
 					'flow-text-box': deferredProgram(
@@ -324,14 +336,26 @@ export class SigmaRenderer {
 							}
 						: reduced;
 				},
-				edgeReducer: (edge, data) =>
-					reduceSigmaEdge(
+				edgeReducer: (edge, data) => {
+					const display = reduceSigmaEdge(
 						data,
 						this.getHoverState(),
 						this.palette,
 						this.graph.extremities(edge),
 						edge,
-					),
+					);
+					const layoutRoute = this.scene.routes?.get(edge);
+					if (!layoutRoute) return display;
+					return {
+						...display,
+						type: 'routed',
+						layoutRoute,
+						strokeType: getEdgeType(data.lineStyle, false),
+						arrowType: layoutRoute.arrow
+							? getEdgeType(data.lineStyle, true, data.arrowStyle)
+							: undefined,
+					};
+				},
 				defaultDrawNodeLabel: createNodeLabelDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
 					() => this.getCurrentLabelOpacity(),
@@ -370,7 +394,7 @@ export class SigmaRenderer {
 					this.textWidthCache,
 					() => this.labelMaxWidth,
 				),
-				renderEdgeLabels: true,
+				renderEdgeLabels: this.edgeLabelsEnabled,
 				labelColor: { color: palette.label },
 				labelSize,
 				edgeLabelSize: labelSize,
@@ -412,6 +436,7 @@ export class SigmaRenderer {
 			this.textWidthCache,
 			() => this.labelMaxWidth,
 			(baseSize) => this.getRenderedLabelSize(baseSize),
+			() => this.scene.routes,
 		);
 		this.groupOverlayLayer = new GroupOverlayLayer(
 			this.instance,
@@ -443,6 +468,7 @@ export class SigmaRenderer {
 			this.instance,
 			() => this.forceMotionActive,
 			() => this.hoverRefreshCoordinator.flush(),
+			() => this.scene.routes,
 		);
 		this.diagnostics = new PlanarPerformance({
 			owner: this,
@@ -453,8 +479,9 @@ export class SigmaRenderer {
 				runtimeEdges: this.graph.size,
 				displayedNodeLabels:
 					this.instance.getNodeDisplayedLabels().size,
-				displayedNativeEdgeLabels:
-					this.instance.getEdgeDisplayedLabels().size,
+				displayedNativeEdgeLabels: this.edgeLabelsEnabled
+					? this.instance.getEdgeDisplayedLabels().size
+					: 0,
 				groups: new Set([
 					...this.diagnosticManualGroups,
 					...this.diagnosticLayoutGroups,
@@ -495,8 +522,7 @@ export class SigmaRenderer {
 				};
 			},
 		});
-		if (graph.someNode((_id, node) => !!node.flowTextBox))
-			this.syncFlowTitleReference();
+		this.syncFlowTitleReference();
 		this.graph.on('nodeDropped', this.dropSize);
 		this.graph.on('cleared', this.clearSizes);
 		this.instance.on('beforeRender', this.prepareFrame);
@@ -528,7 +554,12 @@ export class SigmaRenderer {
 	private flowTitleGroups: GroupOverlayGroup[] = [];
 
 	private syncFlowTitleReference(): void {
-		if (!this.hasFlowTitles && !this.hasTextLayoutReference()) return;
+		if (
+			!this.hasFlowTitles &&
+			!this.hasTextLayoutReference() &&
+			!this.scene?.extent
+		)
+			return;
 		const held = this.spacingBoundsHeld
 			? this.instance.getCustomBBox()
 			: null;
@@ -545,15 +576,25 @@ export class SigmaRenderer {
 							held.y[1] - held.y[0],
 						) || 1,
 				}
-			: getPlanarGraphExtent(this.graph);
+			: (this.scene?.extent ?? getPlanarGraphExtent(this.graph));
 		const extent = this.hasTextLayoutReference()
 			? flowTextLayoutReferenceExtent(base, this.instance.getDimensions())
-			: flowTitleReferenceExtent(
-					base,
-					this.instance.getDimensions(),
-					held ? [] : this.flowTitleGroups,
-				);
-		const previous = this.instance.getCustomBBox();
+			: this.hasFlowTitles
+				? flowTitleReferenceExtent(
+						base,
+						this.instance.getDimensions(),
+						held ? [] : this.flowTitleGroups,
+					)
+				: base;
+		// HEB paths often stay entirely inside the nodes' bounds. In that case
+		// Sigma already used the correct normalization in its constructor.
+		const previous =
+			this.instance.getCustomBBox() ??
+			(this.scene?.extent &&
+			!this.hasFlowTitles &&
+			!this.hasTextLayoutReference()
+				? this.instance.getBBox()
+				: null);
 		if (
 			previous &&
 			previous.x[0] === extent.x[0] &&
@@ -582,6 +623,9 @@ export class SigmaRenderer {
 		this.graph.off('nodeDropped', this.dropSize);
 		this.graph.off('cleared', this.clearSizes);
 		this.clearSizes();
+		const hadRoutes = !!this.scene?.extent;
+		this.scene = createPlanarScene(graph, this.pendingRoutes);
+		this.pendingRoutes = undefined;
 		this.graph = graph;
 		// The incoming frame already redraws the parallel edge layer.
 		if (options?.parallelEdgeStyle)
@@ -589,8 +633,9 @@ export class SigmaRenderer {
 		this.graph.on('nodeDropped', this.dropSize);
 		this.graph.on('cleared', this.clearSizes);
 		if (
-			hadTextReference &&
+			(hadTextReference || hadRoutes) &&
 			!this.hasTextLayoutReference() &&
+			!this.scene.extent &&
 			!this.spacingBoundsHeld
 		)
 			this.instance.setCustomBBox(null);
@@ -600,10 +645,21 @@ export class SigmaRenderer {
 		}
 		this.updateHoveredNeighborhood();
 		this.hoverRefreshCoordinator.synchronize(this.readHoverRefreshState());
+		// setGraph renders synchronously. Install the incoming route bounds
+		// before normalization and only then change Sigma's display settings.
+		if (
+			this.scene.extent &&
+			!this.spacingBoundsHeld &&
+			!this.hasTextLayoutReference()
+		) {
+			const { x, y } = this.scene.extent;
+			this.instance.setCustomBBox({ x, y });
+		}
+		this.parallelEdgeLayer.invalidate();
 		this.instance.setGraph(graph);
+		this.syncEdgeLabels();
 		this.syncFlowTitleReference();
 		this.diagnostics?.setEnabled(isPlanarPerformanceLoggingEnabled());
-		this.parallelEdgeLayer.invalidate();
 		this.syncGroupFocus();
 		this.groupOverlayLayer.update();
 	}
@@ -627,11 +683,21 @@ export class SigmaRenderer {
 		this.instance.refresh();
 	}
 
+	/** Sigma scans all links and copies display data for each eligible
+	 * label on every pan or zoom, even when the graph has no link labels. */
+	private syncEdgeLabels(): void {
+		const enabled = this.graph.someEdge((_id, edge) => !!edge.label);
+		if (enabled === Boolean(this.edgeLabelsEnabled)) return;
+		this.edgeLabelsEnabled = enabled;
+		this.instance.setSetting('renderEdgeLabels', enabled);
+	}
+
 	refreshGraphStyles(changedNodeIds?: readonly string[]): void {
 		// Color/opacity-only changes arrive via mergeNodeAttributes. Sigma 3
 		// already runs the node reducer and queues a frame for each event.
 		// Leave pending hover work and the afterRender overlays intact.
 		if (changedNodeIds !== undefined) return;
+		this.syncEdgeLabels();
 		this.parallelEdgeLayer.refreshRoutingIndex();
 		this.updateHoveredNeighborhood();
 		this.refresh();
@@ -702,6 +768,7 @@ export class SigmaRenderer {
 		this.hasFlowTitles = groups.some((group) => !!group.titleBandHeight);
 		if (this.hasFlowTitles || this.hasTextLayoutReference())
 			this.syncFlowTitleReference();
+		else if (this.scene?.extent) this.syncFlowTitleReference();
 		else if (hadFlowTitles) {
 			this.instance.setCustomBBox(null);
 			this.instance.scheduleRefresh();
@@ -722,7 +789,10 @@ export class SigmaRenderer {
 		this.syncGroupFocus();
 	}
 
-	setLayoutEdgeRoutes(_routes?: ReadonlyMap<string, PlanarEdgeRoute>): void {}
+	// Staged until setGraph: never expose the new paths on the outgoing graph.
+	setLayoutEdgeRoutes(routes?: ReadonlyMap<string, PlanarEdgeRoute>): void {
+		this.pendingRoutes = routes;
+	}
 
 	getGroupAtViewportPosition(position: {
 		x: number;
@@ -1201,7 +1271,11 @@ export class SigmaRenderer {
 	}
 
 	clearHeldBounds(): void {
-		if (this.hasFlowTitles || this.hasTextLayoutReference()) {
+		if (
+			this.hasFlowTitles ||
+			this.hasTextLayoutReference() ||
+			this.scene?.extent
+		) {
 			this.syncFlowTitleReference();
 			return;
 		}

@@ -7,7 +7,7 @@ import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 
 vi.mock('sigma', () => ({ default: class {} }));
 
-it('reindexes the progressive Sigma scene before the badge listener runs after Flow routing', () => {
+it('preserves the Sigma edge index and badge order when Flow adds routed geometry', () => {
 	const graph: RuntimeGraph = new Graph({ multi: true });
 	const node = {
 		label: '',
@@ -76,11 +76,16 @@ it('reindexes the progressive Sigma scene before the badge listener runs after F
 	const paint = () => listeners.forEach((draw) => draw());
 	paint();
 	expect(route.mock.calls[0]?.[0].runtimeEdgeIds).toEqual(['link']);
-	applyOrthogonalFlowEdges(current);
-	expect(current.hasEdge('link')).toBe(false);
+	const paths = applyOrthogonalFlowEdges(current);
+	expect(paths.get('link')?.commands.length).toBeGreaterThan(1);
+	expect(current.edges()).toEqual(['link']);
+	expect(current.nodes()).toEqual(['a', 'b']);
 	route.mockClear();
 	paint();
 	expect(badge).toHaveBeenCalledTimes(2);
+	expect(route.mock.invocationCallOrder[0]).toBeLessThan(
+		badge.mock.invocationCallOrder[1]!,
+	);
 	expect(route.mock.calls[0]?.[0]).toMatchObject({
 		edgeId: 'link',
 		runtimeEdgeIds: current.edges(),

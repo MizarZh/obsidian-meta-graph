@@ -1,4 +1,3 @@
-import { createBendNode } from '@/layouts/bend-node';
 import {
 	cluster,
 	hierarchy,
@@ -6,10 +5,7 @@ import {
 	type HierarchyPointNode,
 } from 'd3-hierarchy';
 import type { ChartGroupDefinition } from '@/core/types';
-import {
-	getEdgeType,
-	type RuntimeGraph,
-} from '@/graph/model/graphology-adapter';
+import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import { getCanonicalParallelLane } from '@/graph/model/parallel-edges';
 import {
 	scaleLayoutGroupPadding,
@@ -138,11 +134,8 @@ function applyBundledEdges(
 	leafById: ReadonlyMap<string, BundlePoint>,
 ): Map<string, PlanarEdgeRoute> {
 	const routes = new Map<string, PlanarEdgeRoute>();
-	const logicalEdges = graph
-		.edges()
-		.filter((edge) => !graph.getEdgeAttribute(edge, 'hidden'));
-
-	for (const edge of logicalEdges) {
+	// Visibility and label styles can change without another layout pass.
+	for (const edge of graph.edges()) {
 		const source = graph.source(edge);
 		const target = graph.target(edge);
 		const sourceLeaf = leafById.get(source);
@@ -190,67 +183,20 @@ function applyBundledEdges(
 						),
 					}
 				: undefined,
-			label: attributes.label
-				? {
-						position: {
-							x: (labelStart.x + labelEnd.x) / 2,
-							y: (labelStart.y + labelEnd.y) / 2,
-						},
-						angle: Math.atan2(
-							labelEnd.y - labelStart.y,
-							labelEnd.x - labelStart.x,
-						),
-					}
-				: undefined,
-		});
-
-		graph.dropEdge(edge);
-		const pathNodes = [source];
-		for (const [index, point] of points.slice(1, -1).entries()) {
-			const bendNode = `__hierarchical-edge-bundling-bend__${edge}__${index + 1}`;
-			graph.addNode(bendNode, createBendNode(point.x, point.y));
-			pathNodes.push(bendNode);
-		}
-		pathNodes.push(target);
-
-		for (let index = 0; index < pathNodes.length - 1; index += 1) {
-			const segmentSource = pathNodes[index];
-			const segmentTarget = pathNodes[index + 1];
-			if (!segmentSource || !segmentTarget) {
-				continue;
-			}
-			const lastSegment = index === pathNodes.length - 2;
-			const segmentAttributes = {
-				...attributes,
-				type: getEdgeType(
-					attributes.lineStyle,
-					directed && lastSegment,
-					attributes.arrowStyle,
+			label: {
+				position: {
+					x: (labelStart.x + labelEnd.x) / 2,
+					y: (labelStart.y + labelEnd.y) / 2,
+				},
+				angle: Math.atan2(
+					labelEnd.y - labelStart.y,
+					labelEnd.x - labelStart.x,
 				),
-				label: index === labelSegment ? attributes.label : '',
-				forceLabel: index === labelSegment && Boolean(attributes.label),
-				logicalEdgeId: edge,
-				logicalSource: source,
-				logicalTarget: target,
-				parallelRouteOwner: 'layout' as const,
-			};
-			const segmentKey = `${edge}__hierarchical_edge_bundling_segment_${index + 1}`;
-			if (directed) {
-				graph.addDirectedEdgeWithKey(
-					segmentKey,
-					segmentSource,
-					segmentTarget,
-					segmentAttributes,
-				);
-			} else {
-				graph.addUndirectedEdgeWithKey(
-					segmentKey,
-					segmentSource,
-					segmentTarget,
-					segmentAttributes,
-				);
-			}
-		}
+			},
+			labelSegment,
+			arrowSegment: directed ? points.length - 2 : undefined,
+		});
+		graph.setEdgeAttribute(edge, 'parallelRouteOwner', 'layout');
 	}
 	return routes;
 }

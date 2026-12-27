@@ -1,14 +1,10 @@
-import { createBendNode } from '@/layouts/bend-node';
 import { scalePoint } from 'd3-scale';
 import type {
 	ArcDirection,
 	ArcLabelAngle,
 	ChartGroupDefinition,
 } from '@/core/types';
-import {
-	getEdgeType,
-	type RuntimeGraph,
-} from '@/graph/model/graphology-adapter';
+import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import { getParallelLane } from '@/graph/model/parallel-edges';
 import type { LayoutEngine } from '@/layouts/layout-engine';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
@@ -129,11 +125,8 @@ export function applyArcEdges(
 	direction: ArcDirection = 'right',
 ): Map<string, PlanarEdgeRoute> {
 	const routes = new Map<string, PlanarEdgeRoute>();
-	const logicalEdges = graph
-		.edges()
-		.filter((edge) => !graph.getEdgeAttribute(edge, 'hidden'));
-
-	for (const edge of logicalEdges) {
+	// Visibility and label styles can change without another layout pass.
+	for (const edge of graph.edges()) {
 		const source = graph.source(edge);
 		const target = graph.target(edge);
 		const directed = graph.isDirected(edge);
@@ -195,75 +188,17 @@ export function applyArcEdges(
 						),
 					}
 				: undefined,
-			label: attributes.label
-				? {
-						position: labelPoint,
-						angle: Math.atan2(
-							labelNextPoint.y - labelPoint.y,
-							labelNextPoint.x - labelPoint.x,
-						),
-					}
-				: undefined,
-		});
-
-		graph.dropEdge(edge);
-		const segmentAttributes = {
-			...attributes,
-			type: getEdgeType(
-				attributes.lineStyle,
-				false,
-				attributes.arrowStyle,
-			),
-			label: '',
-			forceLabel: false,
-			logicalEdgeId: edge,
-			logicalSource: source,
-			logicalTarget: target,
-			parallelRouteOwner: 'layout' as const,
-		};
-		const pathNodes = [source];
-		for (const [index, point] of points.slice(1, -1).entries()) {
-			const bendNode = `__arc-bend__${edge}__${index + 1}`;
-			graph.addNode(bendNode, createBendNode(point.x, point.y));
-			pathNodes.push(bendNode);
-		}
-		pathNodes.push(target);
-
-		for (let index = 0; index < pathNodes.length - 1; index += 1) {
-			const segmentSource = pathNodes[index];
-			const segmentTarget = pathNodes[index + 1];
-			if (!segmentSource || !segmentTarget) {
-				continue;
-			}
-			const lastSegment = index === pathNodes.length - 2;
-			const labelSegment = Math.floor((pathNodes.length - 2) / 2);
-			const segmentKey = `${edge}__arc_segment_${index + 1}`;
-			const styledSegment = {
-				...segmentAttributes,
-				type: getEdgeType(
-					attributes.lineStyle,
-					directed && lastSegment,
-					attributes.arrowStyle,
+			label: {
+				position: labelPoint,
+				angle: Math.atan2(
+					labelNextPoint.y - labelPoint.y,
+					labelNextPoint.x - labelPoint.x,
 				),
-				label: index === labelSegment ? attributes.label : '',
-				forceLabel: index === labelSegment && Boolean(attributes.label),
-			};
-			if (directed) {
-				graph.addDirectedEdgeWithKey(
-					segmentKey,
-					segmentSource,
-					segmentTarget,
-					styledSegment,
-				);
-			} else {
-				graph.addUndirectedEdgeWithKey(
-					segmentKey,
-					segmentSource,
-					segmentTarget,
-					styledSegment,
-				);
-			}
-		}
+			},
+			labelSegment: Math.floor((points.length - 2) / 2),
+			arrowSegment: directed ? points.length - 2 : undefined,
+		});
+		graph.setEdgeAttribute(edge, 'parallelRouteOwner', 'layout');
 	}
 	return routes;
 }

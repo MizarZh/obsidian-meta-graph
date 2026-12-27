@@ -118,8 +118,12 @@ describe('renderer loading boundary', () => {
 				'isStale',
 			] as const;
 			const specificKeys = {
-				sigma: ['parallelEdgeStyle', 'scaleLabelsWithZoom'],
-				g6: ['parallelEdgeStyle', 'scaleLabelsWithZoom'],
+				sigma: [
+					'parallelEdgeStyle',
+					'scaleLabelsWithZoom',
+					'edgeRoutes',
+				],
+				g6: ['parallelEdgeStyle', 'scaleLabelsWithZoom', 'edgeRoutes'],
 				'force-3d': ['enableForceLayout'],
 				'cube-3d': [
 					'manualLayout',

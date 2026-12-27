@@ -7,7 +7,6 @@ import {
 	prepareInteractiveFlowGraph,
 	type FlowInteractiveHistory,
 } from '@/layouts/elk-flow-interactive';
-import { createBendNode } from '@/layouts/bend-node';
 import type { ElkExtendedEdge, ElkNode, ElkPoint } from 'elkjs/lib/elk-api.js';
 import type {
 	ChartGroupDefinition,
@@ -16,7 +15,6 @@ import type {
 	FlowRelationRule,
 } from '@/core/types';
 import {
-	getEdgeType,
 	type FlowRouteKind,
 	type RuntimeEdgeAttributes,
 	type RuntimeGraph,
@@ -714,7 +712,9 @@ export function createBundledFlowRoutes(
 	const layerCoordinates = createFlowLayerCoordinates(graph, nodeIds, axis);
 	const records = graph.edges().flatMap((edge): BundledFlowEdgeRecord[] => {
 		const attributes = graph.getEdgeAttributes(edge);
-		if (attributes.hidden || attributes.logicalEdgeId) {
+		// Visibility can change in-place during playback or a style edit.
+		// Keep the same fan-in and fan-out corridors when an edge reappears.
+		if (attributes.logicalEdgeId) {
 			return [];
 		}
 		const source = graph.source(edge);
@@ -871,29 +871,12 @@ export function applyOrthogonalFlowEdges(
 	cornerRadius = 0,
 	direction: FlowDirection = 'LR',
 ): Map<string, PlanarEdgeRoute> {
-	if (cornerRadius <= FLOW_ROUTE_POINT_EPSILON) {
-		return applyRoutedFlowEdges(
-			graph,
-			routes,
-			'middle',
-			undefined,
-			direction,
-			true,
-			undefined,
-			'orthogonal',
-		);
-	}
-	const roundRoute = (route: ElkPoint[]): ElkPoint[] =>
-		roundOrthogonalRoute(route, cornerRadius);
 	return applyRoutedFlowEdges(
 		graph,
 		routes,
-		'middle',
-		roundRoute,
+		'orthogonal',
 		direction,
-		false,
-		roundRoute,
-		'rounded',
+		cornerRadius,
 	);
 }
 
@@ -902,23 +885,7 @@ export function applyCurvedFlowEdges(
 	routes: ReadonlyMap<string, ElkPoint[]> = new Map(),
 	direction: FlowDirection = 'LR',
 ): Map<string, PlanarEdgeRoute> {
-	const curveRoute = (
-		route: ElkPoint[],
-		source: ElkPoint,
-		target: ElkPoint,
-		edgeId: string,
-	): ElkPoint[] =>
-		createCurvedFlowRoute(route, source, target, direction, edgeId);
-	return applyRoutedFlowEdges(
-		graph,
-		routes,
-		'middle',
-		curveRoute,
-		direction,
-		false,
-		curveRoute,
-		'curve',
-	);
+	return applyRoutedFlowEdges(graph, routes, 'curve', direction);
 }
 
 export function applySplineFlowEdges(
@@ -926,17 +893,7 @@ export function applySplineFlowEdges(
 	routes: ReadonlyMap<string, ElkPoint[]> = new Map(),
 	direction: FlowDirection = 'LR',
 ): Map<string, PlanarEdgeRoute> {
-	return applyRoutedFlowEdges(
-		graph,
-		routes,
-		'middle',
-		(route) => route,
-		direction,
-		false,
-		(route) => route,
-		'curve',
-		true,
-	);
+	return applyRoutedFlowEdges(graph, routes, 'spline', direction);
 }
 
 export function applyBundledFlowEdges(
@@ -945,49 +902,32 @@ export function applyBundledFlowEdges(
 	cornerRadius = 0,
 	direction: FlowDirection = 'LR',
 ): Map<string, PlanarEdgeRoute> {
-	if (cornerRadius <= FLOW_ROUTE_POINT_EPSILON) {
-		return applyRoutedFlowEdges(
-			graph,
-			routes,
-			'target-branch',
-			undefined,
-			direction,
-			true,
-			undefined,
-			'orthogonal',
-		);
-	}
-	const roundRoute = (route: ElkPoint[]): ElkPoint[] =>
-		roundOrthogonalRoute(route, cornerRadius);
 	return applyRoutedFlowEdges(
 		graph,
 		routes,
-		'target-branch',
-		roundRoute,
+		'bundled',
 		direction,
-		false,
-		roundRoute,
-		'rounded',
+		cornerRadius,
 	);
 }
 
 function applyRoutedFlowEdges(
 	graph: RuntimeGraph,
 	routes: ReadonlyMap<string, ElkPoint[]>,
-	labelPlacement: 'middle' | 'target-branch',
-	transformRoute: RouteTransform = (route) => route,
-	direction: FlowDirection = 'LR',
-	storeOrthogonalRoute = false,
-	flowRouteTransform?: RouteTransform,
-	flowRouteKind?: FlowRouteKind,
-	sampledSpline = false,
+	style: 'orthogonal' | 'bundled' | 'curve' | 'spline',
+	direction: FlowDirection,
+	cornerRadius = 0,
 ): Map<string, PlanarEdgeRoute> {
+	const sampledSpline = style === 'spline';
+	const flowRouteKind: FlowRouteKind =
+		sampledSpline || style === 'curve'
+			? 'curve'
+			: cornerRadius > FLOW_ROUTE_POINT_EPSILON
+				? 'rounded'
+				: 'orthogonal';
 	const edgeRoutes = new Map<string, PlanarEdgeRoute>();
-	const logicalEdges = graph
-		.edges()
-		.filter((edge) => !graph.getEdgeAttribute(edge, 'hidden'));
-
-	for (const edge of logicalEdges) {
+	// Keep logical edges intact, including temporarily hidden relationships.
+	for (const edge of graph.edges()) {
 		const source = graph.source(edge);
 		const target = graph.target(edge);
 		const directed = graph.isDirected(edge);
@@ -1018,89 +958,58 @@ function applyRoutedFlowEdges(
 			flowRouteKind === 'orthogonal' || flowRouteKind === 'rounded'
 				? normalizeOrthogonalRoute(rawBasePoints, direction)
 				: rawBasePoints;
-		const canvasBasePoints =
-			flowRouteKind === 'curve' ? rawBasePoints : normalizedBasePoints;
-		const canvasFlowRoute = flowRouteKind
-			? deduplicatePoints([
+		const sample = (vertices: ElkPoint[]) => {
+			if (style === 'curve')
+				return createCurvedFlowRoute(
+					vertices,
 					sourcePoint,
-					...(flowRouteTransform
-						? flowRouteTransform(
-								canvasBasePoints,
-								sourcePoint,
-								targetPoint,
-								edge,
-							)
-						: canvasBasePoints),
 					targetPoint,
-				])
-			: undefined;
-		const routedPoints = transformRoute(
-			sampledSpline
-				? offsetParallelPolyline(
-						normalizedBasePoints,
-						getCanonicalParallelLane(attributes) * 3,
-					)
+					direction,
+					edge,
+				);
+			if (flowRouteKind === 'rounded')
+				return roundOrthogonalRoute(vertices, cornerRadius);
+			return vertices;
+		};
+		// Share the unshifted path with the Canvas overlay. Only off-centre
+		// lanes need a second set of samples for their layout-space offset.
+		const canvasFlowRoute = deduplicatePoints([
+			sourcePoint,
+			...sample(normalizedBasePoints),
+			targetPoint,
+		]);
+		const lane = getCanonicalParallelLane(attributes);
+		let rawPoints = canvasFlowRoute;
+		if (lane) {
+			const offset = sampledSpline
+				? offsetParallelPolyline(normalizedBasePoints, lane * 3)
 				: offsetParallelFlowRoute(
 						normalizedBasePoints,
 						sourcePoint,
 						targetPoint,
 						attributes,
-					),
-			sourcePoint,
-			targetPoint,
-			edge,
-		);
-		const rawPoints = deduplicatePoints(
-			routedPoints.length > 0
-				? [sourcePoint, ...routedPoints, targetPoint]
-				: [sourcePoint, targetPoint],
-		);
+					);
+			rawPoints = deduplicatePoints([
+				sourcePoint,
+				...sample(offset),
+				targetPoint,
+			]);
+		}
 		const points =
-			flowRouteKind === 'orthogonal' || storeOrthogonalRoute
+			flowRouteKind === 'orthogonal'
 				? normalizeOrthogonalRoute(rawPoints, direction)
 				: rawPoints;
 		if (points.length < 2) {
 			continue;
 		}
 
-		graph.dropEdge(edge);
-		const segmentAttributes = {
-			...attributes,
-			type: getEdgeType(
-				attributes.lineStyle,
-				false,
-				attributes.arrowStyle,
-			),
-			label: '',
-			forceLabel: false,
-			logicalEdgeId: edge,
-			logicalSource: source,
-			logicalTarget: target,
-			flowLabelPlacement: labelPlacement,
-			...(canvasFlowRoute && flowRouteKind
-				? {
-						flowRoute: canvasFlowRoute.map((point) => ({
-							...point,
-						})),
-						flowRouteKind,
-						flowRouteDirection: direction,
-					}
-				: {}),
-		};
-		const pathNodes = [source];
-		for (const [index, point] of points.slice(1, -1).entries()) {
-			const bendNode = `__flow-bend__${edge}__${index + 1}`;
-			graph.addNode(bendNode, createBendNode(point.x, point.y));
-			pathNodes.push(bendNode);
-		}
-		pathNodes.push(target);
 		const arrowSegmentIndex = directed
 			? getFlowArrowSegmentIndex(points, attributes)
 			: -1;
 		const labelSegment =
-			labelPlacement === 'target-branch'
-				? Math.max(0, pathNodes.length - 3)
-				: Math.floor((pathNodes.length - 2) / 2);
+			style === 'bundled'
+				? Math.max(0, points.length - 3)
+				: Math.floor((points.length - 2) / 2);
 		const labelStart = points[labelSegment];
 		const labelEnd = points[labelSegment + 1];
 		const arrowStart = points[arrowSegmentIndex];
@@ -1115,6 +1024,13 @@ function applyRoutedFlowEdges(
 				to: { ...point },
 			})),
 			parallelRouteOwner: 'layout',
+			arrowSegment: directed ? arrowSegmentIndex : undefined,
+			labelSegment,
+			parallelPath: {
+				points: canvasFlowRoute,
+				kind: flowRouteKind,
+				direction,
+			},
 			arrow:
 				directed && arrowStart && arrowEnd
 					? {
@@ -1126,7 +1042,7 @@ function applyRoutedFlowEdges(
 						}
 					: undefined,
 			label:
-				attributes.label && labelStart && labelEnd
+				labelStart && labelEnd
 					? {
 							position: {
 								x: (labelStart.x + labelEnd.x) / 2,
@@ -1139,52 +1055,9 @@ function applyRoutedFlowEdges(
 						}
 					: undefined,
 		});
-
-		for (let index = 0; index < pathNodes.length - 1; index += 1) {
-			const segmentSource = pathNodes[index];
-			const segmentTarget = pathNodes[index + 1];
-			if (!segmentSource || !segmentTarget) {
-				continue;
-			}
-			const arrowSegment = index === arrowSegmentIndex;
-			const segmentKey = `${edge}__segment_${index + 1}`;
-			const styledSegment = {
-				...segmentAttributes,
-				type: getEdgeType(
-					attributes.lineStyle,
-					directed && arrowSegment,
-					attributes.arrowStyle,
-				),
-				...(directed ? { flowArrowSegment: arrowSegment } : {}),
-				label: index === labelSegment ? attributes.label : '',
-				forceLabel: index === labelSegment && Boolean(attributes.label),
-			};
-			if (directed) {
-				graph.addDirectedEdgeWithKey(
-					segmentKey,
-					segmentSource,
-					segmentTarget,
-					styledSegment,
-				);
-			} else {
-				graph.addUndirectedEdgeWithKey(
-					segmentKey,
-					segmentSource,
-					segmentTarget,
-					styledSegment,
-				);
-			}
-		}
 	}
 	return edgeRoutes;
 }
-
-type RouteTransform = (
-	route: ElkPoint[],
-	source: ElkPoint,
-	target: ElkPoint,
-	edgeId: string,
-) => ElkPoint[];
 
 function createCurvedFlowRoute(
 	points: ElkPoint[],

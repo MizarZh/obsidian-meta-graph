@@ -34,7 +34,7 @@ describe('ArcLayout', () => {
 		expect(graph.getNodeAttributes('C.md')).toMatchObject({ x: 0, y: 72 });
 	});
 
-	it('splits visible links into arc segments', async () => {
+	it('preserves the styled logical edge and stores the arc separately', async () => {
 		const graph = new GraphologyAdapter(
 			palette,
 			undefined,
@@ -58,30 +58,29 @@ describe('ArcLayout', () => {
 		const layout = new ArcLayout();
 		await layout.apply(graph);
 
-		expect(graph.hasEdge('A-to-C')).toBe(false);
-		expect(graph.hasNode('__arc-bend__A-to-C__4')).toBe(true);
-		expect(
-			graph.getNodeAttribute('__arc-bend__A-to-C__4', 'x'),
-		).toBeGreaterThan(0);
-		expect(graph.getEdgeAttribute('A-to-C__arc_segment_1', 'type')).toBe(
-			'dashed',
-		);
-		expect(graph.getEdgeAttribute('A-to-C__arc_segment_9', 'type')).toBe(
-			'dashed-arrow',
-		);
-		expect(
-			graph
-				.mapEdges((_edge, attributes) => attributes.label)
-				.filter(Boolean),
-		).toEqual(['Next']);
+		expect(graph.order).toBe(projection.nodes.length);
+		expect(graph.edges()).toEqual(['A-to-C']);
+		expect(graph.isDirected('A-to-C')).toBe(true);
+		expect(graph.getEdgeAttributes('A-to-C')).toMatchObject({
+			type: 'dashed-arrow',
+			color: '#ff0000',
+			size: 3,
+			label: 'Next',
+			forceLabel: true,
+			parallelRouteOwner: 'layout',
+		});
 		const route = layout.getEdgeRoutes().get('A-to-C');
 		expect(route).toMatchObject({
 			id: 'A-to-C',
 			source: 'A.md',
 			target: 'C.md',
+			labelSegment: 4,
+			arrowSegment: 8,
 			parallelRouteOwner: 'layout',
 		});
-		expect(route?.commands.length).toBeGreaterThan(5);
+		expect(route?.commands).toHaveLength(9);
+		expect(route?.commands[3]?.to.x).toBeGreaterThan(0);
+		expect(route?.arrow?.position).toEqual(route?.commands.at(-1)?.to);
 		expect(route?.arrow?.angle).toEqual(expect.any(Number));
 		expect(route?.label?.angle).toEqual(expect.any(Number));
 	});
@@ -105,33 +104,25 @@ describe('ArcLayout', () => {
 			],
 		});
 
-		await new ArcLayout(1, 'up').apply(graph);
+		const layout = new ArcLayout(1, 'up');
+		await layout.apply(graph);
 
-		const segmentIds = graph
-			.edges()
-			.filter((edgeId) => edgeId.includes('__arc_segment_'));
-		expect(segmentIds.length).toBeGreaterThan(2);
-		expect(
-			segmentIds.every((edgeId) => {
-				const attributes = graph.getEdgeAttributes(edgeId);
-				return (
-					attributes.parallelRouteOwner === 'layout' &&
-					!isCanvasParallelEdge(attributes, [
-						graph.source(edgeId),
-						graph.target(edgeId),
-					])
-				);
-			}),
-		).toBe(true);
+		const routes = layout.getEdgeRoutes();
+		expect(routes.size).toBe(2);
+		expect(graph.size).toBe(2);
+		expect(graph.isUndirected('A-to-C-related')).toBe(true);
+		expect(routes.get('A-to-C-related')?.arrow).toBeUndefined();
+		expect(routes.get('A-to-C-related')?.arrowSegment).toBeUndefined();
+		graph.forEachEdge((_id, attributes, source, target) => {
+			expect(attributes.parallelRouteOwner).toBe('layout');
+			expect(attributes.parallelCount).toBe(2);
+			expect(isCanvasParallelEdge(attributes, [source, target])).toBe(
+				false,
+			);
+		});
 
-		const firstMidpointY = graph.getNodeAttribute(
-			'__arc-bend__A-to-C__4',
-			'y',
-		);
-		const secondMidpointY = graph.getNodeAttribute(
-			'__arc-bend__A-to-C-related__4',
-			'y',
-		);
+		const firstMidpointY = routes.get('A-to-C')!.commands[3]!.to.y;
+		const secondMidpointY = routes.get('A-to-C-related')!.commands[3]!.to.y;
 		expect(firstMidpointY).toBeGreaterThan(0);
 		expect(secondMidpointY).toBeGreaterThan(0);
 		expect(firstMidpointY).not.toBeCloseTo(secondMidpointY);

@@ -38,12 +38,14 @@ describe('G6 Arc adapter', () => {
 		expect(shape.label).toEqual({ x: -7, y: 20 });
 	});
 
-	it('collapses Arc bend segments into one layout-owned logical edge', async () => {
+	it('renders the original logical edge using its Arc route', async () => {
 		const graph = createGraph();
 		const layout = new ArcLayout(1, 'right');
 		await layout.apply(graph);
 
 		const routes = layout.getEdgeRoutes();
+		expect(graph.order).toBe(2);
+		expect(graph.edges()).toEqual(['A-to-B']);
 		const data = toG6Data(
 			graph,
 			undefined,

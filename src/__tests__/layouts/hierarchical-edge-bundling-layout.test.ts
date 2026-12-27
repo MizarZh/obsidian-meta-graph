@@ -19,12 +19,18 @@ const palette: GraphPalette = {
 };
 
 describe('HierarchicalEdgeBundlingLayout', () => {
-	it('places note nodes radially and splits links into Sigma segments', async () => {
+	it('places notes radially and keeps the styled logical edge intact', async () => {
 		const graph = new GraphologyAdapter(palette).fromProjection(projection);
 
 		await new HierarchicalEdgeBundlingLayout().apply(graph);
 
-		expect(graph.hasEdge('A-to-B')).toBe(false);
+		expect(graph.order).toBe(projection.nodes.length);
+		expect(graph.edges()).toEqual(['A-to-B']);
+		expect(graph.isDirected('A-to-B')).toBe(true);
+		expect(graph.getEdgeAttributes('A-to-B')).toMatchObject({
+			type: 'arrow',
+			parallelRouteOwner: 'layout',
+		});
 		expect(graph.getNodeAttribute('Topics/A.md', 'fixed')).toBe(true);
 		expect(graph.getNodeAttribute('Topics/B.md', 'fixed')).toBe(true);
 		expect(graph.getNodeAttribute('Topics/A.md', 'labelRotation')).toEqual(
@@ -33,46 +39,33 @@ describe('HierarchicalEdgeBundlingLayout', () => {
 		expect(graph.getNodeAttribute('Topics/A.md', 'labelDirection')).toEqual(
 			expect.any(Number),
 		);
-		expect(
-			graph
-				.nodes()
-				.some((nodeId) =>
-					nodeId.startsWith(
-						'__hierarchical-edge-bundling-bend__A-to-B__',
-					),
-				),
-		).toBe(true);
-		expect(
-			graph
-				.edges()
-				.some((edgeId) =>
-					edgeId.startsWith(
-						'A-to-B__hierarchical_edge_bundling_segment_',
-					),
-				),
-		).toBe(true);
-		expect(
-			graph
-				.mapEdges((_edge, attributes) => attributes.logicalEdgeId)
-				.filter(Boolean),
-		).toContain('A-to-B');
-		expect(
-			graph.mapEdges(
-				(_edge, attributes) => attributes.parallelRouteOwner,
-			),
-		).toEqual(expect.arrayContaining(['layout']));
 	});
 
-	it('keeps final segment directed when source edge is directed', async () => {
+	it('retains arrow and label geometry for later visibility changes', async () => {
 		const graph = new GraphologyAdapter(palette).fromProjection(projection);
+		graph.mergeEdgeAttributes('A-to-B', {
+			hidden: true,
+			label: '',
+			forceLabel: false,
+			color: '#ff0088',
+		});
+		const layout = new HierarchicalEdgeBundlingLayout();
+		await layout.apply(graph);
 
-		await new HierarchicalEdgeBundlingLayout().apply(graph);
-
-		const arrowSegments = graph
-			.mapEdges((edge, attributes) => ({ edge, type: attributes.type }))
-			.filter((item) => item.type === 'arrow');
-
-		expect(arrowSegments.length).toBe(1);
+		expect(graph.getEdgeAttributes('A-to-B')).toMatchObject({
+			hidden: true,
+			label: '',
+			forceLabel: false,
+			color: '#ff0088',
+		});
+		const route = layout.getEdgeRoutes().get('A-to-B')!;
+		expect(route.commands.length).toBeGreaterThan(2);
+		expect(route.arrowSegment).toBe(route.commands.length - 1);
+		expect(route.arrow?.position).toEqual(route.commands.at(-1)?.to);
+		expect(route.labelSegment).toBe(
+			Math.floor((route.commands.length - 1) / 2),
+		);
+		expect(route.label?.angle).toEqual(expect.any(Number));
 	});
 
 	it('keeps parallel links on their layout-owned bundled paths', async () => {
@@ -89,44 +82,25 @@ describe('HierarchicalEdgeBundlingLayout', () => {
 			],
 		});
 
-		await new HierarchicalEdgeBundlingLayout().apply(graph);
+		const layout = new HierarchicalEdgeBundlingLayout();
+		await layout.apply(graph);
 
-		const segments = graph
-			.mapEdges((edge, attributes, source, target) => ({
-				edge,
-				attributes,
-				source,
-				target,
-			}))
-			.filter(({ attributes }) => attributes.logicalEdgeId);
-		expect(segments.length).toBeGreaterThan(2);
-		expect(
-			segments.every(
-				({ attributes }) =>
-					attributes.parallelRouteOwner === 'layout' &&
-					attributes.parallelCount === 2,
-			),
-		).toBe(true);
-		expect(
-			segments.every(
-				({ attributes, source, target }) =>
-					!isCanvasParallelEdge(attributes, [source, target]),
-			),
-		).toBe(true);
-
-		const routePoints = (logicalEdgeId: string) =>
-			graph
-				.nodes()
-				.filter((nodeId) =>
-					nodeId.startsWith(
-						`__hierarchical-edge-bundling-bend__${logicalEdgeId}__`,
-					),
-				)
-				.map((nodeId) => {
-					const { x, y } = graph.getNodeAttributes(nodeId);
-					return { x, y };
-				});
-		expect(routePoints('A-to-B')).not.toEqual(routePoints('A-related-B'));
+		const routes = layout.getEdgeRoutes();
+		expect(routes.size).toBe(2);
+		expect(graph.size).toBe(2);
+		expect(graph.isUndirected('A-related-B')).toBe(true);
+		expect(routes.get('A-related-B')?.arrow).toBeUndefined();
+		expect(routes.get('A-related-B')?.arrowSegment).toBeUndefined();
+		graph.forEachEdge((_id, attributes, source, target) => {
+			expect(attributes.parallelRouteOwner).toBe('layout');
+			expect(attributes.parallelCount).toBe(2);
+			expect(isCanvasParallelEdge(attributes, [source, target])).toBe(
+				false,
+			);
+		});
+		expect(routes.get('A-to-B')?.commands).not.toEqual(
+			routes.get('A-related-B')?.commands,
+		);
 	});
 
 	it('keeps labels radial and readable around the circle', () => {

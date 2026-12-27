@@ -4,8 +4,10 @@ import {
 	GraphologyAdapter,
 	getEdgeType,
 	type GraphPosition,
+	type RuntimeGraph,
 } from '@/graph/model/graphology-adapter';
 import { assignParallelEdgeLanes } from '@/graph/model/parallel-edges';
+import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import type { GraphPalette } from '@/graph/styles/graph-styles';
 import {
 	applyBundledFlowEdges,
@@ -59,6 +61,34 @@ function node(path: string, title: string): GraphProjection['nodes'][number] {
 		domains: [],
 		tags: [],
 	};
+}
+
+function expectSingleFlowRoute(
+	graph: RuntimeGraph,
+	routes: ReadonlyMap<string, PlanarEdgeRoute>,
+	id = 'A-to-B',
+) {
+	expect(graph.nodes()).toEqual(['A.md', 'B.md']);
+	expect(graph.edges()).toEqual([id]);
+	expect(graph.extremities(id)).toEqual(['A.md', 'B.md']);
+	expect(routes.size).toBe(1);
+	const route = routes.get(id)!;
+	expect(route).toMatchObject({
+		id,
+		source: 'A.md',
+		target: 'B.md',
+		parallelRouteOwner: 'layout',
+	});
+	const points = [route.start, ...route.commands.map(({ to }) => to)];
+	expect(route.parallelPath?.points).toEqual(points);
+	expect(graph.getNodeAttributes('A.md')).toMatchObject(route.start);
+	expect(graph.getNodeAttributes('B.md')).toMatchObject(points.at(-1)!);
+	if (id === 'A-to-B') {
+		expect(graph.isDirected(id)).toBe(true);
+		expect(route.arrowSegment).toBe(route.commands.length - 1);
+		expect(route.arrow?.position).toEqual(points.at(-1));
+	}
+	return { route, points };
 }
 
 describe('GraphologyAdapter positions', () => {
@@ -198,7 +228,7 @@ describe('GraphologyAdapter positions', () => {
 		expect(distance).toBeGreaterThan(1);
 	});
 
-	it('splits non-horizontal flow edges into orthogonal segments', () => {
+	it('routes a non-horizontal edge through orthogonal bends without changing topology', () => {
 		const graph = new GraphologyAdapter(palette).fromProjection({
 			...projection,
 			edges: [
@@ -216,35 +246,21 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 100, y: 80 });
 
-		applyOrthogonalFlowEdges(graph);
-
-		expect(graph.hasEdge('A-to-B')).toBe(false);
-		expect(graph.order).toBe(4);
-		expect(graph.size).toBe(3);
-		expect(graph.getEdgeAttribute('A-to-B__segment_1', 'type')).toBe(
-			'line',
+		const { route, points } = expectSingleFlowRoute(
+			graph,
+			applyOrthogonalFlowEdges(graph),
 		);
-		expect(graph.getEdgeAttribute('A-to-B__segment_2', 'type')).toBe(
-			'line',
-		);
-		expect(graph.getEdgeAttribute('A-to-B__segment_3', 'type')).toBe(
-			'arrow',
-		);
-
-		expect(
-			graph.getEdgeAttribute('A-to-B__segment_1', 'flowRouteKind'),
-		).toBe('orthogonal');
-		expect(
-			graph.getEdgeAttribute('A-to-B__segment_1', 'flowRoute'),
-		).toEqual([
+		expect(graph.getEdgeAttribute('A-to-B', 'type')).toBe('arrow');
+		expect(route.parallelPath?.kind).toBe('orthogonal');
+		expect(route.arrow?.angle).toBe(0);
+		expect(route.labelSegment).toBe(1);
+		expect(route.label?.position).toEqual({ x: 50, y: 40 });
+		expect(points).toEqual([
 			{ x: 0, y: 0 },
 			{ x: 50, y: 0 },
 			{ x: 50, y: 80 },
 			{ x: 100, y: 80 },
 		]);
-		expect(graph.getNodeAttribute('__flow-bend__A-to-B__1', 'isBend')).toBe(
-			true,
-		);
 	});
 
 	it('rounds orthogonal corners when radius is set', () => {
@@ -265,28 +281,13 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 100, y: 80 });
 
-		applyOrthogonalFlowEdges(graph, new Map(), 12);
-
-		const segmentIds = graph
-			.edges()
-			.filter((edge) => edge.startsWith('A-to-B__segment_'))
-			.sort(
-				(left, right) =>
-					Number(left.split('_').at(-1)) -
-					Number(right.split('_').at(-1)),
-			);
-		expect(segmentIds.length).toBeGreaterThan(3);
-		expect(graph.getEdgeAttribute(segmentIds.at(-1)!, 'type')).toBe(
-			'arrow',
+		const { route, points: flowRoutePoints } = expectSingleFlowRoute(
+			graph,
+			applyOrthogonalFlowEdges(graph, new Map(), 12),
 		);
-
-		expect(graph.getEdgeAttribute(segmentIds[0]!, 'flowRouteKind')).toBe(
-			'rounded',
-		);
-
-		const flowRoute = graph.getEdgeAttribute(segmentIds[0]!, 'flowRoute');
-		expect(flowRoute).toBeDefined();
-		const flowRoutePoints = flowRoute ?? [];
+		expect(route.commands.length).toBeGreaterThan(3);
+		expect(graph.getEdgeAttribute('A-to-B', 'type')).toBe('arrow');
+		expect(route.parallelPath?.kind).toBe('rounded');
 		expect(
 			flowRoutePoints.some(
 				(point, index) =>
@@ -315,52 +316,37 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 160, y: 0 });
 
-		applyCurvedFlowEdges(
-			graph,
-			new Map([
+		const base = new Map([
+			[
+				'A-to-B',
 				[
-					'A-to-B',
-					[
-						{ x: 0, y: 0 },
-						{ x: 160, y: 0 },
-					],
+					{ x: 0, y: 0 },
+					{ x: 160, y: 0 },
 				],
-			]),
-			'LR',
+			],
+		]);
+		const { route, points } = expectSingleFlowRoute(
+			graph,
+			applyCurvedFlowEdges(graph, base, 'LR'),
 		);
-
-		const bendNodes = graph
-			.nodes()
-			.filter((nodeId) => nodeId.startsWith('__flow-bend__'));
-		expect(bendNodes.length).toBeGreaterThan(0);
-		expect(
-			bendNodes.some(
-				(nodeId) => graph.getNodeAttribute(nodeId, 'y') !== 0,
-			),
-		).toBe(true);
-		const terminalSegment = graph
-			.edges()
-			.find((edge) => edge.endsWith('__segment_8'));
-		expect(terminalSegment).toBeDefined();
-		expect(graph.getEdgeAttribute(terminalSegment!, 'type')).toBe('arrow');
-		expect(
-			graph.getEdgeAttribute('A-to-B__segment_1', 'flowRouteKind'),
-		).toBe('curve');
-		expect(
-			graph.getEdgeAttribute('A-to-B__segment_1', 'flowRouteDirection'),
-		).toBe('LR');
-		const flowRoute = graph.getEdgeAttribute(
-			'A-to-B__segment_1',
-			'flowRoute',
+		expect(applyCurvedFlowEdges(graph, base, 'LR').get('A-to-B')).toEqual(
+			route,
 		);
-		expect(flowRoute?.[0]).toEqual({ x: 0, y: 0 });
-		expect(flowRoute?.at(-1)).toEqual({ x: 160, y: 0 });
+		expect(route.commands).toHaveLength(8);
+		expect(graph.getEdgeAttribute('A-to-B', 'type')).toBe('arrow');
+		expect(route.parallelPath).toMatchObject({
+			kind: 'curve',
+			direction: 'LR',
+		});
+		expect(points[0]).toEqual({ x: 0, y: 0 });
+		expect(points.at(-1)).toEqual({ x: 160, y: 0 });
+		expect(points[4]!.y).not.toBe(0);
 		expect(
-			flowRoute?.some(
+			points.some(
 				(point, index) =>
 					index > 0 &&
-					Math.abs(point.x - flowRoute[index - 1]!.x) > 0.001 &&
-					Math.abs(point.y - flowRoute[index - 1]!.y) > 0.001,
+					Math.abs(point.x - points[index - 1]!.x) > 0.001 &&
+					Math.abs(point.y - points[index - 1]!.y) > 0.001,
 			),
 		).toBe(true);
 	});
@@ -414,6 +400,9 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('C.md', { x: 200, y: 60 });
 
 		const routes = createBundledFlowRoutes(graph, new Map(), 'LR');
+		graph.setEdgeAttribute('A-to-C', 'hidden', true);
+		expect(createBundledFlowRoutes(graph, new Map(), 'LR')).toEqual(routes);
+		graph.setEdgeAttribute('A-to-C', 'hidden', false);
 		const firstRoute = routes.get('A-to-B');
 		const secondRoute = routes.get('A-to-C');
 		expect(firstRoute?.[0]).toEqual(secondRoute?.[0]);
@@ -421,19 +410,32 @@ describe('GraphologyAdapter positions', () => {
 		expect(firstRoute?.[2]?.y).toBe(secondRoute?.[2]?.y);
 		expect(firstRoute?.[3]?.y).not.toBe(secondRoute?.[3]?.y);
 
-		applyBundledFlowEdges(graph, routes);
-
-		expect(graph.hasEdge('A-to-B')).toBe(false);
-		expect(graph.hasEdge('A-to-C')).toBe(false);
-		expect(graph.getEdgeAttribute('A-to-B__segment_4', 'label')).toBe(
-			'Leads to',
-		);
-		expect(graph.getEdgeAttribute('A-to-B__segment_3', 'label')).toBe('');
-		expect(
-			graph
-				.mapEdges((_edge, attributes) => attributes.type)
-				.filter((type) => type === 'arrow'),
-		).toHaveLength(2);
+		const paths = applyBundledFlowEdges(graph, routes);
+		expect(graph.order).toBe(3);
+		expect(graph.size).toBe(2);
+		expect(paths.size).toBe(2);
+		for (const { id, source, target } of bundledProjection.edges) {
+			expect(graph.extremities(id)).toEqual([source, target]);
+			expect(graph.getEdgeAttributes(id)).toMatchObject({
+				label: 'Leads to',
+				forceLabel: true,
+				type: 'arrow',
+			});
+			const path = paths.get(id)!;
+			const branch = routes.get(id)!;
+			expect(path.commands.slice(0, 4).map(({ to }) => to)).toEqual(
+				branch,
+			);
+			expect(path.labelSegment).toBe(3);
+			expect(path.label?.position).toEqual({
+				x: branch[3]!.x,
+				y: (branch[2]!.y + branch[3]!.y) / 2,
+			});
+			expect(path.arrowSegment).toBe(4);
+			expect(graph.getNodeAttributes(target)).toMatchObject(
+				path.arrow!.position,
+			);
+		}
 	});
 
 	it('rounds bundled corners when radius is set', () => {
@@ -454,7 +456,7 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 200, y: 0 });
 
-		applyBundledFlowEdges(
+		const paths = applyBundledFlowEdges(
 			graph,
 			new Map([
 				[
@@ -470,22 +472,12 @@ describe('GraphologyAdapter positions', () => {
 			12,
 		);
 
-		const segmentIds = graph
-			.edges()
-			.filter((edge) => edge.startsWith('A-to-B__segment_'))
-			.sort(
-				(left, right) =>
-					Number(left.split('_').at(-1)) -
-					Number(right.split('_').at(-1)),
-			);
-		expect(segmentIds.length).toBeGreaterThan(5);
-		expect(graph.getEdgeAttribute(segmentIds.at(-1)!, 'type')).toBe(
-			'arrow',
-		);
-
-		expect(graph.getEdgeAttribute(segmentIds[0]!, 'flowRouteKind')).toBe(
-			'rounded',
-		);
+		const { route, points } = expectSingleFlowRoute(graph, paths);
+		expect(route.commands.length).toBeGreaterThan(5);
+		expect(graph.getEdgeAttribute('A-to-B', 'type')).toBe('arrow');
+		expect(route.parallelPath?.kind).toBe('rounded');
+		expect(points).not.toContainEqual({ x: 60, y: 100 });
+		expect(route.labelSegment).toBe(route.commands.length - 2);
 	});
 
 	it('does not merge unrelated many-to-many crossings', () => {
@@ -648,7 +640,7 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 200, y: 100 });
 
-		applyElkOrthogonalRoutes(graph, [
+		const paths = applyElkOrthogonalRoutes(graph, [
 			{
 				id: 'A-to-B',
 				sources: ['A.md'],
@@ -667,12 +659,15 @@ describe('GraphologyAdapter positions', () => {
 			},
 		]);
 
-		expect(graph.getNodeAttributes('__flow-bend__A-to-B__2')).toMatchObject(
+		const { points } = expectSingleFlowRoute(graph, paths);
+		expect(points).toEqual([
+			{ x: 0, y: 0 },
+			{ x: 60, y: 0 },
 			{ x: 120, y: 0 },
-		);
-		expect(graph.getNodeAttributes('__flow-bend__A-to-B__3')).toMatchObject(
 			{ x: 120, y: 100 },
-		);
+			{ x: 140, y: 100 },
+			{ x: 200, y: 100 },
+		]);
 	});
 
 	it('reuses cached ELK routes when link styles change', () => {
@@ -727,19 +722,21 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 200, y: 100 });
 
-		applyOrthogonalFlowEdges(graph, routes);
-
-		expect(graph.getNodeAttributes('__flow-bend__A-to-B__2')).toMatchObject(
+		const { route, points } = expectSingleFlowRoute(
+			graph,
+			applyOrthogonalFlowEdges(graph, routes),
+		);
+		expect(points.slice(1, 4)).toEqual([
+			{ x: 60, y: 0 },
 			{ x: 120, y: 0 },
-		);
-		expect(graph.getNodeAttributes('__flow-bend__A-to-B__3')).toMatchObject(
 			{ x: 120, y: 60 },
+		]);
+		expect(route.labelSegment).toBe(
+			Math.floor((route.commands.length - 1) / 2),
 		);
-		const styledSegment = graph
-			.edges()
-			.find((edge) => graph.getEdgeAttribute(edge, 'label') === 'Styled');
-		expect(styledSegment).toBeDefined();
-		expect(graph.getEdgeAttributes(styledSegment!)).toMatchObject({
+		expect(route.label).toBeDefined();
+		expect(graph.getEdgeAttributes('A-to-B')).toMatchObject({
+			type: 'dashed-arrow',
 			color: '#ff0000',
 			size: 4,
 			lineStyle: 'dashed',
@@ -790,7 +787,7 @@ describe('GraphologyAdapter positions', () => {
 		graph.mergeNodeAttributes('A.md', { x: 0, y: 0 });
 		graph.mergeNodeAttributes('B.md', { x: 200, y: 100 });
 
-		applyOrthogonalFlowEdges(
+		const paths = applyOrthogonalFlowEdges(
 			graph,
 			new Map([
 				[
@@ -803,8 +800,19 @@ describe('GraphologyAdapter positions', () => {
 			]),
 		);
 
-		expect(graph.hasEdge('A-related-B')).toBe(false);
-		expect(graph.size).toBeGreaterThan(0);
+		const { route, points } = expectSingleFlowRoute(
+			graph,
+			paths,
+			'A-related-B',
+		);
+		expect(route.arrow).toBeUndefined();
+		expect(route.arrowSegment).toBeUndefined();
+		expect(points.slice(1, -1)).toEqual([
+			{ x: 80, y: 0 },
+			{ x: 80, y: 100 },
+		]);
+		expect(route.labelSegment).toBe(1);
+		expect(route.label?.position).toEqual({ x: 80, y: 50 });
 		graph.forEachEdge((edge, attributes) => {
 			expect(graph.isUndirected(edge)).toBe(true);
 			expect(attributes.type).toBe('dotted');

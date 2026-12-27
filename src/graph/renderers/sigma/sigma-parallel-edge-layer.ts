@@ -1,3 +1,4 @@
+import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import { clipFlowTextBoxRoute } from '@/graph/flow-text-box';
 import { createEdgeLabelDrawer } from './sigma-label-rendering';
 import Sigma from 'sigma';
@@ -206,6 +207,8 @@ export class SigmaParallelEdgeLayer {
 		private readonly getRenderedLabelSize: (size: number) => number = (
 			size,
 		) => size,
+		private readonly getLayoutRoutes?: () =>
+			ReadonlyMap<string, PlanarEdgeRoute> | undefined,
 	) {
 		this.drawEdgeLabel = createEdgeLabelDrawer(
 			getRenderedLabelSize,
@@ -479,8 +482,10 @@ export class SigmaParallelEdgeLayer {
 			target,
 			flowRoute?.direction,
 		);
+		const layoutPath = this.getLayoutRoutes?.()?.get(visual.edgeId);
 		const textRoute =
-			visual.attributes.flowTextBoxEdge && visual.attributes.logicalEdgeId
+			visual.attributes.flowTextBoxEdge &&
+			(layoutPath || visual.attributes.logicalEdgeId)
 				? this.getNativeRoute({
 						...visual,
 						kind: 'native',
@@ -558,7 +563,8 @@ export class SigmaParallelEdgeLayer {
 						axis,
 					);
 		if (sourceAttributes.flowTextBox && targetAttributes.flowTextBox) {
-			if (visual.attributes.logicalEdgeId) route = textRoute?.route;
+			if (layoutPath || visual.attributes.logicalEdgeId)
+				route = textRoute?.route;
 			if (!route && visual.source === visual.target) {
 				const scale = this.getRenderedLabelSize(1);
 				const gap = 24 + Math.abs(laneOffset);
@@ -653,6 +659,52 @@ export class SigmaParallelEdgeLayer {
 							targetAttributes.size,
 					),
 		);
+		const layout = this.getLayoutRoutes?.()?.get(visual.edgeId);
+		if (layout) {
+			const key = 'native:' + visual.edgeId;
+			const signature = [
+				source.x,
+				source.y,
+				target.x,
+				target.y,
+				sourceRadius,
+				targetRadius,
+				this.sigma.getGraphToViewportRatio(),
+				this.sigma.getCamera().getState().angle,
+			].join('|');
+			const cached = this.routeCache.get(key);
+			if (cached?.signature === signature) return cached;
+			const vertices = [source];
+			for (let i = 0; i < layout.commands.length - 1; i++) {
+				vertices.push(
+					this.sigma.graphToViewport(layout.commands[i]!.to),
+				);
+			}
+			vertices.push(target);
+			const points = clipContinuousRouteEndpoints(
+				vertices,
+				source,
+				target,
+				sourceRadius,
+				targetRadius,
+			);
+			if (points.length < 2) return;
+			const index = layout.arrowSegment ?? vertices.length - 2;
+			const start = vertices[index]!,
+				end = vertices[index + 1]!;
+			const route: ParallelCanvasRoute = {
+				points,
+				arrowTip: index === vertices.length - 2 ? points.at(-1) : end,
+				arrowDirection: normalize({
+					x: end.x - start.x,
+					y: end.y - start.y,
+				}),
+				bounds: boundsOf(points),
+			};
+			const result = { signature, route, path: createPath(route) };
+			this.routeCache.set(key, result);
+			return result;
+		}
 		const viewportPointByNode = new Map<string, ViewportPoint>();
 		const readNodePoint = (nodeId: string): ViewportPoint | undefined => {
 			const cached = viewportPointByNode.get(nodeId);
@@ -887,7 +939,10 @@ export class SigmaParallelEdgeLayer {
 			return this.flowRouteIndex;
 		}
 		this.flowRouteIndexGraph = graph;
-		this.flowRouteIndex = collectFlowRouteIndex(graph);
+		this.flowRouteIndex = collectFlowRouteIndex(
+			graph,
+			this.getLayoutRoutes?.(),
+		);
 		return this.flowRouteIndex;
 	}
 
@@ -2349,22 +2404,22 @@ function readLogicalFlowRoute(
 		distanceSquared(first, target) + distanceSquared(last, source);
 	return reverseDistance < forwardDistance
 		? { ...candidate, route: [...candidate.route].reverse() }
-		: {
-				...candidate,
-				route: candidate.route.map((point) => ({ ...point })),
-			};
+		: candidate;
 }
 
 function collectFlowRouteIndex(
 	graph: RuntimeGraph,
+	paths?: ReadonlyMap<string, PlanarEdgeRoute>,
 ): Map<string, FlowRouteCandidate> {
 	const index = new Map<string, FlowRouteCandidate>();
 	graph.forEachEdge((runtimeEdgeId, attributes) => {
-		const kind = attributes.flowRouteKind;
+		const base = paths?.get(runtimeEdgeId)?.parallelPath;
+		const kind = base?.kind ?? attributes.flowRouteKind;
+		const points = base?.points ?? attributes.flowRoute;
 		// Layout routes outlive visibility changes. Timeline playback reuses this
 		// index, so hidden edges must retain their curve geometry as well.
 		// Actual drawing and picking still filter hidden edges separately.
-		if (!kind || !attributes.flowRoute?.length) {
+		if (!kind || !points?.length) {
 			return;
 		}
 		const logicalEdgeId = attributes.logicalEdgeId ?? runtimeEdgeId;
@@ -2372,9 +2427,9 @@ function collectFlowRouteIndex(
 		const candidate: FlowRouteCandidate = {
 			logicalEdgeId,
 			lane: Math.abs(attributes.parallelLane ?? 0),
-			route: attributes.flowRoute.map((point) => ({ ...point })),
+			route: points,
 			kind,
-			direction: attributes.flowRouteDirection,
+			direction: base?.direction ?? attributes.flowRouteDirection,
 		};
 		const existing = index.get(key);
 		if (

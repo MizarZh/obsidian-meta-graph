@@ -477,9 +477,13 @@ describe('stable layout orchestration', () => {
 			nodeSortDirection: 'asc',
 		});
 
-		expect(graph.hasEdge('A-to-B')).toBe(false);
-		expect(graph.hasEdge('A-to-C')).toBe(false);
-		expect(graph.hasEdge('A-to-B__segment_4')).toBe(true);
+		expect(graph.hasEdge('A-to-B')).toBe(true);
+		expect(graph.hasEdge('A-to-C')).toBe(true);
+		expect(graph.order).toBe(3);
+		expect(graph.size).toBe(2);
+		const path = snapshot.edgeRoutes?.get('A-to-B');
+		expect(path?.commands.length).toBeGreaterThanOrEqual(4);
+		expect(path?.labelSegment).toBe(path!.commands.length - 2);
 		expect(snapshot.orthogonalRoutes.size).toBe(2);
 	});
 
@@ -515,10 +519,11 @@ describe('stable layout orchestration', () => {
 
 		expect(graph.getNodeAttributes('A.md')).toMatchObject({ x: 0, y: 0 });
 		expect(graph.getNodeAttributes('B.md')).toMatchObject({ x: 160, y: 0 });
-		expect(graph.hasEdge('A-to-B')).toBe(false);
+		expect(graph.hasEdge('A-to-B')).toBe(true);
+		expect(graph.order).toBe(2);
 		expect(
-			graph.nodes().some((nodeId) => nodeId.startsWith('__flow-bend__')),
-		).toBe(true);
+			snapshot.edgeRoutes?.get('A-to-B')?.commands.length,
+		).toBeGreaterThan(1);
 		expect(
 			graph
 				.edges()

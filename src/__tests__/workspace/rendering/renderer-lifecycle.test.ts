@@ -771,7 +771,13 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(beginGroupDrag).toHaveBeenCalledOnce();
 	});
 
-	it.each(['graph', 'flow', 'arc'] as const)(
+	it.each([
+		'graph',
+		'flow',
+		'arc',
+		'hierarchical-edge-bundling',
+		'free',
+	] as const)(
 		'times the first large %s frame around layout',
 		async (mode) => {
 			const state = { ...createState(), mode };
@@ -807,8 +813,9 @@ describe('WorkspaceRendererLifecycle', () => {
 			const renderOrder = vi.mocked(createWorkspaceGraphRenderer).mock
 				.invocationCallOrder[0];
 			const layoutOrder = layout.invocationCallOrder[0] ?? 0;
-			if (mode !== 'arc') {
+			if (mode !== 'free') {
 				expect(renderOrder).toBeGreaterThan(layoutOrder);
+				expect(renderer.setGraph).not.toHaveBeenCalled();
 			} else {
 				expect(renderOrder).toBeLessThan(layoutOrder);
 				expect(renderer.setGraph).toHaveBeenCalledWith(

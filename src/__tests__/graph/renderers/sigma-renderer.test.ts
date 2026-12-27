@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Graphology from 'graphology';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import { calculateLabelOpacity } from '@/graph/renderers/sigma/label-opacity';
@@ -18,7 +18,7 @@ describe('label opacity', () => {
 });
 
 describe('SigmaRenderer refresh', () => {
-	it('does not freeze a stale unit box before Sigma processes the Network layout', async () => {
+	beforeEach(() => {
 		const context = Object.assign(class {}, {
 			BOOL: 35670,
 			BYTE: 5120,
@@ -32,6 +32,12 @@ describe('SigmaRenderer refresh', () => {
 		});
 		vi.stubGlobal('WebGLRenderingContext', context);
 		vi.stubGlobal('WebGL2RenderingContext', context);
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('does not freeze a stale unit box before Sigma processes the Network layout', async () => {
 		const { SigmaRenderer } =
 			await import('@/graph/renderers/sigma/sigma-renderer');
 		const renderer = Object.create(
@@ -62,19 +68,6 @@ describe('SigmaRenderer refresh', () => {
 		});
 	});
 	it('reprocesses released drag bounds without resetting the camera or releasing Flow spacing bounds', async () => {
-		const context = Object.assign(class {}, {
-			BOOL: 35670,
-			BYTE: 5120,
-			UNSIGNED_BYTE: 5121,
-			SHORT: 5122,
-			UNSIGNED_SHORT: 5123,
-			INT: 5124,
-			UNSIGNED_INT: 5125,
-			FLOAT: 5126,
-			TRIANGLES: 4,
-		});
-		vi.stubGlobal('WebGLRenderingContext', context);
-		vi.stubGlobal('WebGL2RenderingContext', context);
 		const { SigmaRenderer } =
 			await import('@/graph/renderers/sigma/sigma-renderer');
 		const renderer = Object.create(
@@ -110,20 +103,34 @@ describe('SigmaRenderer refresh', () => {
 		expect(bounds).not.toBeNull();
 		expect(scheduleRefresh).toHaveBeenCalledTimes(1);
 	});
-	it('updates Flow dimensions before bounds and reprocesses changed normalization', async () => {
-		const context = Object.assign(class {}, {
-			BOOL: 35670,
-			BYTE: 5120,
-			UNSIGNED_BYTE: 5121,
-			SHORT: 5122,
-			UNSIGNED_SHORT: 5123,
-			INT: 5124,
-			UNSIGNED_INT: 5125,
-			FLOAT: 5126,
-			TRIANGLES: 4,
+	it('reuses native normalization when a route stays within the node extent', async () => {
+		const { SigmaRenderer } =
+			await import('@/graph/renderers/sigma/sigma-renderer');
+		const renderer = Object.create(
+			SigmaRenderer.prototype,
+		) as SigmaRendererType;
+		const setCustomBBox = vi.fn();
+		const scheduleRefresh = vi.fn();
+		const extent = { x: [-10, 10], y: [0, 20] };
+		Object.assign(renderer, {
+			scene: { extent },
+			instance: {
+				getCustomBBox: () => null,
+				getBBox: () => ({ x: [-10, 10], y: [0, 20] }),
+				setCustomBBox,
+				scheduleRefresh,
+			},
 		});
-		vi.stubGlobal('WebGLRenderingContext', context);
-		vi.stubGlobal('WebGL2RenderingContext', context);
+		renderer.clearHeldBounds();
+		expect(setCustomBBox).not.toHaveBeenCalled();
+		expect(scheduleRefresh).not.toHaveBeenCalled();
+		extent.y = [-50, 20];
+		renderer.clearHeldBounds();
+		expect(setCustomBBox).toHaveBeenCalledWith(extent);
+		expect(scheduleRefresh).toHaveBeenCalledOnce();
+	});
+
+	it('updates Flow dimensions before bounds and reprocesses changed normalization', async () => {
 		const { SigmaRenderer } =
 			await import('@/graph/renderers/sigma/sigma-renderer');
 		const renderer = Object.create(
@@ -205,19 +212,6 @@ describe('SigmaRenderer refresh', () => {
 	});
 
 	it('refreshes only changed selections and schedules rendering before focus', async () => {
-		const WebGLContext = Object.assign(class {}, {
-			BOOL: 0x8b56,
-			BYTE: 0x1400,
-			UNSIGNED_BYTE: 0x1401,
-			SHORT: 0x1402,
-			UNSIGNED_SHORT: 0x1403,
-			INT: 0x1404,
-			UNSIGNED_INT: 0x1405,
-			FLOAT: 0x1406,
-			TRIANGLES: 0x0004,
-		});
-		vi.stubGlobal('WebGLRenderingContext', WebGLContext);
-		vi.stubGlobal('WebGL2RenderingContext', WebGLContext);
 		const { SigmaRenderer } =
 			await import('@/graph/renderers/sigma/sigma-renderer');
 		const renderer = Object.create(
@@ -270,19 +264,6 @@ describe('SigmaRenderer refresh', () => {
 	});
 
 	it('holds spacing bounds through repeated rebuilds and releases them on fit', async () => {
-		const WebGLContext = Object.assign(class {}, {
-			BOOL: 0x8b56,
-			BYTE: 0x1400,
-			UNSIGNED_BYTE: 0x1401,
-			SHORT: 0x1402,
-			UNSIGNED_SHORT: 0x1403,
-			INT: 0x1404,
-			UNSIGNED_INT: 0x1405,
-			FLOAT: 0x1406,
-			TRIANGLES: 0x0004,
-		});
-		vi.stubGlobal('WebGLRenderingContext', WebGLContext);
-		vi.stubGlobal('WebGL2RenderingContext', WebGLContext);
 		const { SigmaRenderer } =
 			await import('@/graph/renderers/sigma/sigma-renderer');
 		const renderer = Object.create(
@@ -335,19 +316,6 @@ describe('SigmaRenderer refresh', () => {
 	});
 
 	it('coalesces node paint events through Sigma without another full refresh', async () => {
-		const context = Object.assign(class {}, {
-			BOOL: 35670,
-			BYTE: 5120,
-			UNSIGNED_BYTE: 5121,
-			SHORT: 5122,
-			UNSIGNED_SHORT: 5123,
-			INT: 5124,
-			UNSIGNED_INT: 5125,
-			FLOAT: 5126,
-			TRIANGLES: 4,
-		});
-		vi.stubGlobal('WebGLRenderingContext', context);
-		vi.stubGlobal('WebGL2RenderingContext', context);
 		const frame = vi.fn<FrameRequestCallback>();
 		const requestFrame = vi.fn((callback: FrameRequestCallback) => {
 			frame.mockImplementation(callback);
@@ -403,20 +371,34 @@ describe('SigmaRenderer refresh', () => {
 		}
 	});
 
+	it('enables native edge labels only when the first label is added and disables them after removal', async () => {
+		const { SigmaRenderer } =
+			await import('@/graph/renderers/sigma/sigma-renderer');
+		const graph = new Graphology();
+		graph.addNode('a');
+		graph.addNode('b');
+		graph.addEdgeWithKey('e', 'a', 'b', { label: '' });
+		const setSetting = vi.fn();
+		const renderer = Object.assign(Object.create(SigmaRenderer.prototype), {
+			graph,
+			instance: { setSetting },
+			refresh: vi.fn(),
+			updateHoveredNeighborhood: vi.fn(),
+			parallelEdgeLayer: { refreshRoutingIndex: vi.fn() },
+		}) as SigmaRendererType;
+		renderer.refreshGraphStyles();
+		graph.setEdgeAttribute('e', 'label', 'Next');
+		renderer.refreshGraphStyles();
+		renderer.refreshGraphStyles();
+		graph.setEdgeAttribute('e', 'label', '');
+		renderer.refreshGraphStyles();
+		expect(setSetting.mock.calls).toEqual([
+			['renderEdgeLabels', true],
+			['renderEdgeLabels', false],
+		]);
+	});
+
 	it('lets the Sigma afterRender event own the parallel Canvas update', async () => {
-		const WebGLContext = Object.assign(class {}, {
-			BOOL: 0x8b56,
-			BYTE: 0x1400,
-			UNSIGNED_BYTE: 0x1401,
-			SHORT: 0x1402,
-			UNSIGNED_SHORT: 0x1403,
-			INT: 0x1404,
-			UNSIGNED_INT: 0x1405,
-			FLOAT: 0x1406,
-			TRIANGLES: 0x0004,
-		});
-		vi.stubGlobal('WebGLRenderingContext', WebGLContext);
-		vi.stubGlobal('WebGL2RenderingContext', WebGLContext);
 		const sigmaRendererModule: typeof import('@/graph/renderers/sigma/sigma-renderer') =
 			await import('@/graph/renderers/sigma/sigma-renderer');
 		const SigmaRenderer = sigmaRendererModule.SigmaRenderer;

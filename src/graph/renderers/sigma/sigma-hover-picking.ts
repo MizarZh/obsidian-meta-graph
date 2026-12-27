@@ -1,3 +1,4 @@
+import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import type Sigma from 'sigma';
 import type { Coordinates, MouseCoords } from 'sigma/types';
 import type {
@@ -45,7 +46,10 @@ export class HoverGrid {
 		down: number;
 	};
 
-	constructor(private readonly sigma: Renderer) {
+	constructor(
+		private readonly sigma: Renderer,
+		routes?: ReadonlyMap<string, PlanarEdgeRoute>,
+	) {
 		this.origin = sigma.framedGraphToViewport({ x: 0, y: 0 });
 		const positions = new Map<string, Coordinates>();
 		const graph = sigma.getGraph();
@@ -142,16 +146,35 @@ export class HoverGrid {
 			const pad = MARGIN + Math.max(halfWidth, arrowReach + arrowWidth);
 			if (!Number.isFinite(pad)) this.fallback = true;
 			reach = Math.max(reach, pad);
-			if (this.segments.length <= 4096)
-				this.segments.push({
-					a,
-					b,
-					pad,
-					halfWidth,
-					arrowWidth,
-					arrowReach,
-					length: Math.hypot(b.x - a.x, b.y - a.y),
-				});
+			const path = routes?.get(_id);
+			// Include outer arcs in the envelope even when the detailed reject
+			// index reaches its limit. A chord can miss a routed relationship.
+			let start = a;
+			for (let i = 0; i < (path?.commands.length ?? 1); i++) {
+				const end =
+					path && i < path.commands.length - 1
+						? sigma.graphToViewport(path.commands[i]!.to)
+						: b;
+				this.left = Math.min(this.left, end.x);
+				this.right = Math.max(this.right, end.x);
+				this.top = Math.min(this.top, end.y);
+				this.bottom = Math.max(this.bottom, end.y);
+				if (this.segments.length <= 4096) {
+					const hasArrow =
+						!path ||
+						i === (path.arrowSegment ?? path.commands.length - 1);
+					this.segments.push({
+						a: start,
+						b: end,
+						pad,
+						halfWidth,
+						arrowWidth,
+						arrowReach: hasArrow ? arrowReach : 0,
+						length: Math.hypot(end.x - start.x, end.y - start.y),
+					});
+				}
+				start = end;
+			}
 		});
 		this.padding += reach + MARGIN;
 	}
@@ -276,6 +299,7 @@ export function installHoverPicking(
 	sigma: Renderer,
 	moving: () => boolean,
 	finish?: () => void,
+	getRoutes?: () => ReadonlyMap<string, PlanarEdgeRoute> | undefined,
 ): () => void {
 	const mouse = sigma.getMouseCaptor();
 	const handlers = mouse.listeners?.('mousemove');
@@ -329,7 +353,7 @@ export function installHoverPicking(
 			handle(event);
 			return;
 		}
-		const index = (grid ??= new HoverGrid(sigma));
+		const index = (grid ??= new HoverGrid(sigma, getRoutes?.()));
 		let result: string | null | undefined;
 		// Restrict the private compatibility shim to this synchronous callback.
 		// Sigma queries the same point twice when leaving a hovered node.

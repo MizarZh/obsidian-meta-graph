@@ -188,39 +188,29 @@ describe('parallel edge lanes', () => {
 		expect(graph.getEdgeAttribute('pre', 'parallelCount')).toBe(2);
 		expect(graph.getEdgeAttribute('related', 'parallelCount')).toBe(2);
 
-		applyOrthogonalFlowEdges(graph);
-
-		const parallelBendY = graph
-			.nodes()
-			.filter((nodeId) => nodeId.includes('__flow-bend__'))
-			.map((nodeId) => graph.getNodeAttribute(nodeId, 'y'));
-		expect(new Set(parallelBendY).size).toBeGreaterThan(1);
-		for (const edge of graph.edges()) {
-			const source = graph.getNodeAttributes(graph.source(edge));
-			const target = graph.getNodeAttributes(graph.target(edge));
-			expect(
-				Math.abs(source.x - target.x) < 0.001 ||
-					Math.abs(source.y - target.y) < 0.001,
-			).toBe(true);
+		const paths = applyOrthogonalFlowEdges(graph);
+		expect(graph.order).toBe(2);
+		expect(graph.size).toBe(2);
+		const parallelBendY = new Set<number>();
+		for (const path of paths.values()) {
+			let previous = path.start;
+			for (const { to } of path.commands) {
+				expect(
+					Math.abs(previous.x - to.x) < 0.001 ||
+						Math.abs(previous.y - to.y) < 0.001,
+				).toBe(true);
+				parallelBendY.add(to.y);
+				previous = to;
+			}
 		}
-		const arrowEdge = graph
-			.edges()
-			.find((edge) => graph.getEdgeAttribute(edge, 'type') === 'arrow');
-		expect(arrowEdge).toBeDefined();
-		const arrowSource = graph.source(arrowEdge!);
-		const arrowTarget = graph.target(arrowEdge!);
-		const arrowDx = Math.abs(
-			graph.getNodeAttribute(arrowTarget, 'x') -
-				graph.getNodeAttribute(arrowSource, 'x'),
+		expect(parallelBendY.size).toBeGreaterThan(1);
+		const arrow = paths.get('pre')!;
+		expect(arrow.arrowSegment).toBeDefined();
+		expect(Math.abs(Math.cos(arrow.arrow!.angle))).toBeCloseTo(1);
+		expect(arrow.arrow!.position).toEqual(
+			arrow.commands[arrow.arrowSegment!]!.to,
 		);
-		const arrowDy = Math.abs(
-			graph.getNodeAttribute(arrowTarget, 'y') -
-				graph.getNodeAttribute(arrowSource, 'y'),
-		);
-		expect(arrowDx).toBeGreaterThan(arrowDy);
-		expect(graph.getEdgeAttribute(arrowEdge!, 'flowArrowSegment')).toBe(
-			true,
-		);
+		expect(paths.get('related')?.arrow).toBeUndefined();
 	});
 
 	it('groups directed and undirected edges by unordered endpoints', () => {

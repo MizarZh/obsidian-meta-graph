@@ -656,7 +656,13 @@ describe('workspace runtime graph', () => {
 				},
 			],
 		};
-		const state = createWorkspaceState(200);
+		const base = createWorkspaceState(200);
+		const state = withChartStyle(base, {
+			linkOverrides: {
+				...getActiveChartStyle(base).linkOverrides,
+				showLabel: false,
+			},
+		});
 		const graph = createWorkspaceRuntimeGraph(
 			bundledProjection,
 			new Map([
@@ -668,10 +674,12 @@ describe('workspace runtime graph', () => {
 			palette,
 		);
 
-		applyBundledFlowEdges(
-			graph,
-			createBundledFlowRoutes(graph, new Map(), 'LR'),
-		);
+		const routes = createBundledFlowRoutes(graph, new Map(), 'LR');
+		const paths = applyBundledFlowEdges(graph, routes);
+		for (const { id } of bundledProjection.edges) {
+			expect(graph.getEdgeAttribute(id, 'label')).toBe('');
+			expect(paths.get(id)?.label).toBeDefined();
+		}
 		syncWorkspaceRuntimeGraphStyles(
 			graph,
 			bundledProjection,
@@ -696,10 +704,24 @@ describe('workspace runtime graph', () => {
 			palette,
 		);
 
-		expect(graph.getEdgeAttribute('A->B__segment_4', 'label')).toBe(
-			'Leads to',
-		);
-		expect(graph.getEdgeAttribute('A->B__segment_3', 'label')).toBe('');
+		expect(graph.order).toBe(3);
+		expect(graph.size).toBe(2);
+		for (const { id, source, target } of bundledProjection.edges) {
+			expect(graph.extremities(id)).toEqual([source, target]);
+			expect(graph.getEdgeAttributes(id)).toMatchObject({
+				label: 'Leads to',
+				forceLabel: true,
+			});
+			const route = paths.get(id)!;
+			const branch = routes.get(id)!;
+			expect(route.labelSegment).toBe(3);
+			expect(route.commands[2]!.to).toEqual(branch[2]);
+			expect(route.commands[3]!.to).toEqual(branch[3]);
+			expect(route.label?.position).toEqual({
+				x: branch[3]!.x,
+				y: (branch[2]!.y + branch[3]!.y) / 2,
+			});
+		}
 	});
 
 	it('syncs projection hidden nodes without replacing the runtime graph', () => {

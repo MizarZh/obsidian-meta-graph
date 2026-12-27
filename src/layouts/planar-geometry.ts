@@ -26,6 +26,15 @@ export interface PlanarEdgeRoute {
 	commands: readonly PlanarPathCommand[];
 	/** Layout-owned routes already include parallel lane offsets. */
 	parallelRouteOwner: 'layout' | 'renderer';
+	/** Zero-based segment indices in the sampled polyline for native drawing. */
+	arrowSegment?: number;
+	labelSegment?: number;
+	/** Base path, before the Canvas layer applies screen-space lane separation. */
+	parallelPath?: {
+		points: readonly PlanarPoint[];
+		kind: import('@/graph/model/graphology-adapter').FlowRouteKind;
+		direction: import('@/core/types').FlowDirection;
+	};
 	/** Explicit placements allow arrows and labels inside a route; angles are radians. */
 	arrow?: { position: PlanarPoint; angle: number };
 	label?: { position: PlanarPoint; angle: number };

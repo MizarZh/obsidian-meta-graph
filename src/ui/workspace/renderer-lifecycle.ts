@@ -420,13 +420,14 @@ export class WorkspaceRendererLifecycle {
 			container: this.options.readContainerSize(),
 			runtimeGraph: serializeRuntimeGraph(graph),
 		}));
-		// A Network seed circle and unrouted Flow edges are not usable frames.
-		// Present them only once their layout has produced real coordinates.
+		// Avoid a seed circle or straight chords before routed layouts finish.
+		// Mounting Sigma early would also index every intermediate graph edit.
 		let progressiveFirstRender = false;
 		if (
 			!this.currentRenderer &&
-			state.mode !== 'graph' &&
-			state.mode !== 'flow' &&
+			(state.mode === 'free' ||
+				state.mode === 'graph-3d' ||
+				state.mode === 'cube') &&
 			!state.timeline.enabled &&
 			(this.options.isLargeVaultModeActive?.() ?? false) &&
 			graph.order >= 200
