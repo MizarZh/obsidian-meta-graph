@@ -399,6 +399,7 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 				graph,
 				baseRoutes,
 				options.flowDirection,
+				options.flowNodeFootprints,
 			);
 			snapshot.edgeRoutes = applyBundledFlowEdges(
 				graph,
@@ -467,6 +468,7 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 					graph,
 					snapshot.orthogonalRoutes,
 					options.flowDirection,
+					options.flowNodeFootprints,
 				);
 			}
 			snapshot.edgeRoutes = applyBundledFlowEdges(
