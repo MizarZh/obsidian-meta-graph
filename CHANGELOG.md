@@ -58,6 +58,7 @@ All notable changes to Meta Graph are documented here.
 
 ### Fixed
 
+- Settings sliders follow the Obsidian theme and keep the handle centered on the track. Refreshing the graph during a drag no longer resets the pending layout value.
 - Saving a Flowchart no longer triggers another layout for an unchanged group configuration. Flowchart routing finishes before the first frame, and hovering between segments keeps the logical relationship highlighted.
 - Switching views restores the current chart's parallel link style. A centered camera no longer starts a redundant fit animation.
 - Cube frames and nodes fit within narrow and wide views. Label colors now recognize short hex background colors.

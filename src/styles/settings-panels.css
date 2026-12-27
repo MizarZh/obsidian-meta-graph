@@ -1509,27 +1509,14 @@
 	min-width: 0;
 }
 
-.knowledge-workspace-setting-row input[type='range'] {
+/* Obsidian paints the fill on the input and centers the thumb on its own track. */
+.knowledge-workspace-setting-row input[type='range'],
+.knowledge-workspace-rule-label input[type='range'],
+.knowledge-workspace-rule-row.compact input[type='range'],
+.knowledge-workspace-group-padding input[type='range'] {
 	width: 100%;
-	height: 18px;
-	padding: 0;
-	border: 0;
-	background: transparent;
-	box-shadow: none;
-	accent-color: var(--interactive-accent);
-}
-
-.knowledge-workspace-setting-row
-	input[type='range']::-webkit-slider-runnable-track {
-	height: 4px;
-	border-radius: 999px;
-	background: var(--background-modifier-border);
-}
-
-.knowledge-workspace-setting-row input[type='range']::-moz-range-track {
-	height: 4px;
-	border-radius: 999px;
-	background: var(--background-modifier-border);
+	min-width: 0;
+	margin: 0;
 }
 
 .knowledge-workspace-setting-segmented {
@@ -1679,7 +1666,9 @@
 }
 
 .knowledge-workspace-slider-value > .knowledge-workspace-obsidian-control {
-	display: block;
+	display: flex;
+	align-items: center;
+	min-height: max(18px, var(--slider-thumb-height, 16px));
 	min-width: 0;
 	width: 100%;
 }
@@ -2091,37 +2080,6 @@
 	min-width: 0;
 }
 
-.knowledge-workspace-rule-label input[type='range'],
-.knowledge-workspace-rule-row.compact input[type='range'],
-.knowledge-workspace-group-padding input[type='range'] {
-	width: 100%;
-	height: 18px;
-	padding: 0;
-	border: 0;
-	background: transparent;
-	box-shadow: none;
-	accent-color: var(--interactive-accent);
-}
-
-.knowledge-workspace-rule-label
-	input[type='range']::-webkit-slider-runnable-track,
-.knowledge-workspace-rule-row.compact
-	input[type='range']::-webkit-slider-runnable-track,
-.knowledge-workspace-group-padding
-	input[type='range']::-webkit-slider-runnable-track {
-	height: 4px;
-	border-radius: 999px;
-	background: var(--background-modifier-border);
-}
-
-.knowledge-workspace-rule-label input[type='range']::-moz-range-track,
-.knowledge-workspace-rule-row.compact input[type='range']::-moz-range-track,
-.knowledge-workspace-group-padding input[type='range']::-moz-range-track {
-	height: 4px;
-	border-radius: 999px;
-	background: var(--background-modifier-border);
-}
-
 .knowledge-workspace-group-padding .knowledge-workspace-obsidian-control {
 	min-width: 0;
 }
@@ -2133,9 +2091,9 @@
 	font-weight: var(--font-medium, 500);
 }
 
-.knowledge-workspace-rule-row input,
+.knowledge-workspace-rule-row input:where(:not([type='range'])),
 .knowledge-workspace-rule-row select,
-.knowledge-workspace-rule-label input,
+.knowledge-workspace-rule-label input:where(:not([type='range'])),
 .knowledge-workspace-rule-label select {
 	min-width: 0;
 	width: 100%;

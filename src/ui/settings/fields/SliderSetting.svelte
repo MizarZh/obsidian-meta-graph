@@ -39,17 +39,21 @@
 		onChange: (value: number) => void;
 		onCommit?: (value: number) => void;
 	} = $props();
-	// Expensive layout sliders preview the value locally while dragging.
-	// A native change event commits one layout, including keyboard input.
-	let preview = $derived(value);
+	// Refreshing the workspace can invalidate the value prop mid-drag.
+	// Keep the draft independent until the native change event commits it.
+	let draft = $state<number>();
+	const preview = $derived(draft ?? value);
+
 	function update(next: number): void {
-		if (commitOnRelease) preview = next;
-		else onChange(next);
+		if (commitOnRelease) {
+			// Returning to the original value need not fire a change event.
+			draft = next === value ? undefined : next;
+		} else onChange(next);
 	}
 
 	function commit(next: number): void {
 		if (commitOnRelease) {
-			preview = next;
+			draft = undefined;
 			if (next !== value) onChange(next);
 		} else onCommit?.(next);
 	}
