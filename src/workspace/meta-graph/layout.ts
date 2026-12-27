@@ -1,3 +1,4 @@
+import { normalizeFlowLayoutKind } from '@/core/types';
 import type {
 	ArcLabelAngle,
 	ChartLayoutConfig,
@@ -37,16 +38,16 @@ export function normalizeLayout(
 ): ChartLayoutConfig {
 	const record = isRecord(value) ? value : {};
 	const spacing = readFiniteNumber(record.spacing, fallback.spacing);
+	const flowLayout = normalizeFlowLayoutKind(
+		record.flowLayout ?? fallback.flowLayout,
+	);
 	return {
 		engine: readLayoutEngine(type),
 		...(type === 'flow' &&
 		(record.flowTextNodes ?? fallback.flowTextNodes) === true
 			? { flowTextNodes: true }
 			: {}),
-		...(type === 'flow' &&
-		(record.flowLayout ?? fallback.flowLayout) === 'elk-interactive'
-			? { flowLayout: 'elk-interactive' as const }
-			: {}),
+		...(type === 'flow' && flowLayout !== 'elk' ? { flowLayout } : {}),
 		...(type === 'graph' &&
 		(record.networkLayout ?? fallback.networkLayout) === 'multilevel-stress'
 			? { networkLayout: 'multilevel-stress' as const }

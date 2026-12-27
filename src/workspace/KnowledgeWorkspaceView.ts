@@ -1,3 +1,4 @@
+import { prepareOpeningFlow } from '@/layouts/elk-runtime';
 import {
 	Scope,
 	TFile,
@@ -201,6 +202,9 @@ export class KnowledgeWorkspaceView extends TextFileView {
 			});
 			return;
 		}
+		prepareOpeningFlow(
+			document.charts.find((chart) => chart.id === document.activeChart),
+		);
 		const [{ mount }, { default: Workspace }, { WorkspaceController }] =
 			await Promise.all([
 				import('svelte'),

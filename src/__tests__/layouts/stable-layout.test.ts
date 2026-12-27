@@ -153,6 +153,27 @@ describe('stable layout orchestration', () => {
 		solver.mockRestore();
 	});
 
+	it('keeps fast, default and interactive ELK results separate on the same chart', async () => {
+		const snapshot = createLayoutSnapshot();
+		const graph = () =>
+			new GraphologyAdapter(palette).fromProjection(
+				projection,
+				snapshot.positions,
+			);
+		const solve = (flowLayout: 'elk' | 'elk-fast' | 'elk-interactive') =>
+			applyStableLayout(graph(), snapshot, [], {
+				...returning,
+				mode: 'flow',
+				flowLayout,
+			});
+		expect(await solve('elk')).toBeUndefined();
+		expect(await solve('elk-fast')).toBeUndefined();
+		expect(await solve('elk-fast')).toBe('restored');
+		expect(await solve('elk')).toBeUndefined();
+		expect(await solve('elk-interactive')).toBeUndefined();
+		expect(await solve('elk')).toBeUndefined();
+	});
+
 	it('replays Flow routes only for unchanged topology, relation data and membership', async () => {
 		const snapshot = createLayoutSnapshot();
 		const solver = vi.spyOn(ElkFlowLayout.prototype, 'apply');

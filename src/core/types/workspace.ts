@@ -88,7 +88,11 @@ export interface ConnectionFieldSpec {
 
 export type NetworkLayoutKind = 'force-atlas' | 'multilevel-stress';
 
-export type FlowLayoutKind = 'elk' | 'elk-interactive';
+export type FlowLayoutKind = 'elk' | 'elk-fast' | 'elk-interactive';
+
+export function normalizeFlowLayoutKind(value: unknown): FlowLayoutKind {
+	return value === 'elk-fast' || value === 'elk-interactive' ? value : 'elk';
+}
 
 export interface ChartLayoutConfig {
 	flowLayout?: FlowLayoutKind;

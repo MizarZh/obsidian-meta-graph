@@ -62,6 +62,7 @@ export interface LayoutSnapshotKeyOptions {
 
 export interface StableLayoutOptions {
 	chartSwitch?: boolean;
+	bypassFlowCache?: boolean;
 	enableForceLayout?: boolean;
 	flowLayout?: import('@/core/types').FlowLayoutKind;
 	networkLayout?: import('@/core/types').NetworkLayoutKind;
@@ -162,6 +163,7 @@ function chartLayoutInputs(
 		options.mode,
 		flow
 			? [
+					options.flowLayout,
 					options.flowDirection,
 					options.flowEdgeStyle,
 					options.flowRelationRules,
@@ -363,6 +365,8 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 			options.flowTitleTextWidths,
 			{
 				interactive,
+				fast: options.flowLayout === 'elk-fast',
+				bypassCache: options.bypassFlowCache,
 				previous: interactive
 					? snapshot.flowInteractiveHistory
 					: undefined,

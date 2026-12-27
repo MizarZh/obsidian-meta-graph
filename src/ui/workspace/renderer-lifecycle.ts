@@ -517,6 +517,13 @@ export class WorkspaceRendererLifecycle {
 				stableLayout: isStableNetworkEnabled(state),
 				networkLayout: getNetworkLayout(state),
 				flowLayout,
+				// A deliberate re-layout of the displayed chart must reach ELK.
+				// Opening another view or switching charts can reuse its exact input.
+				bypassFlowCache:
+					forceLayout &&
+					!chartSwitch &&
+					this.currentChartId === state.activeChartId &&
+					!!this.currentRenderer,
 				yieldControl: () => {
 					const host = canvas?.ownerDocument.defaultView ?? window;
 					const scheduler = (

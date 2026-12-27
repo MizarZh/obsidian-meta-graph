@@ -1,6 +1,6 @@
 import { DEFAULT_NODE_BADGES } from '@/workspace/meta-graph/node-badges';
 import { createOverlayLayout } from '@/workspace/meta-graph/overlay-layout';
-import { supportsPlanarRenderer } from '@/core/types';
+import { normalizeFlowLayoutKind, supportsPlanarRenderer } from '@/core/types';
 import { normalizeTimeline } from '@/graph/timeline';
 import type {
 	ChartLayoutConfig,
@@ -513,8 +513,9 @@ function chartExtensionsToV2(
 	if (chart.type === 'flow' && chart.layout.flowTextNodes === true)
 		namespace.flowTextNodes = true;
 	delete namespace.flowLayout;
-	if (chart.type === 'flow' && chart.layout.flowLayout === 'elk-interactive')
-		namespace.flowLayout = 'elk-interactive';
+	const flowLayout = normalizeFlowLayoutKind(chart.layout.flowLayout);
+	if (chart.type === 'flow' && flowLayout !== 'elk')
+		namespace.flowLayout = flowLayout;
 	delete namespace.networkLayout;
 	if (
 		chart.type === 'graph' &&
@@ -1349,8 +1350,8 @@ function readFlowLayout(
 ): import('@/core/types').FlowLayoutKind {
 	if (!isRecord(extensions)) return 'elk';
 	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) && namespace.flowLayout === 'elk-interactive'
-		? 'elk-interactive'
+	return isRecord(namespace)
+		? normalizeFlowLayoutKind(namespace.flowLayout)
 		: 'elk';
 }
 

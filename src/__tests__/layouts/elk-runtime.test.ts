@@ -4,6 +4,7 @@ import {
 	disposeFlowWorker,
 	prepareFlowWorker,
 	prepareLargeFlowWorker,
+	prepareOpeningFlow,
 	primeFlowWorker,
 	solveFlowGraph,
 } from '@/layouts/elk-runtime';
@@ -85,6 +86,85 @@ describe('Flow ELK transport', () => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
+	});
+
+	it('prepares only the active Flow view with large or grouped inputs', () => {
+		const chart = {
+			type: 'flow',
+			source: 'query',
+			query: { showIsolatedNodes: false, roots: [], maxNodes: 1000 },
+			grouping: { groups: [] },
+			curated: { files: [] },
+		} as unknown as import('@/core/types').MetaGraphChart;
+		prepareOpeningFlow();
+		prepareOpeningFlow({ ...chart, type: 'graph' });
+		prepareOpeningFlow(chart);
+		prepareOpeningFlow({ ...chart, source: 'curated' });
+		expect(TestTransport.workers).toHaveLength(0);
+		chart.query.showIsolatedNodes = true;
+		prepareOpeningFlow(chart);
+		prepareOpeningFlow(chart);
+		expect(TestTransport.workers).toHaveLength(1);
+		expect(TestTransport.workers[0]!.requests.map((r) => r.cmd)).toEqual([
+			'register',
+		]);
+	});
+	it('joins identical solves across views and isolates mutable circular group results', async () => {
+		let stale = false;
+		const old = solveFlowGraph(largeInput(), () => stale);
+		stale = true;
+		const current = solveFlowGraph(largeInput());
+		const other = solveFlowGraph(largeInput());
+		const next = solveFlowGraph(input('next'));
+		const worker = TestTransport.workers[0]!;
+		expect(worker.terminate).not.toHaveBeenCalled();
+		expect(worker.requests).toHaveLength(3);
+		worker.reply(0);
+		worker.reply(1, {
+			id: 'large',
+			children: [{ id: 'group', width: 10 }],
+		});
+		worker.reply(2, { id: 'next' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await old).toBeUndefined();
+		await next;
+		(await current)!.children![0]!.width = 90;
+		expect((await other)?.children?.[0]?.width).toBe(10);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(worker.terminate).toHaveBeenCalledOnce();
+		prepareLargeFlowWorker(234, 670, false);
+		expect((await solveFlowGraph(largeInput()))?.children?.[0]?.width).toBe(
+			10,
+		);
+		expect(TestTransport.workers).toHaveLength(1);
+	});
+
+	it('bypasses pending and completed entries on refresh and rejects late cache writes', async () => {
+		prepareFlowWorker();
+		const worker = TestTransport.workers[0]!;
+		const old = solveFlowGraph(input('a'));
+		const refresh = solveFlowGraph(input('a'), undefined, true);
+		const joined = solveFlowGraph(input('a'));
+		worker.reply(0);
+		worker.reply(2, { id: 'a', x: 2 });
+		await vi.advanceTimersByTimeAsync(1);
+		expect((await refresh)?.x).toBe(2);
+		expect((await joined)?.x).toBe(2);
+		worker.reply(1, { id: 'a', x: 1 });
+		await vi.advanceTimersByTimeAsync(1);
+		expect((await old)?.x).toBe(1);
+		expect((await solveFlowGraph(input('a')))?.x).toBe(2);
+		const again = solveFlowGraph(input('a'), undefined, true);
+		expect(worker.requests).toHaveLength(4);
+		worker.reply(3, { id: 'a', x: 3 });
+		await vi.advanceTimersByTimeAsync(1);
+		expect((await again)?.x).toBe(3);
+		disposeFlowWorker();
+		prepareFlowWorker();
+		const reopened = solveFlowGraph(input('a'));
+		expect(TestTransport.workers[1]?.requests).toHaveLength(2);
+		disposeFlowWorker();
+		expect(await reopened).toBeUndefined();
 	});
 
 	it('shares registration, isolates concurrent views and releases idle workers', async () => {

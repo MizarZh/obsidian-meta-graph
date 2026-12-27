@@ -314,6 +314,9 @@ describe('WorkspaceRendererLifecycle', () => {
 				.mock.calls.at(-1)![3]
 				.flowNodeFootprints?.get('a');
 		await lifecycle.rebuild();
+		expect(
+			vi.mocked(applyStableLayout).mock.calls.at(-1)![3].bypassFlowCache,
+		).toBe(false);
 		expect(footprint()?.width).toBeGreaterThan(120);
 		expect(footprint()?.height).toBeGreaterThan(44);
 		snapshot.positions.set('a', { x: 100, y: 200 });
@@ -324,6 +327,9 @@ describe('WorkspaceRendererLifecycle', () => {
 		expect(footprint()).toBeUndefined();
 		await lifecycle.rebuild(false, true);
 		expect(measureText).toHaveBeenCalled();
+		expect(
+			vi.mocked(applyStableLayout).mock.calls.at(-1)![3].bypassFlowCache,
+		).toBe(true);
 		expect(footprint()?.height).toBe(44);
 		expect(footprint()?.width).toBeLessThan(200);
 	});

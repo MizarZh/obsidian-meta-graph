@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getWorkspaceGraphForceSettings } from '@/ui/workspace/graph-settings';
+import {
+	getFlowLayout,
+	getWorkspaceGraphForceSettings,
+} from '@/ui/workspace/graph-settings';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
 import {
 	resetGraphForcesInState,
@@ -15,33 +18,36 @@ import {
 import { DEFAULT_GRAPH_FORCE_SETTINGS } from '@/layouts/force-layout';
 
 describe('workspace graph force settings', () => {
-	it('selects interactive ELK only for Flow and forces layout', () => {
-		const original = createWorkspaceState(200, 2);
-		expect(setFlowLayoutInState(original, 'elk-interactive')).toBe(
-			original,
-		);
-		const state = {
-			...original,
-			mode: 'flow' as const,
-			charts: original.charts.map((chart) => ({
-				...chart,
-				type: 'flow' as const,
-			})),
-		};
-		const next = setFlowLayoutInState(state, 'elk-interactive');
-		expect(next.charts[0]!.layout.flowLayout).toBe('elk-interactive');
-		expect(setFlowLayoutInState(next, 'elk-interactive')).toBe(next);
-		const changes = analyzeWorkspaceStateChanges(
-			next,
-			state,
-			createWorkspaceRenderBaseline(state),
-		);
-		expect(changes.shouldRebuild).toBe(true);
-		expect(changes.forceLayout).toBe(true);
-		expect(
-			setFlowLayoutInState(next, 'elk').charts[0]!.layout.flowLayout,
-		).toBe('elk');
-	});
+	it.each(['elk-interactive', 'elk-fast'] as const)(
+		'selects %s only for Flow and forces layout',
+		(algorithm) => {
+			const original = createWorkspaceState(200, 2);
+			expect(setFlowLayoutInState(original, algorithm)).toBe(original);
+			const state = {
+				...original,
+				mode: 'flow' as const,
+				charts: original.charts.map((chart) => ({
+					...chart,
+					type: 'flow' as const,
+				})),
+			};
+			expect(getFlowLayout(state)).toBe('elk');
+			const next = setFlowLayoutInState(state, algorithm);
+			expect(getFlowLayout(next)).toBe(algorithm);
+			expect(next.charts[0]!.layout.flowLayout).toBe(algorithm);
+			expect(setFlowLayoutInState(next, algorithm)).toBe(next);
+			const changes = analyzeWorkspaceStateChanges(
+				next,
+				state,
+				createWorkspaceRenderBaseline(state),
+			);
+			expect(changes.shouldRebuild).toBe(true);
+			expect(changes.forceLayout).toBe(true);
+			expect(
+				setFlowLayoutInState(next, 'elk').charts[0]!.layout.flowLayout,
+			).toBe('elk');
+		},
+	);
 	it('enables Stable only for Network and requests a fresh layout', () => {
 		const state = createWorkspaceState(200, 2);
 		const next = setStableLayoutInState(state, true);

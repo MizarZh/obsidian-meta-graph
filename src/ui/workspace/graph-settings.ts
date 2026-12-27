@@ -1,4 +1,4 @@
-import type { WorkspaceState } from '@/core/types';
+import { normalizeFlowLayoutKind, type WorkspaceState } from '@/core/types';
 import type { GraphForceSettings } from '@/layouts/force-layout';
 
 export function getWorkspaceGraphForceSettings(
@@ -41,11 +41,11 @@ export function hasFlowTextNodes(state: WorkspaceState): boolean {
 export function getFlowLayout(
 	state: WorkspaceState,
 ): import('@/core/types').FlowLayoutKind {
-	return state.mode === 'flow' &&
+	if (state.mode !== 'flow') return 'elk';
+	return normalizeFlowLayoutKind(
 		state.charts.find((chart) => chart.id === state.activeChartId)?.layout
-			.flowLayout === 'elk-interactive'
-		? 'elk-interactive'
-		: 'elk';
+			.flowLayout,
+	);
 }
 
 export function getNetworkLayout(

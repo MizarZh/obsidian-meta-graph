@@ -1,5 +1,10 @@
+import type { MetaGraphChart } from '@/core/types';
 import ELK, { type ELK as ElkEngine, type ElkNode } from 'elkjs/lib/elk-api.js';
 import * as backend from 'elkjs/lib/elk-worker.min.js';
+
+import { FlowSolveCache } from '@/layouts/flow-solve-cache';
+
+const solves = new FlowSolveCache(runFlowGraph);
 
 interface FlowWorker {
 	elk: ElkEngine;
@@ -18,6 +23,23 @@ function needsWorker(nodes: number, edges: number, compound: boolean): boolean {
 	return nodes > 48 || edges > 80 || compound;
 }
 
+/**
+ * Only after parsing an actual Flow document. Use existing chart hints before
+ * the index/projection and UI mount, never scan folders just to estimate size.
+ * After idle teardown a cache hit must not bring the worker back to life.
+ */
+export function prepareOpeningFlow(chart?: MetaGraphChart): void {
+	if (chart?.type !== 'flow' || active || solves.hasResults) return;
+	const { query } = chart;
+	const estimate =
+		chart.source === 'curated'
+			? chart.curated.files.length
+			: query.showIsolatedNodes && !query.roots.length
+				? query.maxNodes
+				: 0;
+	prepareLargeFlowWorker(estimate, 0, chart.grouping.groups.length > 0);
+}
+
 // On a direct open, booting a second JS runtime can cost more than a small
 // flat solve. Prefer an already prepared worker at every size.
 export function prepareLargeFlowWorker(
@@ -25,7 +47,8 @@ export function prepareLargeFlowWorker(
 	edges: number,
 	compound: boolean,
 ): void {
-	if (needsWorker(nodes, edges, compound)) prepareFlowWorker();
+	if (!solves.hasResults && needsWorker(nodes, edges, compound))
+		prepareFlowWorker();
 }
 
 function release(session: FlowWorker): void {
@@ -131,12 +154,21 @@ export function primeFlowWorker(): void {
 }
 
 export function disposeFlowWorker(): void {
+	solves.clear();
 	if (active) release(active);
 	unavailable = false;
 	local = undefined;
 }
 
-export async function solveFlowGraph(
+export function solveFlowGraph(
+	graph: ElkNode,
+	isStale?: () => boolean,
+	force = false,
+): Promise<ElkNode | undefined> {
+	return solves.run(graph, isStale, force);
+}
+
+async function runFlowGraph(
 	graph: ElkNode,
 	isStale?: () => boolean,
 ): Promise<ElkNode | undefined> {

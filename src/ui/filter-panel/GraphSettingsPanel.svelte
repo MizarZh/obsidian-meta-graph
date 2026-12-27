@@ -9,6 +9,7 @@
 	import FlowRelationRules from '@/ui/filter-panel/FlowRelationRules.svelte';
 	import ObsidianButton from '@/ui/obsidian/ObsidianButton.svelte';
 	import { MAX_FLOW_CORNER_RADIUS } from '@/workspace/meta-graph-model';
+	import { normalizeFlowLayoutKind } from '@/core/types';
 	import { getChartTypeName } from '@/core/chart-types';
 	import type { SettingOption } from '@/ui/settings/types';
 	import type {
@@ -445,16 +446,19 @@
 				value={flowLayout}
 				options={[
 					{ value: 'elk', label: 'ELK' },
+					{ value: 'elk-fast', label: 'ELK fast' },
 					{
 						value: 'elk-interactive',
 						label: 'ELK fully interactive',
 					},
 				]}
-				description={flowLayout === 'elk-interactive'
-					? 'Experimental. Reuse earlier layouts in this session.'
-					: ''}
+				description={flowLayout === 'elk-fast'
+					? 'Faster layout may introduce more edge crossings.'
+					: flowLayout === 'elk-interactive'
+						? 'Experimental. Reuse earlier layouts in this session.'
+						: ''}
 				onChange={(value) =>
-					onFlowLayout(value === 'elk-interactive' ? value : 'elk')}
+					onFlowLayout(normalizeFlowLayoutKind(value))}
 			/>
 			<SegmentedSetting
 				label="Direction"

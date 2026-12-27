@@ -85,6 +85,8 @@ export class ElkFlowLayout implements LayoutEngine {
 		> = new Map(),
 		private readonly interaction: {
 			interactive?: boolean;
+			fast?: boolean;
+			bypassCache?: boolean;
 			previous?: FlowInteractiveHistory;
 			isStale?: () => boolean;
 		} = {},
@@ -100,6 +102,8 @@ export class ElkFlowLayout implements LayoutEngine {
 			this.layerSpacing,
 			this.laneSpacing,
 		);
+		if (this.interaction.fast)
+			flowLayoutOptions['elk.layered.thoroughness'] = '2';
 		const hierarchy = createFlowElkHierarchy(
 			graph,
 			plan.nodeLayoutOptions,
@@ -138,7 +142,9 @@ export class ElkFlowLayout implements LayoutEngine {
 				flowLayoutInputKey(elkGraph),
 			]);
 			history = { key, inputKey };
-			const previous = this.interaction.previous;
+			const previous = this.interaction.bypassCache
+				? undefined
+				: this.interaction.previous;
 			if (previous?.inputKey === inputKey) reused = previous;
 			else
 				prepareInteractiveFlowGraph(
@@ -149,7 +155,11 @@ export class ElkFlowLayout implements LayoutEngine {
 		if (this.interaction.isStale?.()) return;
 		let result = reused
 			? captureFlowGeometry(reused.geometry)
-			: await solveFlowGraph(elkGraph, this.interaction.isStale);
+			: await solveFlowGraph(
+					elkGraph,
+					this.interaction.isStale,
+					this.interaction.bypassCache,
+				);
 		if (!result || this.interaction.isStale?.()) return;
 		// A circular overlay must not grow outside the box ELK assigned to it.
 		const circularIds = new Set(
@@ -169,7 +179,11 @@ export class ElkFlowLayout implements LayoutEngine {
 			squareChanged = true;
 		}
 		if (squareChanged)
-			result = await solveFlowGraph(result, this.interaction.isStale);
+			result = await solveFlowGraph(
+				result,
+				this.interaction.isStale,
+				this.interaction.bypassCache,
+			);
 		if (!result || this.interaction.isStale?.()) return;
 		this.interactiveHistory = history
 			? {
