@@ -11,6 +11,7 @@ All notable changes to Meta Graph are documented here.
 
 ### Development
 
+- Run Linux UI tests on a private Wayland display to keep test windows and dialogs off the active desktop.
 - Support working outside the vault and syncing the three runtime files to a configured development vault.
 
 ### Changed

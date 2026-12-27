@@ -732,6 +732,16 @@ positions and badge placement at three zoom levels, and clicks both directions
 in Sigma. Screenshots and measurements go to `reports/parallel-edges/`.
 This check runs the renderers outside Obsidian.
 
+For Obsidian CDP tests on Linux, run the test command under
+`bash scripts/ui/with-virtual-display.sh COMMAND [ARG...]`. It starts a private
+Wayland display and D-Bus session, keeping test windows and dialogs off the
+desktop. It requires KWin Wayland, `wayland-info` and `dbus-run-session`.
+The launcher starts with an empty temporary home. Use a dedicated test
+profile and vault, pass `--ozone-platform=wayland` to Electron and check the
+WebGL renderer in the graph canvas before reporting GPU results. If the
+display fails to start, the command is skipped and the launcher returns an
+error. For a smoke test, use `wayland-info` as the command.
+
 `pnpm dev` runs the esbuild watcher. The production build writes `main.js` at
 the plugin root; generated build artifacts are not committed.
 
