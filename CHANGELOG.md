@@ -16,6 +16,7 @@ All notable changes to Meta Graph are documented here.
 
 ### Changed
 
+- Sigma reuses node and link picking textures while panning and zooming to reduce graphics memory allocations, especially in large windows.
 - Stable layered Flowcharts spread crowded turns apart. Bundled links can share longer paths across layers. Small gaps distinguish crossings from joins on solid orthogonal and bundled links.
 - Stable layered Flowcharts spend less time scoring routes on first open. Zooming and panning reuse label colors and only prepare link hit testing near the pointer.
 - Flowcharts count link crossings more efficiently during layout. Recalculating spline routes releases data from earlier layouts.

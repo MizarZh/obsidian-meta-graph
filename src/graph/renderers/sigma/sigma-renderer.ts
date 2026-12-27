@@ -9,6 +9,7 @@ import { createFlowTextNodeProgram } from './flow-text-node-program';
 import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import Sigma from 'sigma';
 import { installHoverPicking } from './sigma-hover-picking';
+import { installPickingTextureReuse } from './sigma-picking-textures';
 import { SigmaSizeIndex } from './sigma-size-index';
 import { SigmaLabelOccupancy } from './sigma-label-geometry';
 import { setSigmaExportResolution } from './sigma-export-resolution';
@@ -148,6 +149,7 @@ export class SigmaRenderer {
 	private hoverRefreshIndex: SigmaHoverRefreshIndex;
 	private readonly wheel: ReturnType<typeof installSigmaWheel>;
 	private readonly disposeHoverPicking: () => void;
+	private readonly disposePickingTextures: () => void;
 	private readonly hoverRefreshCoordinator: SigmaHoverRefreshCoordinator;
 	private readonly textWidthCache = new CanvasTextWidthCache();
 	private readonly zoomLevelListeners = new Set<(level: number) => void>();
@@ -502,6 +504,7 @@ export class SigmaRenderer {
 		);
 		this.raiseHoverLabelLayer();
 		this.wheel = installSigmaWheel(this.instance);
+		this.disposePickingTextures = installPickingTextureReuse(this.instance);
 		this.disposeHoverPicking = installHoverPicking(
 			this.instance,
 			() => this.forceMotionActive,
@@ -1387,6 +1390,7 @@ export class SigmaRenderer {
 		this.diagnostics?.destroy();
 		this.wheel.dispose();
 		this.disposeHoverPicking();
+		this.disposePickingTextures();
 		this.hoverRefreshCoordinator.dispose();
 		this.graph.off('nodeDropped', this.dropSize);
 		this.graph.off('cleared', this.clearSizes);
