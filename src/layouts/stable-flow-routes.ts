@@ -26,6 +26,54 @@ function pushTrack(tracks: Map<number, Track[]>, index: number, track: Track) {
 	else tracks.set(index, [track]);
 }
 
+function trackRange({ link, end }: Track) {
+	const { from, to, channel } = link;
+	if (end === 'channel') return [from.layer, to.layer - 1] as const;
+	const a = end === 'entry' ? channel : from.cross;
+	const b = end === 'exit' && to.layer - from.layer > 1 ? channel : to.cross;
+	return [Math.min(a, b), Math.max(a, b)] as const;
+}
+
+// Only overlapping runs need separate tracks. Count the longest chain of
+// preceding overlaps in both directions. The normalized rank preserves each
+// constraint while letting disjoint runs reuse the full width of the gap.
+function overlapRanks(
+	ranges: readonly (readonly [number, number])[],
+	reverse: boolean,
+) {
+	const n = ranges.length;
+	const ranks = new Uint16Array(n);
+	const step = reverse ? -1 : 1;
+	const start = reverse ? n - 1 : 0;
+	for (let i = start; i >= 0 && i < n; i += step) {
+		const range = ranges[i]!;
+		let rank = 0;
+		for (let j = start; j !== i; j += step) {
+			if (ranks[j]! < rank) continue;
+			const previous = ranges[j]!;
+			if (range[0] <= previous[1] && previous[0] <= range[1])
+				rank = ranks[j]! + 1;
+		}
+		ranks[i] = rank;
+	}
+	return ranks;
+}
+
+// When another edge joins an occupied row from above, place it above
+// the through tracks. Mirror that rule below and at the far end.
+function channelOrder(a: Link, b: Link, y: number) {
+	const start = Math.sign(a.from.cross - y);
+	const end = Math.sign(a.to.cross - y);
+	return (
+		start - Math.sign(b.from.cross - y) ||
+		start * (a.from.layer - b.from.layer) ||
+		a.from.cross - b.from.cross ||
+		end - Math.sign(b.to.cross - y) ||
+		end * (b.to.layer - a.to.layer) ||
+		a.to.cross - b.to.cross
+	);
+}
+
 function separateTracks(
 	tracks: Map<number, Track[]>,
 	center: (index: number) => number,
@@ -34,12 +82,10 @@ function separateTracks(
 	for (const [index, items] of tracks) {
 		// Allocate the whole gap in one pass. The edge ID order is the
 		// last tie-breaker when multiple relationships share both endpoints.
+		const middle = center(index);
 		items.sort((a, b) => {
 			if (a.end === 'channel')
-				return (
-					a.link.from.cross - b.link.from.cross ||
-					a.link.to.cross - b.link.to.cross
-				);
+				return channelOrder(a.link, b.link, middle);
 			const x = a.end === 'entry' ? a.link.channel : a.link.from.cross;
 			const y =
 				a.end === 'exit' && a.link.to.layer - a.link.from.layer > 1
@@ -57,9 +103,16 @@ function separateTracks(
 				direction * (y - v)
 			);
 		});
+		// Fall back to the sorted order in very busy gutters, keeping
+		// pairwise work bounded by a constant per track.
+		const ranges = items.length <= 256 ? items.map(trackRange) : null;
+		const before = ranges && overlapRanks(ranges, false),
+			after = ranges && overlapRanks(ranges, true);
 		for (const [i, { link, end }] of items.entries()) {
-			const t = items.length === 1 ? 0 : i / (items.length - 1) - 0.5;
-			link[end] = center(index) + t * gap * 0.72;
+			const l = before?.[i] ?? i,
+				r = after?.[i] ?? items.length - 1 - i;
+			const t = l + r === 0 ? 0 : l / (l + r) - 0.5;
+			link[end] = middle + t * gap * 0.8;
 		}
 	}
 }
@@ -87,11 +140,6 @@ function rowChannels(grid: StableFlowGrid) {
 	};
 }
 
-interface Crossing {
-	left: number;
-	right: number;
-}
-
 /** Pick a clear horizontal lane before allocating individual bends. At each
  * boundary two paths cross exactly when their order swaps. A difference array
  * scores a whole interval of candidate lanes per previously routed segment.
@@ -102,91 +150,116 @@ function assignChannels(
 	freeRow: (row: number) => number,
 ) {
 	const rows = new Map<number, Track[]>();
-	const cuts = new Map<number, Crossing[]>();
+	const cuts = new Map<number, Link[]>();
 	const { step } = grid;
 	// Bound solver work and memory even for a dense or very deep DAG. Once
 	// exhausted, the middle free row always remains a valid deterministic route.
 	let budget = 250_000;
 	const span = (l: Link) => l.to.layer - l.from.layer;
-	const scores = new Int32Array(65);
-	for (const link of [...links].sort((a, b) => span(a) - span(b))) {
-		const { from, to } = link;
-		if (from.layer === to.layer) continue;
-		const first = from.layer,
-			last = to.layer - 1;
-		const a = from.cross / step,
-			b = to.cross / step;
-		const mid = (a + b) / 2;
-		const low = Math.max(
-			Math.floor(Math.min(a, b)) - 2,
-			Math.floor(mid) - 32,
-		);
-		const high = Math.min(
-			Math.floor(Math.max(a, b)) + 1,
-			Math.floor(mid) + 31,
-		);
-		let best = freeRow(Math.floor(mid));
-		const size = high - low + 1;
-		if (first !== last) {
-			let work = last - first + 1;
-			for (let c = first; c <= last && work <= budget; c++)
-				work += cuts.get(c)?.length ?? 0;
-			if (work > budget) {
-				budget = 0;
-				pushTrack(rows, best, { link, end: 'channel' });
-				continue;
+	const scores = new Float64Array(65);
+	const ordered = [...links].sort((a, b) => span(a) - span(b));
+	// During scoring, channel is the row index. separateTracks replaces
+	// it with the final coordinate only after both passes are complete.
+	// Revisit edges with through segments once all local turns are known.
+	for (const refine of [false, true]) {
+		for (const link of ordered) {
+			const { from, to } = link;
+			if (span(link) < (refine ? 3 : 1)) continue;
+			const first = from.layer,
+				last = to.layer - 1;
+			const a = from.cross / step,
+				b = to.cross / step;
+			const mid = (a + b) / 2;
+			const low = Math.max(
+				Math.floor(Math.min(a, b)) - 2,
+				Math.floor(mid) - 32,
+			);
+			const high = Math.min(
+				Math.floor(Math.max(a, b)) + 1,
+				Math.floor(mid) + 31,
+			);
+			let best = freeRow(Math.floor(mid));
+			const size = high - low + 1;
+			if (first !== last) {
+				let work = last - first + 1;
+				for (let c = first; c <= last && work <= budget; c++)
+					work += cuts.get(c)?.length ?? 0;
+				if (work > budget) {
+					budget = 0;
+					if (refine) break;
+					link.channel = best;
+					continue;
+				}
+				budget -= work;
+				scores.fill(0, 0, size + 1);
+				for (let c = first; c <= last; c++) {
+					const cross = cuts.get(c);
+					if (!cross) continue;
+					for (const other of cross) {
+						if (other === link) continue;
+						const left =
+							c === other.from.layer
+								? other.from.cross / step
+								: other.channel + 0.5;
+						const right =
+							c === other.to.layer - 1
+								? other.to.cross / step
+								: other.channel + 0.5;
+						// A shared corridor costs a fraction of a crossing per occupied
+						// cut. Prefer free lanes without making large detours for them.
+						const at = other.channel - low;
+						if (span(other) > 1 && at >= 0 && at < size) {
+							scores[at] = scores[at]! + 0.125;
+							scores[at + 1] = scores[at + 1]! - 0.125;
+						}
+						let start = Math.min(left, right),
+							end = Math.max(left, right);
+						if (c === first) {
+							if (a === left) continue;
+							start = a < left ? right : -Infinity;
+							end = a < left ? Infinity : right;
+						} else if (c === last) {
+							if (b === right) continue;
+							start = b < right ? left : -Infinity;
+							end = b < right ? Infinity : left;
+						}
+						const lo = Math.max(0, Math.floor(start + 0.5) - low);
+						const hi = Math.min(size, Math.ceil(end - 0.5) - low);
+						if (lo < hi) {
+							scores[lo] = scores[lo]! + 1;
+							scores[hi] = scores[hi]! - 1;
+						}
+					}
+				}
+				let price = Infinity,
+					crossings = 0;
+				for (let row = low; row <= high; row++) {
+					crossings += scores[row - low]!;
+					if (freeRow(row) !== row) continue;
+					const y = row + 0.5;
+					const cost =
+						crossings +
+						0.5 * (Math.abs(a - y) + Math.abs(b - y)) +
+						0.05 * Math.abs(mid - y);
+					if (cost < price) {
+						best = row;
+						price = cost;
+					}
+				}
+				link.channel = best;
 			}
-			budget -= work;
-			scores.fill(0, 0, size + 1);
+			if (refine) continue;
 			for (let c = first; c <= last; c++) {
-				const cross = cuts.get(c);
-				if (!cross) continue;
-				for (const { left, right } of cross) {
-					let start = Math.min(left, right),
-						end = Math.max(left, right);
-					if (c === first) {
-						if (a === left) continue;
-						start = a < left ? right : -Infinity;
-						end = a < left ? Infinity : right;
-					} else if (c === last) {
-						if (b === right) continue;
-						start = b < right ? left : -Infinity;
-						end = b < right ? Infinity : left;
-					}
-					const lo = Math.max(0, Math.floor(start + 0.5) - low);
-					const hi = Math.min(size, Math.ceil(end - 0.5) - low);
-					if (lo < hi) {
-						scores[lo] = scores[lo]! + 1;
-						scores[hi] = scores[hi]! - 1;
-					}
-				}
+				let slice = cuts.get(c);
+				if (!slice) cuts.set(c, (slice = []));
+				slice.push(link);
 			}
-			let price = Infinity,
-				crossings = 0;
-			for (let row = low; row <= high; row++) {
-				crossings += scores[row - low]!;
-				if (freeRow(row) !== row) continue;
-				const y = row + 0.5;
-				const cost =
-					crossings +
-					0.5 * (Math.abs(a - y) + Math.abs(b - y)) +
-					0.05 * Math.abs(mid - y);
-				if (cost < price) {
-					best = row;
-					price = cost;
-				}
-			}
-			pushTrack(rows, best, { link, end: 'channel' });
 		}
-		for (let c = first; c <= last; c++) {
-			let slice = cuts.get(c);
-			if (!slice) cuts.set(c, (slice = []));
-			slice.push({
-				left: c === first ? a : best + 0.5,
-				right: c === last ? b : best + 0.5,
-			});
-		}
+		if (budget <= 0) break;
 	}
+	for (const link of ordered)
+		if (span(link) > 1)
+			pushTrack(rows, link.channel, { link, end: 'channel' });
 	return rows;
 }
 
