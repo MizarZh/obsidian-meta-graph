@@ -140,6 +140,58 @@ function rowChannels(grid: StableFlowGrid) {
 	};
 }
 
+// Isolate the hot loop so the runtime can optimize it during the first layout,
+// independently of channel selection and the refinement budget.
+function scoreCut(
+	cross: Link[],
+	link: Link,
+	c: number,
+	step: number,
+	low: number,
+	size: number,
+	scores: Float64Array,
+) {
+	const first = link.from.layer;
+	const last = link.to.layer - 1;
+	const a = link.from.cross / step;
+	const b = link.to.cross / step;
+	for (const other of cross) {
+		if (other === link) continue;
+		const left =
+			c === other.from.layer
+				? other.from.cross / step
+				: other.channel + 0.5;
+		const right =
+			c === other.to.layer - 1
+				? other.to.cross / step
+				: other.channel + 0.5;
+		// A shared corridor costs a fraction of a crossing per occupied
+		// cut. Prefer free lanes without making large detours for them.
+		const at = other.channel - low;
+		if (other.to.layer - other.from.layer > 1 && at >= 0 && at < size) {
+			scores[at] = scores[at]! + 0.125;
+			scores[at + 1] = scores[at + 1]! - 0.125;
+		}
+		let start = Math.min(left, right),
+			end = Math.max(left, right);
+		if (c === first) {
+			if (a === left) continue;
+			start = a < left ? right : -Infinity;
+			end = a < left ? Infinity : right;
+		} else if (c === last) {
+			if (b === right) continue;
+			start = b < right ? left : -Infinity;
+			end = b < right ? Infinity : left;
+		}
+		const lo = Math.max(0, Math.floor(start + 0.5) - low);
+		const hi = Math.min(size, Math.ceil(end - 0.5) - low);
+		if (lo < hi) {
+			scores[lo] = scores[lo]! + 1;
+			scores[hi] = scores[hi]! - 1;
+		}
+	}
+}
+
 /** Pick a clear horizontal lane before allocating individual bends. At each
  * boundary two paths cross exactly when their order swaps. A difference array
  * scores a whole interval of candidate lanes per previously routed segment.
@@ -195,41 +247,7 @@ function assignChannels(
 				for (let c = first; c <= last; c++) {
 					const cross = cuts.get(c);
 					if (!cross) continue;
-					for (const other of cross) {
-						if (other === link) continue;
-						const left =
-							c === other.from.layer
-								? other.from.cross / step
-								: other.channel + 0.5;
-						const right =
-							c === other.to.layer - 1
-								? other.to.cross / step
-								: other.channel + 0.5;
-						// A shared corridor costs a fraction of a crossing per occupied
-						// cut. Prefer free lanes without making large detours for them.
-						const at = other.channel - low;
-						if (span(other) > 1 && at >= 0 && at < size) {
-							scores[at] = scores[at]! + 0.125;
-							scores[at + 1] = scores[at + 1]! - 0.125;
-						}
-						let start = Math.min(left, right),
-							end = Math.max(left, right);
-						if (c === first) {
-							if (a === left) continue;
-							start = a < left ? right : -Infinity;
-							end = a < left ? Infinity : right;
-						} else if (c === last) {
-							if (b === right) continue;
-							start = b < right ? left : -Infinity;
-							end = b < right ? Infinity : left;
-						}
-						const lo = Math.max(0, Math.floor(start + 0.5) - low);
-						const hi = Math.min(size, Math.ceil(end - 0.5) - low);
-						if (lo < hi) {
-							scores[lo] = scores[lo]! + 1;
-							scores[hi] = scores[hi]! - 1;
-						}
-					}
+					scoreCut(cross, link, c, step, low, size, scores);
 				}
 				let price = Infinity,
 					crossings = 0;
