@@ -10,6 +10,7 @@ All notable changes to Meta Graph are documented here.
 
 ### Changed
 
+- Flowcharts count link crossings more efficiently during layout. Recalculating spline routes releases data from earlier layouts.
 - Flowcharts prepare layout when you open the view picker or open a large chart directly. Matching layouts can be reused across tabs in the same plugin session. **Recalculate layout** requests a fresh result.
 - Flowchart, Arc and HEB now draw each routed relationship as one selectable link. Switching between planar charts keeps the previous chart visible while the next layout loads.
 - All planar views now use Sigma, including charts with a saved G6 preference. The plugin keeps that preference when saving. The G6 implementation and tests remain available as legacy source, outside the runtime bundle.

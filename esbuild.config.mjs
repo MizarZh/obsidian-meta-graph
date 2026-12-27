@@ -1,3 +1,4 @@
+import { prepareElkWorker } from './scripts/elk-worker.mjs';
 import { localDeploy } from './scripts/local-deploy.mjs';
 import esbuild from 'esbuild';
 import process from 'process';
@@ -26,12 +27,20 @@ const elkWorker = {
 			{ filter: /[\\/]elkjs[\\/]lib[\\/]elk-worker\.min\.js$/ },
 			async ({ path }) => {
 				const source = await readFile(path, 'utf8');
+				const prepared = prepareElkWorker(source);
 				return {
+					warnings: prepared
+						? []
+						: [
+								{
+									text: 'Unrecognized elkjs worker. Using the upstream solver. Review scripts/elk-worker.mjs for this release.',
+								},
+							],
 					contents: `
 						function install() {
 							'use strict';
 							const module = { exports: {} }, exports = module.exports;
-							${source}
+							${prepared ?? source}
 							return module.exports.Worker;
 						}
 						module.exports = {
