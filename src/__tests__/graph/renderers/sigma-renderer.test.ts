@@ -46,6 +46,39 @@ describe('SigmaRenderer refresh', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('resolves both label colors again when switching theme or palette', async () => {
+		const { SigmaRenderer } =
+			await import('@/graph/renderers/sigma/sigma-renderer');
+		const setSetting = vi.fn();
+		const renderer = Object.assign(Object.create(SigmaRenderer.prototype), {
+			palette: { background: '#ffffff' },
+			instance: { setSetting },
+			refresh: vi.fn(),
+		}) as Pick<SigmaRendererType, 'setLabelTheme' | 'setPalette'> & {
+			getLabelColor(): string;
+			getLabelBackground(): string;
+		};
+		const theme = {
+			labelLightTextColor: '#212121',
+			labelLightBackgroundColor: '#fafafa',
+			labelLightBackgroundOpacity: 0,
+			labelDarkTextColor: '#eeeeee',
+			labelDarkBackgroundColor: '#161616',
+			labelDarkBackgroundOpacity: 0.5,
+		};
+		renderer.setLabelTheme(theme);
+		expect(renderer.getLabelColor()).toBe('#212121');
+		expect(renderer.getLabelBackground()).toBe('transparent');
+		renderer.setPalette({ background: '#151515' } as GraphPalette);
+		expect(renderer.getLabelColor()).toBe('#eeeeee');
+		expect(renderer.getLabelBackground()).toContain('0.5');
+		renderer.setLabelTheme({ ...theme, labelDarkTextColor: '#ffff00' });
+		expect(renderer.getLabelColor()).toBe('#ffff00');
+		expect(setSetting).toHaveBeenLastCalledWith('labelColor', {
+			color: '#ffff00',
+		});
+	});
+
 	it('does not freeze a stale unit box before Sigma processes the Network layout', async () => {
 		const { SigmaRenderer } =
 			await import('@/graph/renderers/sigma/sigma-renderer');

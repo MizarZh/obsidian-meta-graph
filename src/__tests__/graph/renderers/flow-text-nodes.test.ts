@@ -86,35 +86,40 @@ function fixture() {
 
 describe('experimental Flow text nodes', () => {
 	it('indexes only visible segments and rejects empty interiors of routed paths', () => {
+		const hitGrid = new Map<string, unknown>();
 		const layer = Object.assign(
 			Object.create(SigmaParallelEdgeLayer.prototype),
 			{
-				hitGrid: new Map(),
+				hitGrid,
 				sigma: { getDimensions: () => ({ width: 256, height: 256 }) },
+				indexedRoutes: [
+					{
+						visual: { edgeId: 'edge' },
+						route: {
+							bounds: {
+								left: -100000,
+								top: 20,
+								right: 200,
+								bottom: 100000,
+							},
+							points: [
+								{ x: -100000, y: 20 },
+								{ x: 200, y: 20 },
+								{ x: 200, y: 100000 },
+							],
+						},
+						metrics: { hitWidth: 8 },
+					},
+				],
 			},
-		) as {
-			hitGrid: Map<string, unknown>;
-			indexRoute(route: unknown, width: number, height: number): void;
-			getEdgeAtViewportPosition(
-				position: GraphPosition,
-			): string | undefined;
-		};
-		layer.indexRoute(
-			{
-				visual: { edgeId: 'edge' },
-				route: {
-					points: [
-						{ x: -100000, y: 20 },
-						{ x: 200, y: 20 },
-						{ x: 200, y: 100000 },
-					],
-				},
-				metrics: { hitWidth: 8 },
-			},
-			256,
-			256,
-		);
-		expect(layer.hitGrid.size).toBeLessThanOrEqual(25);
+		) as SigmaParallelEdgeLayer;
+		expect(
+			layer.getEdgeAtViewportPosition({ x: 200, y: 1200 }),
+		).toBeUndefined();
+		expect(
+			layer.getEdgeAtViewportPosition({ x: -200, y: 20 }),
+		).toBeUndefined();
+		expect(hitGrid.size).toBe(0);
 		expect(layer.getEdgeAtViewportPosition({ x: 100, y: 22 })).toBe('edge');
 		expect(layer.getEdgeAtViewportPosition({ x: 198, y: 150 })).toBe(
 			'edge',
@@ -122,6 +127,8 @@ describe('experimental Flow text nodes', () => {
 		expect(
 			layer.getEdgeAtViewportPosition({ x: 100, y: 150 }),
 		).toBeUndefined();
+		expect(hitGrid.size).toBe(3);
+		expect(hitGrid.get('1:2')).toEqual([]);
 	});
 
 	it('uses resolved text scale for G6 frames independently of ordinary node scaling', () => {

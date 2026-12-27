@@ -34,6 +34,7 @@ import type { GraphPalette } from '@/graph/styles/graph-styles';
 import {
 	resolveThreeLabelStyle,
 	type LabelThemeConfig,
+	type ResolvedLabelStyle,
 } from '@/graph/renderers/renderer-label-style';
 import { calculateLabelOpacity } from '@/graph/renderers/sigma/label-opacity';
 import {
@@ -132,6 +133,7 @@ export class SigmaRenderer {
 	private labelBold: boolean;
 	private labelItalic: boolean;
 	private labelTheme: LabelThemeConfig;
+	private labelColors: ResolvedLabelStyle;
 	private forceLabels: boolean;
 	private avoidLabelOverlap: boolean;
 	private scaleLabelsWithZoom: boolean;
@@ -274,6 +276,7 @@ export class SigmaRenderer {
 			labelDarkBackgroundColor,
 			labelDarkBackgroundOpacity,
 		};
+		this.labelColors = resolveThreeLabelStyle(palette, this.labelTheme);
 		this.forceLabels = forceLabels;
 		syncFlowTextBoxes(graph, options, container.ownerDocument);
 		const edgePrograms = {
@@ -714,7 +717,7 @@ export class SigmaRenderer {
 		}) as (keyof GraphPalette)[];
 		if (keys.every((key) => this.palette[key] === palette[key])) return;
 		this.palette = palette;
-		this.instance.setSetting('labelColor', { color: this.getLabelColor() });
+		this.updateLabelColors();
 		this.refresh();
 	}
 
@@ -1090,7 +1093,7 @@ export class SigmaRenderer {
 
 	setLabelTheme(labelTheme: LabelThemeConfig): void {
 		this.labelTheme = labelTheme;
-		this.instance.setSetting('labelColor', { color: this.getLabelColor() });
+		this.updateLabelColors();
 		this.refresh();
 	}
 
@@ -1514,13 +1517,23 @@ export class SigmaRenderer {
 		);
 	}
 
+	// Luminance and opacity depend only on the theme, not the label or camera.
+	private updateLabelColors(): void {
+		this.labelColors = resolveThreeLabelStyle(
+			this.palette,
+			this.labelTheme,
+		);
+		this.instance.setSetting('labelColor', {
+			color: this.labelColors.textColor,
+		});
+	}
+
 	private getLabelBackground(): string {
-		return resolveThreeLabelStyle(this.palette, this.labelTheme)
-			.backgroundColor;
+		return this.labelColors.backgroundColor;
 	}
 
 	private getLabelColor(): string {
-		return resolveThreeLabelStyle(this.palette, this.labelTheme).textColor;
+		return this.labelColors.textColor;
 	}
 
 	private getLabelWeight(): 'normal' | 'bold' {

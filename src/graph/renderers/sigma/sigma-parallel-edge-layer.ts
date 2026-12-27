@@ -85,7 +85,7 @@ type EdgeVisual = ParallelEdgeVisual | NativeEdgeVisual;
 
 interface CachedRoute {
 	fastSignature?: string;
-	signature: string;
+	signature: string | readonly unknown[];
 	route: ParallelCanvasRoute;
 	path?: Path2D;
 }
@@ -273,6 +273,7 @@ export class SigmaParallelEdgeLayer {
 		this.resetCrossings();
 		this.geometryFrame = undefined;
 		this.indexedRoutes = undefined;
+		this.hitGrid.clear();
 		this.routeCache.clear();
 		this.flowRouteIndexGraph = undefined;
 		this.flowRouteIndex.clear();
@@ -288,7 +289,30 @@ export class SigmaParallelEdgeLayer {
 	}
 
 	getEdgeAtViewportPosition(position: ViewportPoint): string | undefined {
-		const candidates = this.hitGrid.get(cellKey(position)) ?? [];
+		if (!this.indexedRoutes?.length) return;
+		const x = Math.floor(position.x / HIT_CELL_SIZE);
+		const y = Math.floor(position.y / HIT_CELL_SIZE);
+		const key = `${x}:${y}`;
+		let candidates = this.hitGrid.get(key);
+		if (!candidates) {
+			// A drag changes the projection between pointer events. Only
+			// populate the cell under the pointer, and reuse even empty cells.
+			const { width, height } = this.sigma.getDimensions();
+			const left = x * HIT_CELL_SIZE;
+			const top = y * HIT_CELL_SIZE;
+			if (!(left >= 0 && left <= width && top >= 0 && top <= height))
+				return;
+			const cell = {
+				left,
+				top,
+				right: left + HIT_CELL_SIZE,
+				bottom: top + HIT_CELL_SIZE,
+			};
+			candidates = [];
+			for (const route of this.indexedRoutes)
+				this.indexRoute(route, cell, candidates);
+			this.hitGrid.set(key, candidates);
+		}
 		let nearest: { id: string; distance: number } | undefined;
 		for (const candidate of candidates) {
 			const distance = distanceToSegment(
@@ -391,7 +415,7 @@ export class SigmaParallelEdgeLayer {
 					: undefined;
 			const cached =
 				visual.kind === 'canvas'
-					? this.getRoute(visual, base!)
+					? this.getRoute(visual, base!, state)
 					: this.getNativeRoute(visual);
 			if (
 				!cached ||
@@ -436,7 +460,6 @@ export class SigmaParallelEdgeLayer {
 			)
 		) {
 			this.hitGrid.clear();
-			for (const item of pickable) this.indexRoute(item, width, height);
 			this.indexedRoutes = pickable;
 		}
 		const hasGaps = this.drawVisibleRoutes(
@@ -472,6 +495,7 @@ export class SigmaParallelEdgeLayer {
 	private getRoute(
 		visual: ParallelEdgeVisual,
 		metrics: EdgeVisualMetrics,
+		state = this.getState(),
 	): CachedRoute | undefined {
 		const graph = this.getGraph();
 		if (!graph.hasNode(visual.source) || !graph.hasNode(visual.target)) {
@@ -484,17 +508,18 @@ export class SigmaParallelEdgeLayer {
 						metrics.laneStep,
 						visual.attributes.parallelLane,
 						visual.attributes.parallelCount,
-						this.getState().parallelEdgeStyle,
+						state.parallelEdgeStyle,
 					].join('|')
 				: undefined;
-		const fastCached = this.routeCache.get(`canvas:${visual.edgeId}`);
+		const cacheKey = `canvas:${visual.edgeId}`;
+		const existing = this.routeCache.get(cacheKey);
 		const sourceAttributes = graph.getNodeAttributes(visual.source);
 		const targetAttributes = graph.getNodeAttributes(visual.target);
 		if (sourceAttributes.hidden || targetAttributes.hidden) {
 			return undefined;
 		}
-		if (fastSignature && fastCached?.fastSignature === fastSignature)
-			return fastCached;
+		if (fastSignature && existing?.fastSignature === fastSignature)
+			return existing;
 		const source = this.sigma.graphToViewport(sourceAttributes);
 		const target = this.sigma.graphToViewport(targetAttributes);
 		const sizeScaler = this.sigma as unknown as {
@@ -550,9 +575,11 @@ export class SigmaParallelEdgeLayer {
 						),
 					})
 				: undefined;
-		const signature = [
+		// Compare coordinates directly. Formatting every bend as text is
+		// expensive when the camera changes every frame.
+		const signature: unknown[] = [
 			textRoute?.signature,
-			this.getState().parallelEdgeStyle ?? 'straight',
+			state.parallelEdgeStyle ?? 'straight',
 			sourceAttributes.flowTextBox?.width,
 			sourceAttributes.flowTextBox?.height,
 			targetAttributes.flowTextBox?.width,
@@ -571,11 +598,15 @@ export class SigmaParallelEdgeLayer {
 			laneOffset,
 			flowRoute?.kind ?? '',
 			flowRoute?.direction ?? '',
-			...(flowRoute?.route.flatMap((point) => [point.x, point.y]) ?? []),
-		].join('|');
-		const cacheKey = `canvas:${visual.edgeId}`;
-		const existing = this.routeCache.get(cacheKey);
-		if (existing?.signature === signature) {
+		];
+		if (flowRoute)
+			for (const point of flowRoute.route)
+				signature.push(point.x, point.y);
+		if (
+			existing &&
+			existing.signature.length === signature.length &&
+			signature.every((value, i) => value === existing.signature[i])
+		) {
 			existing.fastSignature = fastSignature;
 			return existing;
 		}
@@ -592,7 +623,7 @@ export class SigmaParallelEdgeLayer {
 					axis,
 					flowRoute.kind,
 				)
-			: this.getState().parallelEdgeStyle === 'curve'
+			: state.parallelEdgeStyle === 'curve'
 				? createParallelCurveRoute(
 						source,
 						target,
@@ -1208,6 +1239,7 @@ export class SigmaParallelEdgeLayer {
 				this.drawActualRoute(
 					visible,
 					visible.visual.kind === 'canvas',
+					state,
 					hoveredEdgeId,
 				);
 			}
@@ -1220,11 +1252,11 @@ export class SigmaParallelEdgeLayer {
 	private drawActualRoute(
 		visible: VisibleRoute,
 		drawLabel: boolean,
+		state: ParallelEdgeLayerState,
 		hoveredEdgeId?: string,
 	): void {
 		const { visual } = visible;
 		const attributes = visual.attributes;
-		const state = this.getState();
 		const descriptor = getEdgeFocusDescriptor(visual);
 		const selected = edgeMatchesId(descriptor, state.selectedEdgeId);
 		const connectedToHover =
@@ -1421,38 +1453,30 @@ export class SigmaParallelEdgeLayer {
 
 	private indexRoute(
 		visible: VisibleRoute,
-		width: number,
-		height: number,
+		cell: ParallelCanvasRoute['bounds'],
+		entries: HitSegment[],
 	): void {
 		const padding = visible.metrics.hitWidth / 2;
-		const points = visible.route.points;
+		const { bounds, points } = visible.route;
+		if (
+			bounds.right + padding < cell.left ||
+			bounds.left - padding >= cell.right ||
+			bounds.bottom + padding < cell.top ||
+			bounds.top - padding >= cell.bottom
+		)
+			return;
 		for (let i = 1; i < points.length; i++) {
 			const start = points[i - 1]!,
 				end = points[i]!;
-			const firstX = Math.floor(
-				Math.max(0, Math.min(start.x, end.x) - padding) / HIT_CELL_SIZE,
-			);
-			const lastX = Math.floor(
-				Math.min(width, Math.max(start.x, end.x) + padding) /
-					HIT_CELL_SIZE,
-			);
-			const firstY = Math.floor(
-				Math.max(0, Math.min(start.y, end.y) - padding) / HIT_CELL_SIZE,
-			);
-			const lastY = Math.floor(
-				Math.min(height, Math.max(start.y, end.y) + padding) /
-					HIT_CELL_SIZE,
-			);
-			if (firstX > lastX || firstY > lastY) continue;
-			const segment = { visible, start, end };
-			for (let x = firstX; x <= lastX; x++) {
-				for (let y = firstY; y <= lastY; y++) {
-					const key = `${x}:${y}`;
-					const entries = this.hitGrid.get(key) ?? [];
-					entries.push(segment);
-					this.hitGrid.set(key, entries);
-				}
-			}
+			// Match the half-open cell boundaries used by Math.floor.
+			if (
+				Math.max(start.x, end.x) + padding < cell.left ||
+				Math.min(start.x, end.x) - padding >= cell.right ||
+				Math.max(start.y, end.y) + padding < cell.top ||
+				Math.min(start.y, end.y) - padding >= cell.bottom
+			)
+				continue;
+			entries.push({ visible, start, end });
 		}
 	}
 
@@ -1870,7 +1894,7 @@ function ensureEndpointAxis(
 ): ViewportPoint[] {
 	if (points.length < 2) return points.map((point) => ({ ...point }));
 	const horizontal = Math.abs(axis.x) >= Math.abs(axis.y);
-	const result = [...points].map((point) => ({ ...point }));
+	const result = [...points];
 	const first = result[0]!;
 	const firstNext = result[1]!;
 	if (
@@ -1918,9 +1942,10 @@ function offsetOrthogonalPolyline(
 	points: readonly ViewportPoint[],
 	offset: number,
 ): ViewportPoint[] {
-	const sourcePoints = deduplicateViewportPoints(points);
+	// ensureEndpointAxis already removed adjacent duplicates.
+	const sourcePoints = points;
 	if (sourcePoints.length < 2 || Math.abs(offset) < 0.001) {
-		return sourcePoints.map((point) => ({ ...point }));
+		return [...sourcePoints];
 	}
 	const shifted: ViewportPoint[] = [];
 	for (let index = 0; index < sourcePoints.length; index += 1) {
@@ -1989,7 +2014,7 @@ function clipRouteEndpoints(
 	axis: ViewportPoint,
 ): ViewportPoint[] {
 	if (points.length < 2) return points.map((point) => ({ ...point }));
-	const shifted = points.map((point) => ({ ...point }));
+	const shifted = points;
 	const lastIndex = shifted.length - 1;
 	if (shifted.length === 2) {
 		return deduplicateViewportPoints([
@@ -2114,7 +2139,7 @@ function deduplicateViewportPoints(
 		) {
 			continue;
 		}
-		result.push({ ...point });
+		result.push(point);
 	}
 	return result;
 }
@@ -2729,10 +2754,6 @@ function intersectsViewport(
 		bounds.left > width ||
 		bounds.top > height
 	);
-}
-
-function cellKey(point: ViewportPoint): string {
-	return `${Math.floor(point.x / HIT_CELL_SIZE)}:${Math.floor(point.y / HIT_CELL_SIZE)}`;
 }
 
 function distanceToSegment(
