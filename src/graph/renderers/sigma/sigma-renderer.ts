@@ -465,6 +465,7 @@ export class SigmaRenderer {
 				hoveredEdgeId: this.hoveredEdgeId,
 				selectedEdgeColor: this.palette.selected,
 				mutedEdgeColor: this.palette.mutedEdge,
+				background: this.palette.background,
 			}),
 			() => this.getCurrentLabelOpacity(),
 			this.textWidthCache,

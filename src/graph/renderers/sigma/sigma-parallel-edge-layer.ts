@@ -24,6 +24,7 @@ import {
 	type EdgeVisualMetricsOptions,
 } from '@/graph/renderers/sigma/sigma-edge-visual-metrics';
 import { isCanvasParallelEdge } from '@/graph/renderers/sigma/sigma-parallel-edge-policy';
+import { FlowCrossings, paintFlowGaps, type FlowGap } from './flow-crossings';
 import { createParallelCurveRoute } from './sigma-parallel-curve';
 import { CanvasTextWidthCache } from '@/graph/renderers/sigma/canvas-text-metrics';
 
@@ -39,6 +40,7 @@ const ENDPOINT_STUB_PX = 8;
 // Keep the shield narrower than the minimum parallel-lane spacing so adjacent
 // focused links remain distinguishable while crossing fragments are covered.
 const FOCUS_EDGE_CLEARANCE_PX = 1;
+const CROSSING_SETTLE_MS = 64;
 
 export interface ViewportPoint {
 	x: number;
@@ -126,6 +128,14 @@ export interface ParallelEdgeLayerState {
 	hoveredEdgeId?: string;
 	selectedEdgeColor: string;
 	mutedEdgeColor: string;
+	background?: string;
+}
+
+interface CrossingFrame {
+	routes: ReadonlyMap<string, PlanarEdgeRoute>;
+	shortcuts?: ReadonlySet<string>;
+	key: string;
+	gaps: FlowGap[];
 }
 
 export class SigmaParallelEdgeLayer {
@@ -137,6 +147,9 @@ export class SigmaParallelEdgeLayer {
 	private geometryRevision = 0;
 	private geometryFrame?: string;
 	private indexedRoutes?: VisibleRoute[];
+	private crossingFrame?: CrossingFrame;
+	private crossingCamera?: string;
+	private crossingTimer?: number;
 
 	/** One linear geometry scan per frame; hover never walks every edge's bends. */
 	private syncGeometryFrame(graph: RuntimeGraph): void {
@@ -195,6 +208,7 @@ export class SigmaParallelEdgeLayer {
 	};
 	private hoveredEdgeId?: string;
 	private animationFrame?: number;
+	private initialPaintPending = true;
 	private readonly updateBound = () => this.update();
 
 	private readonly drawEdgeLabel: ReturnType<typeof createEdgeLabelDrawer>;
@@ -244,10 +258,19 @@ export class SigmaParallelEdgeLayer {
 		const container = sigma.getContainer();
 		container.addEventListener('pointermove', this.handlePointerMove);
 		container.addEventListener('pointerleave', this.handlePointerLeave);
-		this.scheduleUpdate();
+		const path = getLayoutRoutes?.()?.values().next().value?.parallelPath;
+		if (path && path.kind !== 'curve') {
+			// Sigma queues its first fitted projection later in this same turn.
+			// Let afterRender paint and cancel our fallback before it scans
+			// the temporary projection. Both callbacks still target this frame.
+			queueMicrotask(() => {
+				if (this.initialPaintPending) this.scheduleUpdate();
+			});
+		} else this.scheduleUpdate();
 	}
 
 	invalidate(): void {
+		this.resetCrossings();
 		this.geometryFrame = undefined;
 		this.indexedRoutes = undefined;
 		this.routeCache.clear();
@@ -258,6 +281,7 @@ export class SigmaParallelEdgeLayer {
 	}
 
 	refreshRoutingIndex(): void {
+		this.resetCrossings();
 		this.edgeVisualIndex = undefined;
 		this.flowRouteIndexGraph = undefined;
 		this.flowRouteIndex.clear();
@@ -285,6 +309,7 @@ export class SigmaParallelEdgeLayer {
 	}
 
 	update(): void {
+		this.initialPaintPending = false;
 		this.cancelScheduledUpdate();
 		this.syncCanvasSize();
 		const { width, height } = this.sigma.getDimensions();
@@ -317,7 +342,7 @@ export class SigmaParallelEdgeLayer {
 		if (!visuals.length) {
 			this.hitGrid.clear();
 			this.indexedRoutes = undefined;
-			this.canvas.hidden = true;
+			this.canvas.hidden = !this.drawCrossings(state, []);
 			return;
 		}
 		const buckets: VisibleRoute[][] = [[], [], [], []];
@@ -414,11 +439,19 @@ export class SigmaParallelEdgeLayer {
 			for (const item of pickable) this.indexRoute(item, width, height);
 			this.indexedRoutes = pickable;
 		}
-		this.drawVisibleRoutes(buckets, hoveredEdgeId, focusBackground);
-		this.canvas.hidden = buckets.every((bucket) => bucket.length === 0);
+		const hasGaps = this.drawVisibleRoutes(
+			buckets,
+			state,
+			hoveredEdgeId,
+			focusBackground,
+		);
+		this.canvas.hidden =
+			!hasGaps && buckets.every((bucket) => bucket.length === 0);
 	}
 
 	kill(): void {
+		this.initialPaintPending = false;
+		this.resetCrossings();
 		this.watchGraph(undefined);
 		this.geometryNodes.clear();
 		this.geometryGraph = undefined;
@@ -1019,11 +1052,148 @@ export class SigmaParallelEdgeLayer {
 			: normalize(direct);
 	}
 
+	private resetCrossings(): void {
+		if (this.crossingTimer !== undefined) {
+			this.canvas.ownerDocument.defaultView?.clearTimeout(
+				this.crossingTimer,
+			);
+			this.crossingTimer = undefined;
+		}
+		this.crossingCamera = undefined;
+		this.crossingFrame = undefined;
+	}
+
+	// Wheel and pan frames should only draw the paths. Wait for the last
+	// camera change before finding crossings in the new pixel geometry.
+	private waitForCamera(camera: string): boolean {
+		const moved =
+			this.crossingCamera !== undefined && this.crossingCamera !== camera;
+		this.crossingCamera = camera;
+		if (moved) {
+			const view = this.canvas.ownerDocument.defaultView;
+			if (!view) return false;
+			view.clearTimeout(this.crossingTimer);
+			this.crossingTimer = view.setTimeout(() => {
+				this.crossingTimer = undefined;
+				this.scheduleUpdate();
+			}, CROSSING_SETTLE_MS);
+		}
+		return this.crossingTimer !== undefined;
+	}
+
+	private drawCrossings(
+		state: ParallelEdgeLayerState,
+		buckets: readonly VisibleRoute[][],
+	): boolean {
+		const routes = this.getLayoutRoutes?.();
+		if (
+			!routes ||
+			routes.size < 2 ||
+			!state.background ||
+			state.background === 'transparent'
+		)
+			return false;
+		const first = routes.values().next().value?.parallelPath;
+		if (!first || first.kind === 'curve') return false;
+		const camera = this.sigma.getCamera().getState();
+		if (
+			camera.angle ||
+			this.waitForCamera([camera.ratio, camera.x, camera.y].join('|'))
+		)
+			return false;
+		const vertical = first.direction === 'TD' || first.direction === 'DT';
+		const { width, height } = this.sigma.getDimensions();
+		// Fitting a routed scene can replace Sigma's normalization bounds
+		// without moving the camera. Key the actual projection in that case.
+		const scale = this.sigma.getGraphToViewportRatio();
+		const origin = this.sigma.graphToViewport({ x: 0, y: 0 });
+		const min = this.sigma.getSetting('minEdgeThickness');
+		const key = [
+			camera.ratio,
+			origin.x,
+			origin.y,
+			scale,
+			width,
+			height,
+			min,
+			this.geometryFrame,
+		].join('|');
+		const shortcuts = state.flowShortcuts?.ids;
+		const old = this.crossingFrame;
+		if (
+			!old ||
+			old.routes !== routes ||
+			old.key !== key ||
+			old.shortcuts !== shortcuts
+		) {
+			const crossings = new FlowCrossings(vertical, width, height);
+			const graph = this.getGraph();
+			// Native paths use the exact layout samples. Canvas-owned paths
+			// have an additional pixel offset, so read those after projection.
+			for (const [id, line] of routes) {
+				if (shortcuts?.has(id) || !graph.hasEdge(id)) continue;
+				const attrs = graph.getEdgeAttributes(id);
+				if (
+					attrs.hidden ||
+					attrs.opacity === 0 ||
+					attrs.lineStyle !== 'solid' ||
+					isCanvasParallelEdge(attrs, [line.source, line.target])
+				)
+					continue;
+				const thickness = Math.max(
+					min,
+					this.sigma.scaleSize(attrs.size),
+				);
+				let x = origin.x + line.start.x * scale,
+					y = origin.y - line.start.y * scale;
+				for (const { to } of line.commands) {
+					const x2 = origin.x + to.x * scale,
+						y2 = origin.y - to.y * scale;
+					crossings.add(line, x, y, x2, y2, thickness);
+					x = x2;
+					y = y2;
+				}
+			}
+			for (const bucket of buckets)
+				for (const { visual, route } of bucket) {
+					if (
+						visual.kind !== 'canvas' ||
+						visual.attributes.lineStyle !== 'solid' ||
+						visual.attributes.opacity === 0 ||
+						shortcuts?.has(visual.edgeId)
+					)
+						continue;
+					const line = routes.get(visual.edgeId);
+					if (!line) continue;
+					const thickness = Math.max(
+						min,
+						this.sigma.scaleSize(visual.attributes.size),
+					);
+					for (let i = 1; i < route.points.length; i++) {
+						const a = route.points[i - 1]!,
+							b = route.points[i]!;
+						crossings.add(line, a.x, a.y, b.x, b.y, thickness);
+					}
+				}
+			this.crossingFrame = {
+				key,
+				routes,
+				shortcuts,
+				gaps: crossings.finish(),
+			};
+		}
+		const gaps = this.crossingFrame!.gaps;
+		paintFlowGaps(this.context, gaps, vertical, state.background);
+		return gaps.length > 0;
+	}
+
 	private drawVisibleRoutes(
 		buckets: readonly VisibleRoute[][],
+		state: ParallelEdgeLayerState,
 		hoveredEdgeId?: string,
 		focusBackground?: string,
-	): void {
+	): boolean {
+		let hasGaps = false;
 		for (const [priority, bucket] of buckets.entries()) {
 			if (focusBackground && priority > 0) {
 				for (const visible of bucket) {
@@ -1041,7 +1211,10 @@ export class SigmaParallelEdgeLayer {
 					hoveredEdgeId,
 				);
 			}
+			// Emphasized relationships are deliberately drawn uninterrupted.
+			if (priority === 0) hasGaps = this.drawCrossings(state, buckets);
 		}
+		return hasGaps;
 	}
 
 	private drawActualRoute(
