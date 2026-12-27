@@ -45,7 +45,9 @@
 			cubeSize={view.graph.cubeSize}
 			cubeFreeCamera={view.graph.cubeFreeCamera}
 			flowTextNodes={view.graph.flowTextNodes}
+			flowSimplifyEdges={view.graph.flowSimplifyEdges}
 			onFlowTextNodes={actions.graph.setFlowTextNodes}
+			onFlowSimplifyEdges={actions.graph.setFlowSimplifyEdges}
 			flowLayout={view.graph.flowLayout}
 			onFlowLayout={actions.graph.setFlowLayout}
 			networkLayout={view.graph.networkLayout}

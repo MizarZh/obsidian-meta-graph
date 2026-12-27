@@ -71,6 +71,7 @@ import {
 	setNetworkLayoutInState,
 	setFlowLayoutInState,
 	setFlowTextNodesInState,
+	setFlowSimplifyEdgesInState,
 	resetGraphForcesInState,
 	setGraphSpacingInState,
 	setLabelBoldInState,
@@ -593,6 +594,10 @@ export class WorkspaceController {
 
 	setFlowTextNodes(value: boolean): void {
 		this.setWorkspaceState(setFlowTextNodesInState(this.state, value));
+	}
+
+	setFlowSimplifyEdges(value: boolean): void {
+		this.setWorkspaceState(setFlowSimplifyEdgesInState(this.state, value));
 	}
 
 	setFlowLayout(value: import('@/core/types').FlowLayoutKind): void {

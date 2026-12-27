@@ -4,6 +4,11 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Choose **Stable layered** in Flowchart layout settings to keep branch positions consistent when you reopen the same graph or add notes.
+- Turn on **Simplify links** per Flowchart to hide shortcuts along the same relation. Hover over a note to see its direct links.
+
 ### Development
 
 - Support working outside the vault and syncing the three runtime files to a configured development vault.

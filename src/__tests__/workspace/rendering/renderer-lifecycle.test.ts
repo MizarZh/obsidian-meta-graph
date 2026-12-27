@@ -113,6 +113,7 @@ function createRenderer(): GraphRenderer {
 		resize: vi.fn(),
 		focusNode: vi.fn(),
 		clearHeldBounds: vi.fn(),
+		clearPinnedHover: vi.fn(),
 	} as unknown as GraphRenderer;
 }
 
@@ -203,6 +204,7 @@ describe('WorkspaceRendererLifecycle', () => {
 			async () => {
 				state = {
 					...state,
+					selectedNodeId: 'a',
 					projection: {
 						...state.projection,
 						hiddenNodeIds: new Set(),
@@ -235,6 +237,7 @@ describe('WorkspaceRendererLifecycle', () => {
 				.mocked(syncWorkspaceRuntimeGraphVisibility)
 				.mock.calls.at(-1)?.[1],
 		).toBe(state.projection);
+		expect(renderer.setSelected).toHaveBeenLastCalledWith('a');
 		lifecycle.dispose();
 	});
 
@@ -469,8 +472,10 @@ describe('WorkspaceRendererLifecycle', () => {
 		lifecycle.refreshPalette();
 		const refreshed = vi.mocked(setRendererPalette).mock.calls.at(-1)?.[1];
 		expect(refreshed).toBeDefined();
+		expect(renderer.clearPinnedHover).toHaveBeenCalledTimes(1);
 		state = { ...state, activeChartId: 'network', mode: 'graph' };
 		await lifecycle.rebuild(true, true);
+		expect(renderer.clearPinnedHover).toHaveBeenCalledTimes(2);
 		expect(readGraphPalette).toHaveBeenCalledTimes(2);
 		expect(vi.mocked(setRendererPalette).mock.calls.at(-1)?.[1]).toBe(
 			refreshed,
@@ -481,6 +486,7 @@ describe('WorkspaceRendererLifecycle', () => {
 		);
 		// An explicit refresh or a different canvas must pick up the current CSS.
 		await lifecycle.rebuild();
+		expect(renderer.clearPinnedHover).toHaveBeenCalledTimes(2);
 		expect(readGraphPalette).toHaveBeenCalledTimes(3);
 		canvas = createTestCanvas();
 		state = { ...state, activeChartId: 'other' };

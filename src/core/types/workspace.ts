@@ -88,16 +88,22 @@ export interface ConnectionFieldSpec {
 
 export type NetworkLayoutKind = 'force-atlas' | 'multilevel-stress';
 
-export type FlowLayoutKind = 'elk' | 'elk-fast' | 'elk-interactive';
+export type FlowLayoutKind =
+	'elk' | 'elk-fast' | 'elk-interactive' | 'stable-layered';
 
 export function normalizeFlowLayoutKind(value: unknown): FlowLayoutKind {
-	return value === 'elk-fast' || value === 'elk-interactive' ? value : 'elk';
+	return value === 'elk-fast' ||
+		value === 'elk-interactive' ||
+		value === 'stable-layered'
+		? value
+		: 'elk';
 }
 
 export interface ChartLayoutConfig {
 	flowLayout?: FlowLayoutKind;
 	/** Experimental, Flow only. */
 	flowTextNodes?: boolean;
+	flowSimplifyEdges?: boolean;
 	networkLayout?: NetworkLayoutKind;
 	stableLayout?: boolean;
 	engine:

@@ -97,7 +97,7 @@ layout. When you switch back to a matching ForceAtlas2 Network or standard
 ELK Flowchart in the same workspace, it can reuse positions, including
 manual drags. Changes to the graph or layout inputs invalidate this shortcut.
 **Recalculate layout** asks for a fresh layout. Stable layout, Multilevel
-stress and ELK fully interactive have separate placement policies.
+stress, Stable layered and ELK fully interactive have separate placement policies.
 
 ### Network layout algorithms
 
@@ -175,7 +175,7 @@ frames without moving nodes. Use **Recalculate layout** or increase layout spaci
 frames overlap. Toggling the experiment recalculates Flow layout. Other chart types
 are unaffected. PNG and SVG exports include text boxes.
 
-All three ELK algorithms reserve the measured frame dimensions.
+All Flowchart algorithms reserve the measured frame dimensions.
 After changing fonts, **Recalculate layout** recalculates these dimensions; fully interactive
 re-seeds its geometry when existing frames change size.
 
@@ -193,11 +193,33 @@ and the 25%–400% zoom range remain unchanged.
 Choose **Layout -> Algorithm** for each Flowchart.
 
 - **ELK** is the default and favors fewer link crossings.
+- **Stable layered** recomputes from the current notes, relationships and settings.
+  Adding a leaf usually moves only its neighbors in the same layer. A new
+  prerequisite between existing branches can move a whole chain.
 - **ELK fast** spends less time trying alternate link arrangements. It can
   open a large chart sooner, with more crossings on some graphs.
 - **ELK fully interactive** uses the previous layout to guide edits.
 
-Within one plugin session, reopening a Flowchart can reuse the same layout
+**Stable layered** places prerequisites before the notes that need them.
+By default, `next`, `related` and `up` are drawn without setting a layer.
+Other directed fields follow the link direction. Use **Layout -> Links ->
+Relation placement** to override a field. Cyclic dependencies share a layer.
+Explicit groups occupy separate bands in chart order. Without groups, related
+folders help position starting notes. Dense layers use smaller dots at fit zoom
+without changing your style settings. The same note IDs, sizes, relationships,
+group assignments and layout settings give the same positions
+after a refresh or reopen. Renaming or moving a file changes its ID.
+Recalculation discards temporary drags. Large text boxes and changes to the
+size of a group can require more space.
+
+**Layout -> Simplify links** is optional and works with any Flowchart algorithm.
+If A leads to B and B leads to C through the same field, it can hide the direct
+A to C link. Hover over or select A or C to reveal it. This changes only the
+drawing. The notes, links and layout stay intact. Undirected links, reciprocal
+pairs and cyclic fields stay visible. Tracing temporarily restores direct links
+so the highlighted path is always visible.
+
+Within one plugin session, reopening an ELK Flowchart can reuse the same layout
 when its notes, links, sizes and layout inputs match. **Recalculate layout**
 requests a fresh calculation. The cache stays in memory and clears when the
 plugin unloads. When switching between planar charts, the previous chart
@@ -619,7 +641,7 @@ and renderer state are runtime-only.
 
 ## Flowchart layout behavior
 
-Flowcharts use ELK layered layout. By default, adding or undoing connection
+Flowcharts default to ELK layered layout. With this default, adding or undoing connection
 links refreshes the visible edges without relaying out existing nodes. This
 keeps editing stable while you add multiple links. Select **Recalculate layout** to run the
 Flowchart layout manually.
@@ -633,7 +655,7 @@ spacing is vertical.
 
 **Layout -> Links -> Line style** offers **Straight**, **Curve**, **Spline**,
 **Orthogonal**, and **Bundled**.
-Curve follows ELK's layer-aware polyline route and smooths its bends into a
+Curve follows the layer-aware polyline route and smooths its bends into a
 continuous path. Direct links receive a small deterministic bow so parallel
 links remain easier to distinguish.
 All relationships between the same pair of notes also receive deterministic
@@ -645,7 +667,7 @@ metadata remains runtime-only, so frontmatter and the semantic projection are
 unchanged.
 Selection, hover, focus,
 labels, arrows, and context menus continue to use the logical relationship ID.
-Edge-only Flowchart refreshes keep node positions while separating newly added
+With standard ELK, edge-only refreshes keep node positions while separating newly added
 links. Flowchart arrows stay on the final flow-axis segment instead of pointing
 along a perpendicular endpoint branch.
 When **Orthogonal** or **Bundled** is selected, **Corner radius** controls how
@@ -671,14 +693,14 @@ anchor stays fixed in the header. Font changes update live without rerunning
 layout or enlarging groups. There is no sidebar, relocation or connector line.
 Hover a shortened title for its full name.
 
-Flowchart groups participate in ELK layout as compound containers. Group rules and
+ELK treats Flowchart groups as compound containers. Group rules and
 explicit assignments keep notes inside one colored container while preserving
 cross-group links. Changing group membership, priority, or padding reruns Flowchart
-layout. Edge-only refreshes still preserve existing node positions and update
+layout. With standard ELK, edge-only refreshes preserve existing positions and update
 the group bounds without forcing a new layout.
 
 Use **Layout -> Links -> Relation placement** to control layout by
-metadata relation. **Default** follows the visible edge direction. **Before**
+metadata relation. In ELK, **Default** follows the visible edge direction. **Before**
 and **After** place the linked note relative to the note that owns the metadata
 field. **Parallel** keeps connected notes in the same layer. These rules affect
 layout only; they do not change frontmatter, edge direction, or arrows.

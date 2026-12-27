@@ -394,6 +394,30 @@ export function setFlowTextNodesInState(
 	return updateActiveChartLayout(state, { flowTextNodes: value }, true);
 }
 
+export function setFlowSimplifyEdgesInState(
+	state: WorkspaceState,
+	value: boolean,
+): WorkspaceState {
+	if (
+		state.mode !== 'flow' ||
+		Boolean(getActiveChart(state).layout.flowSimplifyEdges) === value
+	)
+		return state;
+	// This chart-only display preference has no projected state fields.
+	// Re-projecting them would clone manualLayout and invalidate every style.
+	return {
+		...state,
+		charts: state.charts.map((chart) =>
+			chart.id === state.activeChartId
+				? {
+						...chart,
+						layout: { ...chart.layout, flowSimplifyEdges: value },
+					}
+				: chart,
+		),
+	};
+}
+
 export function setFlowLayoutInState(
 	state: WorkspaceState,
 	value: import('@/core/types').FlowLayoutKind,

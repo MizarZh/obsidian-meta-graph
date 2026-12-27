@@ -213,7 +213,10 @@
 		if (
 			!pickerOpen ||
 			!charts.some(
-				(chart) => chart.type === 'flow' && chart.id !== activeChartId,
+				(chart) =>
+					chart.type === 'flow' &&
+					chart.layout.flowLayout !== 'stable-layered' &&
+					chart.id !== activeChartId,
 			)
 		)
 			return;
@@ -368,7 +371,9 @@
 		>
 			{#each VIEW_MODE_OPTIONS as option}
 				{@const prime =
-					option.value === 'flow' && selectedMode !== 'flow'
+					option.value === 'flow' &&
+					selectedMode !== 'flow' &&
+					activeChart?.layout.flowLayout !== 'stable-layered'
 						? primeFlowWorker
 						: undefined}
 				<button
@@ -470,7 +475,9 @@
 				<div class="knowledge-workspace-view-list">
 					{#each filteredCharts as chart (chart.id)}
 						{@const prime =
-							chart.type === 'flow' && chart.id !== activeChartId
+							chart.type === 'flow' &&
+							chart.layout.flowLayout !== 'stable-layered' &&
+							chart.id !== activeChartId
 								? primeFlowWorker
 								: undefined}
 						<div

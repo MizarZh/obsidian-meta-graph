@@ -2,6 +2,7 @@ import {
 	getNetworkLayout,
 	getFlowLayout,
 	hasFlowTextNodes,
+	isFlowSimplified,
 	isStableNetworkEnabled,
 } from '@/ui/workspace/graph-settings';
 import { getActiveChartStyle } from '@/workspace/state/chart-selectors';
@@ -55,6 +56,7 @@ export interface WorkspaceGraphSettingsView {
 	cubeSize: number;
 	cubeFreeCamera: boolean;
 	flowTextNodes: boolean;
+	flowSimplifyEdges: boolean;
 	flowLayout: import('@/core/types').FlowLayoutKind;
 	networkLayout: import('@/core/types').NetworkLayoutKind;
 	stableLayout: boolean;
@@ -166,6 +168,7 @@ export interface WorkspaceGraphSettingsActions {
 	setCubeSize(value: number): void;
 	setCubeFreeCamera(value: boolean): void;
 	setFlowTextNodes(value: boolean): void;
+	setFlowSimplifyEdges(value: boolean): void;
 	setFlowLayout(value: import('@/core/types').FlowLayoutKind): void;
 	setNetworkLayout(value: import('@/core/types').NetworkLayoutKind): void;
 	setStableLayout(value: boolean): void;
@@ -273,6 +276,7 @@ export function createWorkspaceSettingsView(
 			stableLayout: isStableNetworkEnabled(state),
 			networkLayout: getNetworkLayout(state),
 			flowTextNodes: hasFlowTextNodes(state),
+			flowSimplifyEdges: isFlowSimplified(state),
 			flowLayout: getFlowLayout(state),
 			enableForceLayout: state.enableForceLayout,
 			flowEdgeStyle: state.flowEdgeStyle,
@@ -394,6 +398,8 @@ export function createWorkspaceSettingsActions(
 			setNetworkLayout: (value) => controller.setNetworkLayout(value),
 			setFlowLayout: (value) => controller.setFlowLayout(value),
 			setFlowTextNodes: (value) => controller.setFlowTextNodes(value),
+			setFlowSimplifyEdges: (value) =>
+				controller.setFlowSimplifyEdges(value),
 			setEnableForceLayout: (value) =>
 				controller.setEnableForceLayout(value),
 			setGraphCenterForce: (value) =>

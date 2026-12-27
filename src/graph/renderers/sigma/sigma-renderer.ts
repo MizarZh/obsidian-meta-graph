@@ -83,6 +83,7 @@ import type { SigmaRendererOptions } from '@/graph/renderers/renderer-options';
 import {
 	getPlanarLabelVisualScale,
 	getPlanarGraphExtent,
+	calculateSigmaCompatibleFitZoom,
 	PLANAR_WHEEL_ZOOM_FACTOR,
 	planarZoomToSizeRatio,
 } from '@/graph/renderers/planar-viewport-scale';
@@ -121,6 +122,7 @@ export class SigmaRenderer {
 	private hoveredEdgeId?: string;
 	private hoveredNodeId?: string;
 	private pinnedNodeId?: string;
+	private flowShortcutEdges?: ReadonlySet<string>;
 	private hoverMode: import('@/settings/settings').NodeHoverMode = 'local';
 	private hoveredNeighborhood = new Set<string>();
 	private fadeDistance: number;
@@ -175,6 +177,27 @@ export class SigmaRenderer {
 		});
 	});
 	private renderedSizeRatio = 1;
+	private overviewRadius = Infinity;
+
+	// At fit zoom a long first layer may have less space per row than a
+	// standard circle's diameter. Keep a visible gap without writing a new
+	// style or scanning nodes on wheel events. Hover can still enlarge a dot.
+	private syncOverviewRadius(container?: HTMLElement): void {
+		const pitch = this.scene?.graph?.getAttribute('flowMinSpacing');
+		if (!pitch) {
+			this.overviewRadius = Infinity;
+			return;
+		}
+		const viewport = container
+			? { width: container.clientWidth, height: container.clientHeight }
+			: this.instance.getDimensions();
+		const scale = calculateSigmaCompatibleFitZoom(
+			this.scene.extent ?? getPlanarGraphExtent(this.graph),
+			viewport,
+		);
+		this.overviewRadius = Math.max(3, pitch * scale * 0.375);
+	}
+
 	private sizeIndex = new SigmaSizeIndex();
 	private readonly dropSize = ({ key }: { key: string }) =>
 		this.sizeIndex.update(key, undefined);
@@ -232,6 +255,7 @@ export class SigmaRenderer {
 		} = options;
 		this.graph = graph;
 		this.scene = createPlanarScene(graph, options.edgeRoutes);
+		this.syncOverviewRadius(container);
 		this.edgeLabelsEnabled = graph.someEdge((_id, edge) => !!edge.label);
 		this.parallelEdgeStyle = options.parallelEdgeStyle ?? 'straight';
 		this.palette = palette;
@@ -303,6 +327,15 @@ export class SigmaRenderer {
 					star: deferredProgram(NodeStarProgram),
 				},
 				nodeReducer: (node, data) => {
+					if (
+						!data.flowTextBox &&
+						!data.isBend &&
+						data.size > this.overviewRadius
+					)
+						data = {
+							...data,
+							size: Math.max(data.size / 2, this.overviewRadius),
+						};
 					this.sizeIndex.update(
 						node,
 						data.isBend || data.flowTextBox ? undefined : data.size,
@@ -418,6 +451,7 @@ export class SigmaRenderer {
 			this.instance,
 			() => this.graph,
 			() => ({
+				flowShortcuts: this.getFlowShortcuts(),
 				activeHoverNodeId: this.graph.getAttribute('traceActive')
 					? undefined
 					: this.getActiveHoverNodeId(),
@@ -626,7 +660,13 @@ export class SigmaRenderer {
 		const hadRoutes = !!this.scene?.extent;
 		this.scene = createPlanarScene(graph, this.pendingRoutes);
 		this.pendingRoutes = undefined;
+		if (this.graph !== graph) this.flowShortcutEdges = undefined;
 		this.graph = graph;
+		if (
+			!options?.preserveViewportScale ||
+			!graph.hasAttribute('flowMinSpacing')
+		)
+			this.syncOverviewRadius();
 		// The incoming frame already redraws the parallel edge layer.
 		if (options?.parallelEdgeStyle)
 			this.parallelEdgeStyle = options.parallelEdgeStyle;
@@ -708,6 +748,7 @@ export class SigmaRenderer {
 		edgeIds: readonly string[];
 	}): void {
 		this.parallelEdgeLayer.refreshRoutingIndex();
+		if (this.flowShortcutEdges) this.hoverRefreshCoordinator.flush();
 		const previous = this.hoveredNeighborhood;
 		this.updateHoveredNeighborhood();
 		this.hoverRefreshCoordinator.synchronize(this.readHoverRefreshState());
@@ -869,6 +910,42 @@ export class SigmaRenderer {
 		this.groupOverlayLayer.setActiveDropGroup(groupId);
 	}
 
+	setFlowShortcutEdges(ids: ReadonlySet<string>): void {
+		const previous = this.flowShortcutEdges;
+		if (previous === ids || (!previous && !ids.size)) return;
+		const edges: string[] = [];
+		const index = this.hoverRefreshIndex.runtimeEdgeIdsByLogicalEdge;
+		for (const id of previous ?? []) {
+			if (!ids.has(id)) edges.push(...(index.get(id) ?? []));
+		}
+		for (const id of ids) {
+			if (!previous?.has(id)) edges.push(...(index.get(id) ?? []));
+		}
+		this.hoverRefreshCoordinator.flush();
+		this.flowShortcutEdges = ids.size ? ids : undefined;
+		this.hoverRefreshCoordinator.synchronize(this.readHoverRefreshState());
+		// A pending bounds or resize refresh has already emptied Sigma's
+		// program indices. Re-evaluate only the changed edges, then let the
+		// next frame index them together with that pending refresh.
+		if (edges.length)
+			this.instance.refresh({
+				partialGraph: { edges },
+				skipIndexation: false,
+				schedule: true,
+			});
+	}
+
+	private getFlowShortcuts() {
+		if (!this.flowShortcutEdges) return undefined;
+		return {
+			ids: this.flowShortcutEdges,
+			hoveredNodeId: this.hoveredNodeId,
+			pinnedNodeId: this.pinnedNodeId,
+			selectedNodeId: this.selectedNodeId,
+			selectedEdgeId: this.selectedEdgeId,
+		};
+	}
+
 	setSelected(nodeId?: string): void {
 		if (this.selectedNodeId === nodeId) {
 			return;
@@ -879,10 +956,18 @@ export class SigmaRenderer {
 			(id): id is string => id !== undefined && this.graph.hasNode(id),
 		);
 		if (nodes.length === 0) return;
-		// Only the old and new selection need their reducer output recomputed.
+		const edges = new Set<string>();
+		if (this.flowShortcutEdges) {
+			for (const id of nodes) {
+				for (const edge of this.hoverRefreshIndex.runtimeEdgeIdsByNode.get(
+					id,
+				) ?? [])
+					edges.add(edge);
+			}
+		}
 		// Size and zIndex change, so retain indexation but defer the render.
 		this.instance.refresh({
-			partialGraph: { nodes, edges: [] },
+			partialGraph: { nodes, edges: [...edges] },
 			skipIndexation: false,
 			schedule: true,
 		});
@@ -1171,6 +1256,10 @@ export class SigmaRenderer {
 		if (this.spacingBoundsHeld) {
 			this.spacingBoundsHeld = false;
 			this.clearHeldBounds();
+			const previous = this.overviewRadius;
+			this.syncOverviewRadius();
+			if (previous !== this.overviewRadius)
+				this.instance.scheduleRefresh();
 		}
 		this.syncFlowTitleReference();
 		const camera = this.instance.getCamera();
@@ -1257,6 +1346,7 @@ export class SigmaRenderer {
 
 	resize(): void {
 		this.instance.resize();
+		if (!this.spacingBoundsHeld) this.syncOverviewRadius();
 		this.syncFlowTitleReference();
 		// Sigma's resize() updates canvas dimensions, which clears the drawing
 		// buffers. scheduleRefresh() coalesces resize events into one frame and
@@ -1325,6 +1415,7 @@ export class SigmaRenderer {
 		const instance = this.instance as
 			Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes> | undefined;
 		return {
+			flowShortcuts: this.getFlowShortcuts(),
 			traceActive: this.graph.getAttribute('traceActive'),
 			localHover: this.hoverMode === 'local',
 			activeHoverNodeId: this.getActiveHoverNodeId(),
@@ -1388,6 +1479,10 @@ export class SigmaRenderer {
 	private readHoverRefreshState(): SigmaHoverRefreshState {
 		return {
 			activeNodeId: this.getActiveHoverNodeId(),
+			shortcutHoverNodeId:
+				this.flowShortcutEdges && this.pinnedNodeId
+					? this.hoveredNodeId
+					: undefined,
 			pinnedNodeId: this.pinnedNodeId,
 			neighborhood: this.hoveredNeighborhood,
 			localHover: this.hoverMode === 'local',

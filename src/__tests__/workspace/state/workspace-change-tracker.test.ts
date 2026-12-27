@@ -15,10 +15,72 @@ import { setCuratedFilesHiddenActionInState } from '@/workspace/actions/curated-
 import { createDefaultMetaGraphDocument } from '@/workspace/meta-graph-model';
 import {
 	setFlowLayerSpacingInState,
+	setFlowSimplifyEdgesInState,
+	setFlowLayoutInState,
 	setFlowLaneSpacingInState,
 } from '@/workspace/state/chart-settings';
 
 describe('workspace change tracker', () => {
+	it('refreshes flow shortcuts as a display setting without a graph or camera reset', () => {
+		const state = flowState();
+		const next = setFlowSimplifyEdgesInState(state, true);
+		const changes = analyzeWorkspaceStateChanges(
+			next,
+			state,
+			createWorkspaceRenderBaseline(state),
+		);
+		expect(changes.flowSimplificationChanged).toBe(true);
+		expect(createWorkspaceRenderPlan(changes)).toMatchObject({
+			syncDisplay: true,
+			rebuild: undefined,
+			runtimeGraphSync: 'none',
+		});
+	});
+	it('keeps the stable flow camera on a single edit and undo, but still fits replacement queries', () => {
+		const base = flowState();
+		const state = setFlowLayoutInState(base, 'stable-layered');
+		const original = base.projection;
+		const extra = {
+			...original.nodes[0]!,
+			id: 'new.md',
+			path: 'new.md',
+			title: 'New',
+		};
+		const added = {
+			...state,
+			projection: { ...original, nodes: [...original.nodes, extra] },
+		};
+		for (const [a, b] of [
+			[state, added],
+			[added, state],
+		] as const) {
+			const result = analyzeWorkspaceStateChanges(
+				b,
+				a,
+				createWorkspaceRenderBaseline(a),
+			);
+			expect(result).toMatchObject({
+				shouldRebuild: true,
+				fitAfterRender: false,
+				preserveViewportScale: true,
+			});
+		}
+		const changed = {
+			...state,
+			projection: { ...original, nodes: [extra], edges: [] },
+		};
+		expect(
+			analyzeWorkspaceStateChanges(
+				changed,
+				state,
+				createWorkspaceRenderBaseline(state),
+			),
+		).toMatchObject({
+			shouldRebuild: true,
+			fitAfterRender: true,
+			preserveViewportScale: false,
+		});
+	});
 	it('applies tracing as a style-only change and restores styles on exit', () => {
 		const state = {
 			...createWorkspaceState(200),
@@ -1043,6 +1105,15 @@ function withTimes(projection: GraphProjection, time: number): GraphProjection {
 			createdTime: time,
 			modifiedTime: time,
 		})),
+	};
+}
+
+function flowState() {
+	const document = createDefaultMetaGraphDocument(200, 1.5);
+	document.charts[0]!.type = 'flow';
+	return {
+		...createWorkspaceState(200, 1.5, document),
+		projection: createTestProjection(),
 	};
 }
 

@@ -103,10 +103,16 @@ export interface RuntimeEdgeAttributes {
 	parallelRouteOwner?: 'layout' | 'canvas';
 }
 
+type RuntimeGraphAttributes = {
+	traceActive?: boolean;
+	mergeReciprocalEdges?: boolean;
+	flowMinSpacing?: number;
+};
+
 export type RuntimeGraph = Graph<
 	RuntimeNodeAttributes,
 	RuntimeEdgeAttributes,
-	{ traceActive?: boolean; mergeReciprocalEdges?: boolean }
+	RuntimeGraphAttributes
 >;
 
 export class GraphologyAdapter {
@@ -173,7 +179,7 @@ export class GraphologyAdapter {
 		const graph = new Graph<
 			RuntimeNodeAttributes,
 			RuntimeEdgeAttributes,
-			{ traceActive?: boolean; mergeReciprocalEdges?: boolean }
+			RuntimeGraphAttributes
 		>({ multi: true, type: 'mixed' });
 		// Only a partially positioned graph needs a neighbor index. Both
 		// initial open and a fully restored chart can avoid that extra pass.

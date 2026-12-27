@@ -12,7 +12,37 @@ import {
 	planarZoomToSizeRatio,
 } from '@/graph/renderers/planar-viewport-scale';
 
+export interface FlowShortcutState {
+	ids: ReadonlySet<string>;
+	hoveredNodeId?: string;
+	pinnedNodeId?: string;
+	selectedNodeId?: string;
+	selectedEdgeId?: string;
+}
+
+export function isHiddenFlowShortcut(
+	state: FlowShortcutState,
+	edgeId: string,
+	source: string,
+	target: string,
+	mergedReverse?: string,
+): boolean {
+	return (
+		state.ids.has(edgeId) &&
+		(!mergedReverse || state.ids.has(mergedReverse)) &&
+		state.selectedEdgeId !== edgeId &&
+		(!mergedReverse || state.selectedEdgeId !== mergedReverse) &&
+		state.hoveredNodeId !== source &&
+		state.hoveredNodeId !== target &&
+		state.pinnedNodeId !== source &&
+		state.pinnedNodeId !== target &&
+		state.selectedNodeId !== source &&
+		state.selectedNodeId !== target
+	);
+}
+
 export interface SigmaHoverState {
+	flowShortcuts?: FlowShortcutState;
 	traceActive?: boolean;
 	localHover?: boolean;
 	activeHoverNodeId?: string;
@@ -111,6 +141,7 @@ export function reduceSigmaEdge(
 	data: RuntimeEdgeAttributes,
 	state: Pick<
 		SigmaHoverState,
+		| 'flowShortcuts'
 		| 'traceActive'
 		| 'activeHoverNodeId'
 		| 'localHover'
@@ -124,7 +155,19 @@ export function reduceSigmaEdge(
 	extremities: readonly [string, string],
 	runtimeEdgeId?: string,
 ): SigmaEdgeDisplayData {
-	if (isCanvasParallelEdge(data, extremities)) {
+	const logicalId = data.logicalEdgeId ?? runtimeEdgeId;
+	if (
+		isCanvasParallelEdge(data, extremities) ||
+		(state.flowShortcuts &&
+			logicalId &&
+			isHiddenFlowShortcut(
+				state.flowShortcuts,
+				logicalId,
+				data.logicalSource ?? extremities[0],
+				data.logicalTarget ?? extremities[1],
+				data.mergedReverse,
+			))
+	) {
 		return {
 			...data,
 			hidden: true,

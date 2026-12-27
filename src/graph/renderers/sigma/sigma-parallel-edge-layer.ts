@@ -1,3 +1,7 @@
+import {
+	isHiddenFlowShortcut,
+	type FlowShortcutState,
+} from './sigma-hover-policy';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import { clipFlowTextBoxRoute } from '@/graph/flow-text-box';
 import { createEdgeLabelDrawer } from './sigma-label-rendering';
@@ -112,6 +116,7 @@ export interface OrderedNativeEdgeSegmentDescriptor extends NativeEdgeSegmentDes
 }
 
 export interface ParallelEdgeLayerState {
+	flowShortcuts?: FlowShortcutState;
 	parallelEdgeStyle?: 'straight' | 'curve';
 	localHover?: boolean;
 	activeHoverNodeId?: string;
@@ -344,6 +349,17 @@ export class SigmaParallelEdgeLayer {
 			return metrics;
 		};
 		for (const visual of visuals) {
+			if (
+				state.flowShortcuts &&
+				isHiddenFlowShortcut(
+					state.flowShortcuts,
+					visual.edgeId,
+					visual.source,
+					visual.target,
+					visual.attributes.mergedReverse,
+				)
+			)
+				continue;
 			const base =
 				visual.kind === 'canvas'
 					? metricsFor(visual.attributes)

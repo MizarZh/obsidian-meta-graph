@@ -102,6 +102,11 @@ describe('Flow ELK transport', () => {
 		prepareOpeningFlow({ ...chart, source: 'curated' });
 		expect(TestTransport.workers).toHaveLength(0);
 		chart.query.showIsolatedNodes = true;
+		prepareOpeningFlow({
+			...chart,
+			layout: { ...chart.layout, flowLayout: 'stable-layered' },
+		});
+		expect(TestTransport.workers).toHaveLength(0);
 		prepareOpeningFlow(chart);
 		prepareOpeningFlow(chart);
 		expect(TestTransport.workers).toHaveLength(1);

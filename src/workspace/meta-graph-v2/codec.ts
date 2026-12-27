@@ -512,6 +512,9 @@ function chartExtensionsToV2(
 	delete namespace.flowTextNodes;
 	if (chart.type === 'flow' && chart.layout.flowTextNodes === true)
 		namespace.flowTextNodes = true;
+	delete namespace.flowSimplifyEdges;
+	if (chart.type === 'flow' && chart.layout.flowSimplifyEdges === true)
+		namespace.flowSimplifyEdges = true;
 	delete namespace.flowLayout;
 	const flowLayout = normalizeFlowLayoutKind(chart.layout.flowLayout);
 	if (chart.type === 'flow' && flowLayout !== 'elk')
@@ -1235,7 +1238,11 @@ function v2ChartToLegacyRecord(
 		layout: {
 			engine: layoutEngineForType(type),
 			flowTextNodes:
-				type === 'flow' && readFlowTextNodes(value.extensions),
+				type === 'flow' &&
+				readFlowFlag(value.extensions, 'flowTextNodes'),
+			flowSimplifyEdges:
+				type === 'flow' &&
+				readFlowFlag(value.extensions, 'flowSimplifyEdges'),
 			flowLayout:
 				type === 'flow' ? readFlowLayout(value.extensions) : undefined,
 			networkLayout:
@@ -1339,10 +1346,13 @@ function readChartParallelEdgeStyle(extensions: unknown): unknown {
 	return isRecord(namespace) ? namespace.parallelEdgeStyle : undefined;
 }
 
-function readFlowTextNodes(extensions: unknown): boolean {
+function readFlowFlag(
+	extensions: unknown,
+	key: 'flowTextNodes' | 'flowSimplifyEdges',
+): boolean {
 	if (!isRecord(extensions)) return false;
 	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) && namespace.flowTextNodes === true;
+	return isRecord(namespace) && namespace[key] === true;
 }
 
 function readFlowLayout(

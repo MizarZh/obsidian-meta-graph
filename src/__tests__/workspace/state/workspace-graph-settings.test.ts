@@ -18,7 +18,7 @@ import {
 import { DEFAULT_GRAPH_FORCE_SETTINGS } from '@/layouts/force-layout';
 
 describe('workspace graph force settings', () => {
-	it.each(['elk-interactive', 'elk-fast'] as const)(
+	it.each(['elk-interactive', 'elk-fast', 'stable-layered'] as const)(
 		'selects %s only for Flow and forces layout',
 		(algorithm) => {
 			const original = createWorkspaceState(200, 2);

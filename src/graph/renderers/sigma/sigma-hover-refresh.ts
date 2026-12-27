@@ -2,6 +2,7 @@ import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 
 export interface SigmaHoverRefreshState {
 	activeNodeId?: string;
+	shortcutHoverNodeId?: string;
 	localHover?: boolean;
 	pinnedNodeId?: string;
 	neighborhood: ReadonlySet<string>;
@@ -132,6 +133,19 @@ export function createSigmaHoverRefreshPlan(
 				next.activeNodeId,
 			);
 		}
+	}
+	// A pin keeps activeNodeId fixed while the pointer visits other endpoints.
+	if (previous.shortcutHoverNodeId !== next.shortcutHoverNodeId) {
+		addIndexedValues(
+			edgeIds,
+			index.runtimeEdgeIdsByNode,
+			previous.shortcutHoverNodeId,
+		);
+		addIndexedValues(
+			edgeIds,
+			index.runtimeEdgeIdsByNode,
+			next.shortcutHoverNodeId,
+		);
 	}
 	if (previous.edgeId !== next.edgeId) {
 		addIndexedValues(

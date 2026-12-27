@@ -1,8 +1,28 @@
-import { getPlanarParallelEdgeStyle } from '@/ui/workspace/graph-settings';
+import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
+import { getFlowShortcutEdges } from '@/layouts/flow-shortcuts';
+import {
+	getPlanarParallelEdgeStyle,
+	isFlowSimplified,
+} from '@/ui/workspace/graph-settings';
 import type { WorkspaceState } from '@/core/types';
 import type { WorkspaceStateChanges } from '@/ui/workspace/change-tracker';
 
-interface DisplayRenderer {
+interface ShortcutRenderer {
+	readonly runtimeGraph?: RuntimeGraph;
+	setFlowShortcutEdges?(ids: ReadonlySet<string>): void;
+}
+
+export function syncFlowShortcutEdges(
+	renderer: ShortcutRenderer | undefined,
+	specs: WorkspaceState['connectionFieldSpecs'] | undefined,
+): void {
+	if (!renderer?.setFlowShortcutEdges || !renderer.runtimeGraph) return;
+	renderer.setFlowShortcutEdges(
+		specs ? getFlowShortcutEdges(renderer.runtimeGraph, specs) : new Set(),
+	);
+}
+
+interface DisplayRenderer extends ShortcutRenderer {
 	setParallelEdgeStyle?(value: 'straight' | 'curve'): void;
 	setFadeDistance(value: number): void;
 	setLabelSize(value: number): void;
@@ -41,6 +61,11 @@ export function syncRendererDisplaySettings(
 ): void {
 	// A replacement applies its own routing style in setGraph. Keep the
 	// visible chart intact while the next layout is being calculated.
+	if (changes.flowSimplificationChanged && !changes.shouldRebuild)
+		syncFlowShortcutEdges(
+			renderer,
+			isFlowSimplified(state) ? state.connectionFieldSpecs : undefined,
+		);
 	if (changes.parallelEdgeStyleChanged && !changes.shouldRebuild)
 		renderer?.setParallelEdgeStyle?.(getPlanarParallelEdgeStyle(state));
 	if (changes.fadeDistanceChanged) {

@@ -47,6 +47,10 @@ export function normalizeLayout(
 		(record.flowTextNodes ?? fallback.flowTextNodes) === true
 			? { flowTextNodes: true }
 			: {}),
+		...(type === 'flow' &&
+		(record.flowSimplifyEdges ?? fallback.flowSimplifyEdges) === true
+			? { flowSimplifyEdges: true }
+			: {}),
 		...(type === 'flow' && flowLayout !== 'elk' ? { flowLayout } : {}),
 		...(type === 'graph' &&
 		(record.networkLayout ?? fallback.networkLayout) === 'multilevel-stress'

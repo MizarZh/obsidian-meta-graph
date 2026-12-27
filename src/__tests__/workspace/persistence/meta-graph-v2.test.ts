@@ -11,7 +11,10 @@ import {
 	createDefaultMetaGraphDocument,
 } from '@/workspace/meta-graph-model';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
+import { isFlowSimplified } from '@/ui/workspace/graph-settings';
 import {
+	setFlowLayoutInState,
+	setFlowSimplifyEdgesInState,
 	setAvoidLabelOverlapInState,
 	setLabelMaxWidthInState,
 } from '@/workspace/state/chart-settings';
@@ -68,7 +71,51 @@ describe('Meta Graph v2 persistence', () => {
 				.charts[0]!.layout.edgeStyle,
 		).toBe('spline');
 	});
-	it.each(['elk-interactive', 'elk-fast'] as const)(
+	it('keeps simplified links opt-in per Flow chart across layout changes', () => {
+		const document = createDefaultMetaGraphDocument(200, 1.5);
+		const graph = createWorkspaceState(200, 1.5, document);
+		expect(setFlowSimplifyEdgesInState(graph, true)).toBe(graph);
+		document.charts[0]!.type = 'flow';
+		const initial = createWorkspaceState(200, 1.5, document);
+		initial.projection = { nodes: [], edges: [], rootIds: new Set() };
+		expect(isFlowSimplified(initial)).toBe(false);
+		const enabled = setFlowSimplifyEdgesInState(initial, true);
+		expect(enabled.projection).toBe(initial.projection);
+		expect(enabled.layoutRevision).toBe(initial.layoutRevision);
+		expect(setFlowSimplifyEdgesInState(enabled, true)).toBe(enabled);
+		const stable = setFlowLayoutInState(enabled, 'stable-layered');
+		const saved = serializeWorkspaceStateV2(
+			stable,
+			createPersistenceContextFromV1(document),
+		);
+		expect(saved.charts[0]?.extensions?.['meta-graph']).toMatchObject({
+			flowSimplifyEdges: true,
+			flowLayout: 'stable-layered',
+		});
+		expect(
+			saved.charts[1]?.extensions?.['meta-graph'] ?? {},
+		).not.toHaveProperty('flowSimplifyEdges');
+		const parsed = parsePersistedMetaGraphDocumentV2(saved, 200, 1.5);
+		const restored = createWorkspaceState(200, 1.5, parsed.document);
+		expect(isFlowSimplified(setFlowLayoutInState(restored, 'elk'))).toBe(
+			true,
+		);
+		const disabled = serializeWorkspaceStateV2(
+			setFlowSimplifyEdgesInState(restored, false),
+			parsed.persistence,
+		);
+		expect(
+			disabled.charts[0]?.extensions?.['meta-graph'],
+		).not.toHaveProperty('flowSimplifyEdges');
+		saved.charts[0]!.extensions = {
+			'meta-graph': { flowSimplifyEdges: 'true' },
+		};
+		expect(
+			parsePersistedMetaGraphDocumentV2(saved, 200, 1.5).document
+				.charts[0]?.layout.flowSimplifyEdges,
+		).not.toBe(true);
+	});
+	it.each(['elk-interactive', 'elk-fast', 'stable-layered'] as const)(
 		'persists %s only in Flow extensions and defaults unknown algorithms',
 		(algorithm) => {
 			const document = createDefaultMetaGraphDocument(200, 1.5);

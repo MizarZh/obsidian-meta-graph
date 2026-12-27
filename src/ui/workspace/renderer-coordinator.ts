@@ -13,7 +13,11 @@ import {
 	syncWorkspaceRenderBaselineStyles,
 	type WorkspaceRenderBaseline,
 } from '@/ui/workspace/change-tracker';
-import { syncRendererDisplaySettings } from '@/ui/workspace/renderer-display-sync';
+import { isFlowSimplified } from '@/ui/workspace/graph-settings';
+import {
+	syncRendererDisplaySettings,
+	syncFlowShortcutEdges,
+} from '@/ui/workspace/renderer-display-sync';
 import type { WorkspaceRendererLifecycle } from '@/ui/workspace/renderer-lifecycle';
 import {
 	createWorkspaceRenderPlan,
@@ -45,6 +49,7 @@ export interface WorkspaceRenderCoordinatorOptions {
 
 export class WorkspaceRenderCoordinator {
 	private baseline: WorkspaceRenderBaseline = {};
+	private shortcutFields?: WorkspaceState['connectionFieldSpecs'];
 	private visibilityPaintFrame: number | undefined;
 	private visibilityApplyFrame: number | undefined;
 	private pendingVisibilityRenderer: GraphRenderer | undefined;
@@ -57,6 +62,9 @@ export class WorkspaceRenderCoordinator {
 		nextState: WorkspaceState,
 		previousState: WorkspaceState,
 	): WorkspaceRenderPlan {
+		this.shortcutFields = isFlowSimplified(nextState)
+			? nextState.connectionFieldSpecs
+			: undefined;
 		const changes = analyzeWorkspaceStateChanges(
 			nextState,
 			previousState,
@@ -107,6 +115,9 @@ export class WorkspaceRenderCoordinator {
 					nextState,
 					readGraphPalette(canvas),
 				);
+				// A hidden edge may have been the only alternate path.
+				if (this.shortcutFields)
+					syncFlowShortcutEdges(renderer, this.shortcutFields);
 				refreshRendererGraphStyles(
 					renderer,
 					plan.syncGroupsBeforeRuntime ||
@@ -231,6 +242,8 @@ export class WorkspaceRenderCoordinator {
 			changedNodeIds,
 		);
 		if (changes.nodeIds.length > 0 || changes.edgeIds.length > 0) {
+			if (this.shortcutFields)
+				syncFlowShortcutEdges(renderer, this.shortcutFields);
 			refreshRendererGraphVisibility(renderer, changes);
 		}
 		this.options.recordPerformance?.(

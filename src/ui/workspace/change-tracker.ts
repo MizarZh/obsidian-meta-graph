@@ -1,5 +1,7 @@
 import {
 	getPlanarParallelEdgeStyle,
+	getFlowLayout,
+	isFlowSimplified,
 	hasFlowTextNodes,
 } from '@/ui/workspace/graph-settings';
 import { getActiveChartStyle } from '@/workspace/state/chart-selectors';
@@ -60,6 +62,7 @@ export interface WorkspaceStateChanges {
 	labelDensityChanged: boolean;
 	cubeFaceOpacityChanged: boolean;
 	parallelEdgeStyleChanged?: boolean;
+	flowSimplificationChanged?: boolean;
 	cubeSizeChanged: boolean;
 	cubeFreeCameraChanged: boolean;
 	forceLabelsChanged: boolean;
@@ -203,19 +206,34 @@ export function analyzeWorkspaceStateChanges(
 				baseline.grouping,
 			));
 
-	const preserveViewportScale =
-		nextState.mode === 'flow' &&
+	// Keep the same graph-to-screen transform for an incremental edit, including
+	// undo. Switching charts, changing rules or replacing a query can still fit.
+	const stableEdit =
+		projectionChanged &&
+		getFlowLayout(nextState) === 'stable-layered' &&
 		!activeChartChanged &&
 		!modeChanged &&
 		!rendererChanged &&
 		!chartSourceChanged &&
-		!projectionChanged &&
+		!layoutRevisionChanged &&
 		!flowStyleChanged &&
 		!flowDirectionChanged &&
-		!nodeSortChanged &&
-		(baselineValueChanged(nextState, baseline, 'flowLayerSpacing') ||
-			baselineValueChanged(nextState, baseline, 'flowLaneSpacing')) &&
-		!groupingChanged;
+		!groupingChanged &&
+		isSingleFlowEdit(baseline.projection, nextState.projection);
+	const preserveViewportScale =
+		stableEdit ||
+		(nextState.mode === 'flow' &&
+			!activeChartChanged &&
+			!modeChanged &&
+			!rendererChanged &&
+			!chartSourceChanged &&
+			!projectionChanged &&
+			!flowStyleChanged &&
+			!flowDirectionChanged &&
+			!nodeSortChanged &&
+			(baselineValueChanged(nextState, baseline, 'flowLayerSpacing') ||
+				baselineValueChanged(nextState, baseline, 'flowLaneSpacing')) &&
+			!groupingChanged);
 
 	return {
 		preserveViewportScale,
@@ -300,6 +318,11 @@ export function analyzeWorkspaceStateChanges(
 		),
 		cubeFaceOpacityChanged:
 			nextState.cubeFaceOpacity !== currentState.cubeFaceOpacity,
+		flowSimplificationChanged:
+			isFlowSimplified(nextState) !== isFlowSimplified(currentState) ||
+			(isFlowSimplified(nextState) &&
+				nextState.connectionFieldSpecs !==
+					currentState.connectionFieldSpecs),
 		parallelEdgeStyleChanged:
 			getPlanarParallelEdgeStyle(nextState) !==
 			getPlanarParallelEdgeStyle(currentState),
@@ -346,12 +369,14 @@ export function analyzeWorkspaceStateChanges(
 			),
 		fitAfterRender:
 			flowTextNodesChanged ||
-			(projectionGroupsChanged && nextState.mode !== 'cube') ||
+			(projectionGroupsChanged &&
+				nextState.mode !== 'cube' &&
+				!stableEdit) ||
 			activeChartChanged ||
 			modeChanged ||
 			rendererChanged ||
 			chartSourceChanged ||
-			(projectionChanged && nextState.mode !== 'cube') ||
+			(projectionChanged && nextState.mode !== 'cube' && !stableEdit) ||
 			flowStyleChanged ||
 			flowDirectionChanged ||
 			arcDirectionChanged ||
@@ -370,6 +395,20 @@ export function analyzeWorkspaceStateChanges(
 			layoutRevisionChanged ||
 			chartSourceChanged,
 	};
+}
+
+function isSingleFlowEdit(
+	previous?: GraphProjection,
+	next?: GraphProjection,
+): boolean {
+	if (!previous?.nodes.length || !next?.nodes.length) return false;
+	const [larger, smaller] =
+		previous.nodes.length >= next.nodes.length
+			? [previous.nodes, next.nodes]
+			: [next.nodes, previous.nodes];
+	if (larger.length - smaller.length > 1) return false;
+	const ids = new Set(larger.map((node) => node.id));
+	return smaller.every((node) => ids.has(node.id));
 }
 
 function hasSameProjectionTopologyReferences(

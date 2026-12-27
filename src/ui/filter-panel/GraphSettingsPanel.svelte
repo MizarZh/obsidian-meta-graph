@@ -37,7 +37,9 @@
 		cubeSize,
 		cubeFreeCamera,
 		flowTextNodes,
+		flowSimplifyEdges,
 		onFlowTextNodes,
+		onFlowSimplifyEdges,
 		flowLayout,
 		onFlowLayout,
 		networkLayout,
@@ -99,7 +101,9 @@
 		cubeSize: number;
 		cubeFreeCamera: boolean;
 		flowTextNodes: boolean;
+		flowSimplifyEdges: boolean;
 		onFlowTextNodes: (value: boolean) => void;
+		onFlowSimplifyEdges: (value: boolean) => void;
 		flowLayout: import('@/core/types').FlowLayoutKind;
 		onFlowLayout: (value: import('@/core/types').FlowLayoutKind) => void;
 		networkLayout: import('@/core/types').NetworkLayoutKind;
@@ -446,17 +450,20 @@
 				value={flowLayout}
 				options={[
 					{ value: 'elk', label: 'ELK' },
+					{ value: 'stable-layered', label: 'Stable layered' },
 					{ value: 'elk-fast', label: 'ELK fast' },
 					{
 						value: 'elk-interactive',
 						label: 'ELK fully interactive',
 					},
 				]}
-				description={flowLayout === 'elk-fast'
-					? 'Faster layout may introduce more edge crossings.'
-					: flowLayout === 'elk-interactive'
-						? 'Experimental. Reuse earlier layouts in this session.'
-						: ''}
+				description={flowLayout === 'stable-layered'
+					? 'Keep existing branches steady. Prerequisites come first. Use relation rules to override the order.'
+					: flowLayout === 'elk-fast'
+						? 'Faster layout may introduce more edge crossings.'
+						: flowLayout === 'elk-interactive'
+							? 'Experimental. Reuse earlier layouts in this session.'
+							: ''}
 				onChange={(value) =>
 					onFlowLayout(normalizeFlowLayoutKind(value))}
 			/>
@@ -471,6 +478,12 @@
 				value={flowTextNodes}
 				description="Show each title in a box. Switch off to restore node shapes."
 				onChange={onFlowTextNodes}
+			/>
+			<ToggleSetting
+				label="Simplify links"
+				value={flowSimplifyEdges}
+				description="Hide shortcuts along the same relation. Hover over a node to see all its direct links."
+				onChange={onFlowSimplifyEdges}
 			/>
 			<SliderSetting
 				label="Layer spacing"

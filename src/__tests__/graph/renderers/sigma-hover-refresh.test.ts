@@ -55,6 +55,19 @@ describe('Sigma hover refresh planning', () => {
 		}
 	});
 
+	it('refreshes shortcut segments under a stationary pin when the pointer moves', () => {
+		const graph = createGraph();
+		const pinned = { ...hoverState('c', ['b', 'c']), pinnedNodeId: 'c' };
+		const plan = createSigmaHoverRefreshPlan(
+			graph,
+			createSigmaHoverRefreshIndex(graph),
+			{ ...pinned, shortcutHoverNodeId: 'a' },
+			{ ...pinned, shortcutHoverNodeId: 'd' },
+		);
+		expect(plan.nodeIds).toEqual([]);
+		expect(new Set(plan.edgeIds)).toEqual(new Set(['ab-1', 'ab-2', 'de']));
+	});
+
 	it('refreshes every runtime segment of changed logical edges', () => {
 		const graph = createGraph();
 		const index = createSigmaHoverRefreshIndex(graph);

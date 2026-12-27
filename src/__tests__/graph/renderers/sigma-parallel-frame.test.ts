@@ -7,7 +7,15 @@ vi.mock('sigma', () => ({ default: class {} }));
 it('shares frame metrics while preserving focus shields, picking order and zoom', () => {
 	let zoom = 1;
 	const ids = ['selected', 'hovered', 'plain', 'other'];
-	const state = { selectedEdgeId: 'selected', hoveredEdgeId: 'hovered' };
+	const state = {
+		flowShortcuts: {
+			ids: new Set<string>(),
+			selectedEdgeId: 'selected',
+			hoveredNodeId: '',
+		},
+		selectedEdgeId: 'selected',
+		hoveredEdgeId: 'hovered',
+	};
 	const graph = {
 		getEdgeAttribute: () => false,
 		hasEdge: () => true,
@@ -71,4 +79,14 @@ it('shares frame metrics while preserving focus shields, picking order and zoom'
 	zoom = 2;
 	layer.update();
 	expect(metrics.slice(4).map((m) => m.lineWidth)).toEqual([8, 8, 10, 10]);
+
+	state.flowShortcuts.ids = new Set(ids);
+	picks.length = calls.length = 0;
+	layer.update();
+	expect(picks).toEqual(['selected']);
+	expect(calls).toEqual(['shield selected', 'selected']);
+	state.flowShortcuts.hoveredNodeId = 'b';
+	picks.length = 0;
+	layer.update();
+	expect(picks).toEqual(['plain', 'other', 'hovered', 'selected']);
 });

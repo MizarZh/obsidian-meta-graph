@@ -1,4 +1,4 @@
-import { hasFlowTextNodes } from '@/ui/workspace/graph-settings';
+import { syncFlowShortcutEdges } from '@/ui/workspace/renderer-display-sync';
 import { prepareLargeFlowWorker } from '@/layouts/elk-runtime';
 import {
 	createFlowNodeFootprints,
@@ -41,6 +41,8 @@ import { createChartGroupByNode } from '@/query/group-ownership';
 import {
 	getNetworkLayout,
 	getFlowLayout,
+	hasFlowTextNodes,
+	isFlowSimplified,
 	getPlanarParallelEdgeStyle,
 	isStableNetworkEnabled,
 	getWorkspaceGraphForceSettings,
@@ -343,7 +345,11 @@ export class WorkspaceRendererLifecycle {
 			this.setDebugState(() => ({ status: 'idle' }));
 			return;
 		}
-		if (!this.currentRenderer && initialState.mode === 'flow') {
+		if (
+			!this.currentRenderer &&
+			initialState.mode === 'flow' &&
+			getFlowLayout(initialState) !== 'stable-layered'
+		) {
 			prepareLargeFlowWorker(
 				initialState.projection.nodes.length,
 				initialState.projection.edges.length,
@@ -471,7 +477,10 @@ export class WorkspaceRendererLifecycle {
 		const flowLayout = getFlowLayout(state);
 		if (
 			state.mode === 'flow' &&
-			(forceLayout || !positions.size || flowLayout === 'elk-interactive')
+			(forceLayout ||
+				!positions.size ||
+				flowLayout === 'elk-interactive' ||
+				flowLayout === 'stable-layered')
 		) {
 			const context = canvas.ownerDocument
 				.createElement('canvas')
@@ -637,6 +646,8 @@ export class WorkspaceRendererLifecycle {
 					: state.manualLayout,
 			);
 			if (isPlanarRenderer(this.currentRenderer)) {
+				if (this.currentChartId !== state.activeChartId)
+					this.currentRenderer.clearPinnedHover();
 				this.currentRenderer.setLayoutEdgeRoutes?.(
 					layoutSnapshot.edgeRoutes,
 				);
@@ -689,19 +700,25 @@ export class WorkspaceRendererLifecycle {
 					);
 			}
 		}
+		const displayState = this.options.readState();
+		if (isFlowSimplified(displayState))
+			syncFlowShortcutEdges(
+				this.currentRenderer,
+				displayState.connectionFieldSpecs,
+			);
 		if (firstRender) this.currentRenderer.resize();
 		this.options.syncRendererGroups();
 		this.bindZoomLevel(this.currentRenderer);
 		this.setSelection(
-			state.selectedNodeId,
-			state.selectedEdgeId,
-			state.selectedGroupId,
+			displayState.selectedNodeId,
+			displayState.selectedEdgeId,
+			displayState.selectedGroupId,
 		);
-		this.currentRenderer.setHovered(this.readHoveredNodeId(state));
+		this.currentRenderer.setHovered(this.readHoveredNodeId(displayState));
 		if (
 			firstRender ||
 			fitAfterRender ||
-			(forceLayout && hasFlowTextNodes(state))
+			(forceLayout && !preserveViewportScale && hasFlowTextNodes(state))
 		) {
 			if (
 				isPlanarRenderer(this.currentRenderer) &&

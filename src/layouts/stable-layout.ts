@@ -32,6 +32,8 @@ import {
 	ForceAtlasLayout,
 	type GraphForceSettings,
 } from '@/layouts/force-layout';
+import { createStableFlowGrid } from '@/layouts/stable-flow-grid';
+import { routeStableFlow } from '@/layouts/stable-flow-routes';
 import { placeNewFlowNodes } from '@/layouts/flow-insertion';
 import type { FlowNodeFootprint } from '@/layouts/flow-node-footprints';
 import {
@@ -153,7 +155,8 @@ function chartLayoutInputs(
 	const flow = options.mode === 'flow';
 	if (
 		flow
-			? options.flowLayout === 'elk-interactive'
+			? options.flowLayout === 'elk-interactive' ||
+				options.flowLayout === 'stable-layered'
 			: options.mode !== 'graph' ||
 				options.stableLayout ||
 				options.networkLayout === 'multilevel-stress'
@@ -349,7 +352,9 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 	} = context;
 	const flowEdgesChanged = !setsEqual(currentEdgeIds, snapshot.edgeIds);
 	const interactive = options.flowLayout === 'elk-interactive';
-	const needsFlowLayout = options.forceLayout || firstLayout || interactive;
+	const stable = options.flowLayout === 'stable-layered';
+	const needsFlowLayout =
+		!stable && (options.forceLayout || firstLayout || interactive);
 
 	if (needsFlowLayout) {
 		const layout = new ElkFlowLayout(
@@ -406,11 +411,37 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 		}
 	} else {
 		snapshot.flowInteractiveHistory = undefined;
-		placeNewFlowNodes(graph, snapshot.positions, newNodeIds, {
-			flowDirection: options.flowDirection,
-			flowLayerSpacing: options.flowLayerSpacing,
-			flowLaneSpacing: options.flowLaneSpacing,
-		});
+		if (stable) {
+			// The result must not depend on which note arrived last, or on a
+			// previous ELK layout/drag left in this view's snapshot.
+			const grid = createStableFlowGrid(graph, options);
+			if (Number.isFinite(grid.minSpacing))
+				graph.setAttribute('flowMinSpacing', grid.minSpacing);
+			for (const cell of grid.cells.values()) {
+				graph.mergeNodeAttributes(
+					cell.id,
+					grid.point(cell.primary, cell.cross),
+				);
+			}
+			snapshot.flowRelationConflictCount = grid.conflictCount;
+			snapshot.groupGeometries = grid.groups;
+			snapshot.orthogonalRoutes =
+				options.flowEdgeStyle === 'straight'
+					? createOrthogonalRouteMap()
+					: routeStableFlow(
+							graph,
+							grid,
+							options.flowEdgeStyle === 'spline',
+						);
+			snapshot.positions.clear();
+			snapshot.edgeIds = currentEdgeIds;
+		} else {
+			placeNewFlowNodes(graph, snapshot.positions, newNodeIds, {
+				flowDirection: options.flowDirection,
+				flowLayerSpacing: options.flowLayerSpacing,
+				flowLaneSpacing: options.flowLaneSpacing,
+			});
+		}
 		if (options.flowEdgeStyle === 'orthogonal') {
 			snapshot.edgeRoutes = applyOrthogonalFlowEdges(
 				graph,
@@ -431,7 +462,7 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 				options.flowDirection,
 			);
 		} else if (options.flowEdgeStyle === 'bundled') {
-			if (flowEdgesChanged) {
+			if (stable || flowEdgesChanged) {
 				snapshot.orthogonalRoutes = createBundledFlowRoutes(
 					graph,
 					snapshot.orthogonalRoutes,
@@ -445,6 +476,7 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 				options.flowDirection,
 			);
 		}
+		if (stable) return;
 		const previousGroups = new Map(
 			snapshot.groupGeometries.map((item) => [item.groupId, item]),
 		);

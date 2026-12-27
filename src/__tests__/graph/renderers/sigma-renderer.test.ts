@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSigmaHoverRefreshIndex } from '@/graph/renderers/sigma/sigma-hover-refresh';
+import {
+	reduceSigmaEdge,
+	type FlowShortcutState,
+} from '@/graph/renderers/sigma/sigma-hover-policy';
+import type { GraphPalette } from '@/graph/styles/graph-styles';
 import Graphology from 'graphology';
-import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
+import type {
+	RuntimeGraph,
+	RuntimeEdgeAttributes,
+} from '@/graph/model/graphology-adapter';
 import { calculateLabelOpacity } from '@/graph/renderers/sigma/label-opacity';
 import type { SigmaRenderer as SigmaRendererType } from '@/graph/renderers/sigma/sigma-renderer';
 
@@ -209,6 +218,73 @@ describe('SigmaRenderer refresh', () => {
 		expect(bounds).toEqual(reference);
 		renderer.fit();
 		expect(bounds).toBeNull();
+	});
+
+	it('filters logical shortcuts across bends without modifying graph visibility', async () => {
+		const { SigmaRenderer } =
+			await import('@/graph/renderers/sigma/sigma-renderer');
+		const graph: RuntimeGraph = new Graphology();
+		for (const node of ['a', 'bend', 'b']) graph.addNode(node);
+		const attrs: RuntimeEdgeAttributes = {
+			relation: 'leads-to',
+			type: 'arrow',
+			hidden: false,
+			forceLabel: true,
+			lineStyle: 'solid',
+			logicalSource: 'a',
+			logicalTarget: 'b',
+			logicalEdgeId: 'ab',
+			label: 'link',
+			size: 1,
+			color: '#123456',
+		};
+		graph.addEdgeWithKey('first', 'a', 'bend', attrs);
+		graph.addEdgeWithKey('last', 'bend', 'b', attrs);
+		const refresh = vi.fn();
+		const renderer = Object.assign(Object.create(SigmaRenderer.prototype), {
+			graph,
+			hoverRefreshIndex: createSigmaHoverRefreshIndex(graph),
+			hoverRefreshCoordinator: { flush: vi.fn(), synchronize: vi.fn() },
+			instance: { refresh },
+		}) as SigmaRendererType;
+		renderer.setFlowShortcutEdges(new Set(['ab']));
+		expect(refresh).toHaveBeenCalledWith({
+			partialGraph: { edges: ['first', 'last'] },
+			skipIndexation: false,
+			schedule: true,
+		});
+		renderer.setFlowShortcutEdges(new Set(['ab']));
+		expect(refresh).toHaveBeenCalledOnce();
+		renderer.setSelected('a');
+		expect(refresh).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				partialGraph: { nodes: ['a'], edges: ['first', 'last'] },
+			}),
+		);
+		renderer.setFlowShortcutEdges(new Set());
+		expect(refresh).toHaveBeenCalledTimes(3);
+		for (const id of graph.edges()) {
+			const data = graph.getEdgeAttributes(id);
+			const ids = new Set(['ab']);
+			const render = (focus: Omit<FlowShortcutState, 'ids'>) =>
+				reduceSigmaEdge(
+					data,
+					{ flowShortcuts: { ids, ...focus } },
+					{} as GraphPalette,
+					graph.extremities(id),
+					id,
+				);
+			expect(render({})).toMatchObject({ hidden: true, label: null });
+			for (const focus of [
+				{ hoveredNodeId: 'b' },
+				{ pinnedNodeId: 'a' },
+				{ selectedNodeId: 'b' },
+				{ selectedEdgeId: 'ab' },
+			] as const) {
+				expect(render(focus).hidden).toBeFalsy();
+			}
+			expect(data.hidden).toBe(false);
+		}
 	});
 
 	it('refreshes only changed selections and schedules rendering before focus', async () => {

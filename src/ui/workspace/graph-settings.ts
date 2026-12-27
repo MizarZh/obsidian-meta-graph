@@ -38,6 +38,14 @@ export function hasFlowTextNodes(state: WorkspaceState): boolean {
 	);
 }
 
+export function isFlowSimplified(state: WorkspaceState): boolean {
+	return (
+		state.mode === 'flow' &&
+		state.charts.find((chart) => chart.id === state.activeChartId)?.layout
+			.flowSimplifyEdges === true
+	);
+}
+
 export function getFlowLayout(
 	state: WorkspaceState,
 ): import('@/core/types').FlowLayoutKind {

@@ -71,6 +71,8 @@ const PANEL_DISPLAY = [
 ] as const;
 const LAYOUT_KEYS = [
 	'flowTextNodes',
+	'flowLayout',
+	'flowSimplifyEdges',
 	'engine',
 	'spacing',
 	'centerForce',

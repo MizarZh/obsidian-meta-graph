@@ -29,7 +29,13 @@ function needsWorker(nodes: number, edges: number, compound: boolean): boolean {
  * After idle teardown a cache hit must not bring the worker back to life.
  */
 export function prepareOpeningFlow(chart?: MetaGraphChart): void {
-	if (chart?.type !== 'flow' || active || solves.hasResults) return;
+	if (
+		chart?.type !== 'flow' ||
+		chart.layout?.flowLayout === 'stable-layered' ||
+		active ||
+		solves.hasResults
+	)
+		return;
 	const { query } = chart;
 	const estimate =
 		chart.source === 'curated'
