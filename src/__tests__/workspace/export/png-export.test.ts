@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { setSigmaExportResolution } from '@/graph/renderers/sigma/sigma-export-resolution';
 import type { App } from 'obsidian';
 import { pngFilename, savePng } from '@/workspace/export/export-file';
 import {
@@ -11,6 +12,26 @@ import { resolveThreeLabelStyle } from '@/graph/renderers/renderer-label-style';
 import type { GraphPalette } from '@/graph/styles/graph-styles';
 
 describe('PNG export safety', () => {
+	it.each([true, false])(
+		'flushes pending route normalization once before measuring a PNG (custom bounds %s)',
+		(custom) => {
+			const calls: string[] = [];
+			const sigma = {
+				getCustomBBox: () =>
+					custom ? { x: [0, 10], y: [-25, 10] } : null,
+				refresh: () => calls.push('normalize'),
+				resize: () => calls.push('resize'),
+				getDimensions: () => ({ width: 956, height: 537 }),
+				getCanvases: () => ({}),
+			} as unknown as Parameters<typeof setSigmaExportResolution>[0];
+			setSigmaExportResolution(sigma, 2);
+			setSigmaExportResolution(sigma, 2);
+			expect(calls).toEqual(
+				custom ? ['normalize', 'resize'] : ['resize'],
+			);
+		},
+	);
+
 	it.each(['rgb(255, 255, 255)', 'rgb(32, 32, 32)'])(
 		'preserves source label colors and background opacity on transparent export surfaces: %s',
 		(background) => {

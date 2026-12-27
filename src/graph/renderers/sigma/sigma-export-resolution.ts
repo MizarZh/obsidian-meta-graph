@@ -16,6 +16,9 @@ export function setSigmaExportResolution(
 	ratio: number,
 ): void {
 	if (configured.has(sigma)) return;
+	// Sigma defers normalization when layout routes or group titles extend
+	// the node bounds. Flush it before the export camera measures its scale.
+	if (sigma.getCustomBBox()) sigma.refresh();
 	configured.add(sigma);
 	const internals = sigma as unknown as {
 		pixelRatio: number;
