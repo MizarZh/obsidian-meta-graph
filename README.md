@@ -660,7 +660,7 @@ continuous path. Direct links receive a small deterministic bow so parallel
 links remain easier to distinguish.
 All relationships between the same pair of notes also receive deterministic
 parallel lanes. Sigma keeps rendering ordinary single edges with its native
-programs, while a DPR-aware Canvas overlay renders only multi-edge pairs with
+programs. A Canvas overlay renders multi-edge pairs with
 compact screen-pixel routes, rounded joins, arrows, patterns, labels, and edge
 hit testing. Off-screen routes are culled and route geometry is cached. Lane
 metadata remains runtime-only, so frontmatter and the semantic projection are
@@ -674,12 +674,17 @@ When **Orthogonal** or **Bundled** is selected, **Corner radius** controls how
 much each right-angle turn is softened. A value of `0` keeps sharp corners;
 larger values add a short curve approximation without changing ELK's
 layer-aware routing or bundled corridors.
-Bundled routing shares clear channels only for same-source fan-out or same-target
-fan-in edges, then fans each edge out near its source or target. Unrelated
-many-to-many crossings stay on separate orthogonal routes, and separate bundles
-reserve different corridors. This can reduce repeated long routes in dense charts
-while keeping each connection traceable. Labels remain attached to each edge's
-target branch.
+
+**Stable layered** routes longer links through spaces between rows and spreads
+nearby turns apart. **Bundled** can share a longer stretch across layers when
+links have the same source or destination, relation, field and style. Links
+keep their original path when a shared stretch would run through a note.
+Each relationship remains selectable.
+
+On screen, a small gap marks where two unrelated solid lines cross. Follow the
+continuous line in the flow direction. The other line continues on the far side
+of the gap. Gaps appear once the view settles and stay clear of close turns and
+junctions. Zoom in to separate dense crossings.
 
 Flowchart keeps normal ELK node sizes, with modest group padding and a 40-unit title
 band (80 for circles). Short group titles reserve their measured nominal width;
