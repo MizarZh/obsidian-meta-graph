@@ -11,10 +11,16 @@ All notable changes to Meta Graph are documented here.
 
 ### Development
 
+- Run `pnpm test:gpu` on Linux for hardware-backed Sigma motion and wheel regression checks with 1,000 and 5,000 notes.
+
 - Run Linux UI tests on a private Wayland display to keep test windows and dialogs off the active desktop.
 - Support working outside the vault and syncing the three runtime files to a configured development vault.
 
 ### Changed
+
+- Find query limits in Filters, link visibility in Links, and node badges in Notes. Showing or moving a visible panel activates its tab. Click an active tab to collapse its group.
+- Focused notes keep their labels when zooming out in Sigma.
+- Stable layered Flowcharts leave less empty space between sparse branches from different folders.
 
 - Sigma applies wheel zoom in the next drawing frame to reduce input delay.
 

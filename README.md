@@ -205,7 +205,7 @@ By default, `next`, `related` and `up` are drawn without setting a layer.
 Other directed fields follow the link direction. Use **Layout -> Links ->
 Relation placement** to override a field. Cyclic dependencies share a layer.
 Explicit groups occupy separate bands in chart order. Without groups, related
-folders help position starting notes. Dense layers use smaller dots at fit zoom
+folders help position starting notes. Sparse layers limit empty lanes so a few notes from different folders stay close together. Dense layers use smaller dots at fit zoom
 without changing your style settings. The same note IDs, sizes, relationships,
 group assignments and layout settings give the same positions
 after a refresh or reopen. Renaming or moving a file changes its ID.
@@ -737,6 +737,18 @@ positions and badge placement at three zoom levels, and clicks both directions
 in Sigma. Screenshots and measurements go to `reports/parallel-edges/`.
 This check runs the renderers outside Obsidian.
 
+On Linux, run `pnpm test:gpu` with Chromium and the private Wayland display
+dependencies below. The test rejects software rendering. It measures a fixed
+Network and a Stable layered Flowchart with 1,000 and 5,000 synthetic notes.
+Each run saves raw timings, screenshots and environment details in a new
+`reports/gpu/run-*` directory. Use `pnpm test:gpu reports/gpu/run-XYZ/results.json`
+with a previous run on the same GPU and browser for a regression check.
+The check flags a median motion or wheel response above 1.3 times the
+reference plus 5 ms. Repeat flagged runs under similar system load.
+Startup, layout and P95 are reported separately. The first scene includes
+WebGL startup. Wheel response ends when Sigma submits the draw.
+These measurements exclude vault indexing and live force simulation.
+
 For Obsidian CDP tests on Linux, run the test command under
 `bash scripts/ui/with-virtual-display.sh COMMAND [ARG...]`. It starts a private
 Wayland display and D-Bus session, keeping test windows and dialogs off the
@@ -817,6 +829,12 @@ Choose **All relationship fields** or **Selected fields** to trace metadata rela
 
 Tracing uses the current visible graph and does not expand filters. Nodes and links within the trace retain their original colors and styles; only elements outside the trace fade temporarily. While a trace result is active, Local hover and pinned-neighborhood focus cannot change that range. Individual nodes and links remain selectable; clearing Trace restores Local focus. Layout positions and saved styles remain intact. Clear the start node or press **Esc** outside graph picking to restore the normal appearance. Switching charts, refreshing the projection, or previewing the timeline clears the trace.
 
+### Finding view settings
+
+- **Filters** controls **Max nodes** and **Show isolated nodes** for query views.
+- **Links** controls whether plain links and unresolved links are visible.
+- **Notes** contains badge and node appearance settings. Zooming out fades ordinary labels while the focused note stays readable in Sigma.
+
 ### Overlay layout
 
 Open **Overlays** in the toolbar to set each panel’s visibility and position for the current view.
@@ -825,9 +843,9 @@ Open **Overlays** in the toolbar to set each panel’s visibility and position f
 - **Minimap**, **Legend**, and **Trace** can occupy any of the four corners. Panels in the same corner share tabs. Top panels expand downward; bottom panels expand upward.
 - **Timeline** can be placed at the top or bottom.
 
-Positions, visibility, and active tabs are saved per view. Hiding a panel preserves its contents and position. Existing workspaces retain Node list on the left, Details / Pinned notes / Templates on the right, small overlays at the bottom right, and Timeline at the bottom.
+Showing a panel or moving a visible one opens its destination and selects the panel. Click the active tab again to collapse its group. Positions, visibility, and active tabs are saved per view. Hiding a panel preserves its contents and position. Existing workspaces retain Node list on the left, Details / Pinned notes / Templates on the right, small overlays at the bottom right, and Timeline at the bottom.
 
-**Layout -> Node badges** controls visibility, relative size (25–200%), and corner position for status and Trace endpoint badges. Settings are saved per view; badges continue to scale with nodes and zoom.
+**Notes -> Node badges** controls visibility, relative size (25–200%), and corner position for status and Trace endpoint badges. Settings are saved per view; badges continue to scale with nodes and zoom.
 
 ### Development baselines
 
