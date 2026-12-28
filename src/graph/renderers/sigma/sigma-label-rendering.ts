@@ -162,7 +162,15 @@ export function createNodeHoverDrawer(
 			context.restore();
 			return;
 		}
-		const opacity = getOpacity();
+		// Sigma also calls this drawer for the raw pointer target. Only the
+		// reducer's focus (hover, pin or selection) may outlast the zoom fade.
+		// Bound the extra visibility by the node's style and trace opacity.
+		const opacity = data.highlighted
+			? Math.max(
+					getOpacity(),
+					(data as typeof data & { opacity?: number }).opacity ?? 1,
+				)
+			: getOpacity();
 		if (opacity === 0 || data.hidden || typeof data.label !== 'string')
 			return;
 		const maxWidth = getMaxWidth();

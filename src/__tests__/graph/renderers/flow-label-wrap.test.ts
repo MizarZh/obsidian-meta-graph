@@ -28,6 +28,23 @@ const node = {
 };
 const measure = (text: string) => Array.from(text).length * 10;
 
+function createLabelContext() {
+	return {
+		globalAlpha: 0,
+		canvas: { style: { width: '300px', height: '200px' } },
+		save: vi.fn(),
+		restore: vi.fn(),
+		fillText: vi.fn(),
+		measureText: vi.fn(() => ({ width: 80 })),
+		beginPath: vi.fn(),
+		fill: vi.fn(),
+		moveTo: vi.fn(),
+		lineTo: vi.fn(),
+		quadraticCurveTo: vi.fn(),
+		closePath: vi.fn(),
+	};
+}
+
 describe('Flow circle labels', () => {
 	it('uses measured width with a nine-em threshold and keeps both phrases', () => {
 		expect(wrapFlowLabel('一二三四五六七八九', measure, 10)).toEqual([
@@ -124,6 +141,42 @@ describe('Flow circle labels', () => {
 		expect(ctx.fillText).toHaveBeenLastCalledWith(label, 112, 100);
 		expect(ctx.fillText).toHaveBeenCalledTimes(7);
 	});
+	it('keeps only focused labels readable beyond the zoom fade, respecting trace opacity', () => {
+		const draw = createNodeHoverDrawer(
+			(size) => size,
+			() => 0,
+			() => 'right',
+			() => 1,
+			() => '#000',
+			() => '#fff',
+			() => 'normal',
+			new CanvasTextWidthCache(),
+		);
+		const ctx = createLabelContext();
+		const render = (highlighted: boolean, opacity = 1, hidden = false) => {
+			const data = {
+				...node,
+				flowLabel: false,
+				highlighted,
+				opacity,
+				hidden,
+			};
+			draw(ctx as unknown as CanvasRenderingContext2D, data, {
+				labelFont: 'Arial',
+				labelSize: 10,
+				labelWeight: 'normal',
+			} as Parameters<typeof draw>[2]);
+		};
+		render(false);
+		render(true, 0);
+		render(true, 1, true);
+		expect(ctx.measureText).not.toHaveBeenCalled();
+		render(true);
+		expect(ctx.globalAlpha).toBe(1);
+		render(true, 0.18);
+		expect(ctx.globalAlpha).toBe(0.18);
+		expect(ctx.fillText).toHaveBeenCalledTimes(2);
+	});
 	it('skips faded labels before measuring and culls only fully offscreen boxes', () => {
 		let opacity = 0;
 		const draw = createNodeLabelDrawer(
@@ -136,19 +189,7 @@ describe('Flow circle labels', () => {
 			() => 'normal',
 			new CanvasTextWidthCache(),
 		);
-		const ctx = {
-			canvas: { style: { width: '300px', height: '200px' } },
-			save: vi.fn(),
-			restore: vi.fn(),
-			fillText: vi.fn(),
-			measureText: vi.fn(() => ({ width: 80 })),
-			beginPath: vi.fn(),
-			fill: vi.fn(),
-			moveTo: vi.fn(),
-			lineTo: vi.fn(),
-			quadraticCurveTo: vi.fn(),
-			closePath: vi.fn(),
-		};
+		const ctx = createLabelContext();
 		const render = (x: number) =>
 			draw(
 				ctx as unknown as CanvasRenderingContext2D,
