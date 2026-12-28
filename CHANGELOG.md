@@ -53,6 +53,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Performance
 
+- Cube reuses labels when you change their position or offset. The plugin bundle skips unused WebGPU code.
+
 - Opening a chart starts the index read on the first frame. Edits keep their debounce. Sigma creates WebGL programs only when a shape or link style is used.
 - Returning to an unchanged ForceAtlas2 Network or standard ELK Flowchart reuses its last layout in the open workspace. Recalculate layout still requests a fresh solve.
 - Graph preparation skips the neighbor index when all positions are known or all are new. A single visible edge between two notes takes its lane directly, with sorting and merging reserved for parallel edges.
@@ -69,6 +71,8 @@ All notable changes to Meta Graph are documented here.
 - Reuse the same locale comparator when sorting note properties, links and embeds during indexing.
 
 ### Fixed
+
+- Long labels in 3D Network collapse again when the pointer leaves a node while another node is pinned.
 
 - Settings sliders follow the Obsidian theme and keep the handle centered on the track. Refreshing the graph during a drag no longer resets the pending layout value.
 - Saving a Flowchart no longer triggers another layout for an unchanged group configuration. Flowchart routing finishes before the first frame, and hovering between segments keeps the logical relationship highlighted.

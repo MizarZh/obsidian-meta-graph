@@ -1588,7 +1588,8 @@ describe('G6 renderer', () => {
 		expect(edge.arrow.style.visibility).toBe('hidden');
 		expect(edge.text.style.visibility).toBe('hidden');
 		c.key.style.fill = c.attributes.fill = '#987654';
-		c.text.style.visibility = edge.arrow.style.visibility = 'visible';
+		Object.assign(c.text.style, { visibility: 'visible' });
+		Object.assign(edge.arrow.style, { visibility: 'visible' });
 		const update = listeners.get(GraphEvent.AFTER_ELEMENT_UPDATE)!;
 		update({ data: { id: 'C.md' } });
 		update({ data: { id: 'B-C' } });
@@ -2217,7 +2218,7 @@ function attachRetainedShapes(
 		vi.fn(),
 	);
 	Object.assign(
-		fake.instance.getPluginInstance('meta-graph-label-controller')!,
+		fake.instance.getPluginInstance('meta-graph-label-controller'),
 		{ localFocus },
 	);
 	return { owner, listeners, localFocus };

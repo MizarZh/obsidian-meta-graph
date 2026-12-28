@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
+// eslint-disable-next-line no-restricted-imports -- Node build tooling has no TS aliases.
 import { selectWebGL } from './webgl-only.mjs';
 
 const example = `import { WebGPURenderer } from 'three/webgpu';
