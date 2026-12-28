@@ -200,16 +200,22 @@ function packColumn(column: FlowCell[], step: number): void {
 		forward.push(row);
 		start = row + cell.span;
 	}
+	// Allow up to one empty lane per three occupied slots for folder hints.
+	// Both offsets increase by zero or one on a single-slot insertion, as
+	// does the prefix. Each bound therefore moves by at most one slot.
+	const earliest = Math.floor((2 * total) / 3);
+	const latest = Math.round(total / 3);
 	let end = Infinity;
 	let prefix = total;
 	for (let i = column.length - 1; i >= 0; i--) {
 		const cell = column[i]!;
 		end = Math.min(targets[i]!, end - cell.span);
 		const ideal = Math.floor((forward[i]! + end) / 2);
-		// Rank bounds have the same one-slot insertion guarantee as the
-		// forward/backward passes. A lone chain stays near the center.
 		prefix -= cell.span;
-		const row = Math.max(prefix - total, Math.min(prefix + 1, ideal));
+		const row = Math.max(
+			prefix - earliest,
+			Math.min(prefix - latest, ideal),
+		);
 		cell.cross = (row + (cell.span - 1) / 2) * step;
 	}
 }

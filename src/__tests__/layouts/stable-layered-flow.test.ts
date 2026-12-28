@@ -8,6 +8,7 @@ import {
 	createLayoutSnapshot,
 	type StableLayoutOptions,
 } from '@/layouts/stable-layout';
+import { createStableFlowGrid } from '@/layouts/stable-flow-grid';
 import { orderStableFlow } from '@/layouts/stable-flow-order';
 import { getFlowShortcutEdges } from '@/layouts/flow-shortcuts';
 
@@ -304,6 +305,74 @@ describe('Stable layered flow', () => {
 			expect(b.width).toBe(b.height);
 		},
 	);
+	it('bounds empty lanes and movement across sparse folder insertions', () => {
+		const notes = [
+			'Physics',
+			'English',
+			'Math',
+			'Algebra',
+			'Food',
+			'Biology',
+			'Literature',
+			'Films',
+		].map((folder) => folder + '/note.md');
+		const layouts = new Map<number, Map<string, number>>();
+		let moves = 0;
+		let totalSpan = 0;
+		for (let mask = 1; mask < 1 << notes.length; mask++) {
+			const names = notes.filter((_, i) => mask & (1 << i));
+			const graph = adapter.fromProjection(projection(names, []));
+			const { cells, step } = createStableFlowGrid(graph, options);
+			const rows = new Map(
+				Array.from(cells, ([id, cell]) => [id, cell.cross / step]),
+			);
+			layouts.set(mask, rows);
+			const span =
+				Math.max(...rows.values()) - Math.min(...rows.values()) + 1;
+			expect(new Set(rows.values()).size).toBe(names.length);
+			totalSpan += span;
+			for (let i = 0; i < notes.length; i++) {
+				if (!(mask & (1 << i))) continue;
+				const previous = layouts.get(mask ^ (1 << i));
+				if (!previous) continue;
+				for (const [id, before] of previous) {
+					const delta = Math.abs(rows.get(id)! - before);
+					expect(delta).toBeLessThanOrEqual(1);
+					moves += delta;
+				}
+			}
+		}
+		// The former bounds used 2209 lanes and moved 2816 of 3584 old notes.
+		expect(moves).toBeLessThanOrEqual(2128);
+		expect(totalSpan).toBeLessThanOrEqual(1270);
+	});
+
+	it.each(['LR', 'RL', 'TD', 'DT'] as const)(
+		'reserves the lane gap between mixed size notes in %s',
+		(flowDirection) => {
+			const names = ['Physics/a', 'Food/b', 'Math/c', 'English/d'];
+			const footprints = new Map(
+				names.map((id, i) => [
+					id,
+					{ width: 120 + i * 240, height: 44 + i * 75 },
+				]),
+			);
+			const grid = createStableFlowGrid(
+				adapter.fromProjection(projection(names, [])),
+				{ ...options, flowDirection, flowNodeFootprints: footprints },
+			);
+			const horizontal = flowDirection === 'LR' || flowDirection === 'RL';
+			let end = -Infinity;
+			for (const cell of grid.cells.values()) {
+				const half = (horizontal ? cell.height : cell.width) / 2;
+				expect(cell.cross - half).toBeGreaterThanOrEqual(
+					end + grid.laneGap,
+				);
+				end = cell.cross + half;
+			}
+		},
+	);
+
 	it('keeps folder preferences stable when a new branch sorts earlier', async () => {
 		const names = ids.map(
 			(name, i) => `Course/Unit-${i % 3}/Lesson/${name}.md`,
