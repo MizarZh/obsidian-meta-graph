@@ -181,6 +181,54 @@ describe('Stable layered flow', () => {
 			).size,
 		).toBe(notes.length + 3);
 	});
+	it('leaves a gap between dense branches while preserving rank and footprint clearance', () => {
+		const notes = Array.from('abcdefghijkl');
+		const links: Connection[] = [];
+		// Two wide diamonds with one bridge. IDs interleave the two branches.
+		for (const [source, left, right, tip] of [
+			['a', 'c', 'e', 'g'],
+			['b', 'd', 'f', 'h'],
+		] as const) {
+			links.push(
+				[source, left],
+				[source, right],
+				[left, tip],
+				[right, tip],
+				[left, right, 'related'],
+			);
+		}
+		links.push(['g', 'h', 'related']);
+		const build = (reverse: boolean) => {
+			const graph = adapter.fromProjection(
+				projection(
+					reverse ? [...notes].reverse() : notes,
+					reverse ? [...links].reverse() : links,
+				),
+			);
+			return createStableFlowGrid(graph, {
+				...options,
+				flowNodeFootprints: new Map([
+					['c', { width: 210, height: 244 }],
+				]),
+			});
+		};
+		const { cells, step } = build(false);
+		expect(build(true).cells).toEqual(cells);
+		expect(cells.get('a')!.branch).toBeDefined();
+		expect(cells.get('a')!.branch).toBe(cells.get('g')!.branch);
+		expect(cells.get('a')!.branch).not.toBe(cells.get('h')!.branch);
+		for (const [a, b, f] of links)
+			if (!f)
+				expect(cells.get(a)!.layer).toBeLessThan(cells.get(b)!.layer);
+		for (const a of cells.values())
+			for (const b of cells.values()) {
+				if (a.layer !== b.layer || a === b) continue;
+				const distance = Math.abs(a.cross - b.cross) / step;
+				expect(distance).toBeGreaterThanOrEqual(
+					(a.span + b.span) / 2 + (a.branch !== b.branch ? 1.5 : 0),
+				);
+			}
+	});
 	it.each<FlowEdgeStyle>([
 		'orthogonal',
 		'curve',

@@ -1,3 +1,4 @@
+import { packFlowBranches } from '@/layouts/stable-flow-branches';
 import { alignFlowNeighbors } from '@/layouts/stable-flow-affinity';
 import type { ChartGroupDefinition, FlowDirection } from '@/core/types';
 import type {
@@ -21,6 +22,7 @@ import {
 import type { StableLayoutOptions } from '@/layouts/stable-layout';
 
 export interface FlowCell extends FlowLayerNode {
+	branch?: number;
 	primary: number;
 	cross: number;
 	span: number;
@@ -167,6 +169,23 @@ export function createStableFlowGrid(
 				x: box.x + (horizontal ? 0 : shift),
 				y: box.y - (horizontal ? shift : 0),
 			});
+	}
+	if (aligned && blockHeight >= 3 && packFlowBranches(graph, cells, step)) {
+		// Widths and layer coordinates are unchanged. Recheck cross-axis
+		// distances after the branches have been reordered.
+		minSpacing = Infinity;
+		for (let i = 1; i < centers.length; i++)
+			minSpacing = Math.min(minSpacing, centers[i]! - centers[i - 1]!);
+		const rows: FlowCell[][] = [];
+		for (const cell of cells.values()) (rows[cell.layer] ??= []).push(cell);
+		for (const row of rows) {
+			row.sort((a, b) => a.cross - b.cross);
+			for (let i = 1; i < row.length; i++)
+				minSpacing = Math.min(
+					minSpacing,
+					row[i]!.cross - row[i - 1]!.cross,
+				);
+		}
 	}
 	return {
 		cells,
