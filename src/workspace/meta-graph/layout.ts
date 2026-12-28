@@ -1,3 +1,7 @@
+import {
+	normalizeFlowCornerRadius,
+	normalizeForceSetting,
+} from '@/workspace/meta-graph/chart-parameters';
 import { normalizeFlowLayoutKind } from '@/core/types';
 import type {
 	ArcLabelAngle,
@@ -19,7 +23,6 @@ import {
 	DEFAULT_GRAPH_REPEL_FORCE,
 	DEFAULT_GRAPH_RETURN_FORCE,
 	DEFAULT_FLOW_CORNER_RADIUS,
-	MAX_FLOW_CORNER_RADIUS,
 } from '@/workspace/meta-graph/constants';
 import { normalizeFilterGroup } from '@/workspace/meta-graph/query';
 import {
@@ -223,19 +226,6 @@ export function createDefaultLayout(type: ViewMode): ChartLayoutConfig {
 	}
 }
 
-function normalizeFlowCornerRadius(value: unknown, fallback: number): number {
-	const fallbackRadius =
-		typeof fallback === 'number' &&
-		Number.isFinite(fallback) &&
-		fallback >= 0
-			? Math.min(fallback, MAX_FLOW_CORNER_RADIUS)
-			: DEFAULT_FLOW_CORNER_RADIUS;
-	if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-		return fallbackRadius;
-	}
-	return Math.min(value, MAX_FLOW_CORNER_RADIUS);
-}
-
 function normalizeFlowRelationRules(
 	value: unknown,
 	fallback: FlowRelationRule[] | undefined,
@@ -320,11 +310,6 @@ function readArcLabelAngle(
 	return value === 'auto' || value === 0 || value === 45 || value === 90
 		? value
 		: (fallback ?? 'auto');
-}
-
-function normalizeForceSetting(value: unknown, fallback: number): number {
-	const normalized = readFiniteNumber(value, fallback);
-	return normalized >= 0 ? normalized : fallback;
 }
 
 function normalizeManualLayout(
@@ -467,7 +452,7 @@ function normalizeGroupSize(value: unknown, fallback: number): number {
 	return size > 20 ? size / 100 : size;
 }
 
-function readLayoutEngine(type: ViewMode): ChartLayoutConfig['engine'] {
+export function readLayoutEngine(type: ViewMode): ChartLayoutConfig['engine'] {
 	if (type === 'flow') {
 		return 'elk';
 	}
