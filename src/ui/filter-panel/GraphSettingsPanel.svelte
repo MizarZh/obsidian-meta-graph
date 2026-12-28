@@ -4,7 +4,6 @@
 	import DropdownSetting from '@/ui/settings/fields/DropdownSetting.svelte';
 	import SegmentedSetting from '@/ui/settings/fields/SegmentedSetting.svelte';
 	import SliderSetting from '@/ui/settings/fields/SliderSetting.svelte';
-	import TextSetting from '@/ui/settings/fields/TextSetting.svelte';
 	import ToggleSetting from '@/ui/settings/fields/ToggleSetting.svelte';
 	import FlowRelationRules from '@/ui/filter-panel/FlowRelationRules.svelte';
 	import ObsidianButton from '@/ui/obsidian/ObsidianButton.svelte';
@@ -14,11 +13,9 @@
 	import type { SettingOption } from '@/ui/settings/types';
 	import type {
 		ArcDirection,
-		NodeBadgeSettings,
 		FlowDirection,
 		FlowEdgeStyle,
 		FlowRelationRule,
-		GraphQuery,
 		LayoutNodeSort,
 		LayoutSortDirection,
 		ViewMode,
@@ -26,8 +23,6 @@
 
 	let {
 		app,
-		nodeBadges,
-		onNodeBadges,
 		mode,
 		cubeFaceOpacity,
 		mergeReciprocalEdges = false,
@@ -65,7 +60,6 @@
 		flowLayerSpacing,
 		flowLaneSpacing,
 		arcSpacing,
-		query,
 		onFlowEdgeStyle,
 		onFlowDirection,
 		onFlowCornerRadius,
@@ -87,11 +81,8 @@
 		onFlowLayerSpacing,
 		onFlowLaneSpacing,
 		onArcSpacing,
-		onChange,
 	}: {
 		app: App;
-		nodeBadges: NodeBadgeSettings;
-		onNodeBadges: (value: NodeBadgeSettings) => void;
 		mode: ViewMode;
 		cubeFaceOpacity: number;
 		mergeReciprocalEdges?: boolean;
@@ -131,7 +122,6 @@
 		flowLayerSpacing: number;
 		flowLaneSpacing: number;
 		arcSpacing: number;
-		query: GraphQuery;
 		onFlowEdgeStyle: (style: FlowEdgeStyle) => void;
 		onFlowDirection: (direction: FlowDirection) => void;
 		onFlowCornerRadius: (radius: number) => void;
@@ -153,10 +143,8 @@
 		onFlowLayerSpacing: (spacing: number) => void;
 		onFlowLaneSpacing: (spacing: number) => void;
 		onArcSpacing: (spacing: number) => void;
-		onChange: (patch: Partial<Omit<GraphQuery, 'roots'>>) => void;
 	} = $props();
 
-	let queryOpen = $state(true);
 	let layoutOpen = $state(true);
 	let forcesOpen = $state(true);
 	let displayOpen = $state(true);
@@ -593,37 +581,6 @@
 			/>
 		</SettingsSection>
 	{/if}
-	<SettingsSection title="Visible nodes and links" bind:open={queryOpen}>
-		<TextSetting
-			label="Max nodes"
-			type="number"
-			min="1"
-			max="9999"
-			step="1"
-			value={query.maxNodes}
-			onChange={(value) => {
-				const parsed = Number.parseInt(value, 10);
-				if (Number.isFinite(parsed) && parsed > 0) {
-					onChange({ maxNodes: parsed });
-				}
-			}}
-		/>
-		<ToggleSetting
-			label="Show isolated nodes"
-			value={query.showIsolatedNodes}
-			onChange={(value) => onChange({ showIsolatedNodes: value })}
-		/>
-		<ToggleSetting
-			label="Show plain links"
-			value={query.showPlainLinks}
-			onChange={(value) => onChange({ showPlainLinks: value })}
-		/>
-		<ToggleSetting
-			label="Show unresolved links"
-			value={query.showUnresolvedLinks}
-			onChange={(value) => onChange({ showUnresolvedLinks: value })}
-		/>
-	</SettingsSection>
 	{#if settingsVisibility.cubeDisplay}
 		<SettingsSection title="Display" bind:open={displayOpen}>
 			<SegmentedSetting
@@ -654,37 +611,4 @@
 			/>
 		</SettingsSection>
 	{/if}
-	<SettingsSection title="Node badges">
-		<ToggleSetting
-			label="Show badges"
-			value={nodeBadges.enabled}
-			onChange={(enabled) => onNodeBadges({ ...nodeBadges, enabled })}
-		/>
-		<SliderSetting
-			label="Size"
-			value={nodeBadges.scale}
-			min={0.25}
-			max={2}
-			step={0.05}
-			format={(value) => `${Math.round(value * 100)}%`}
-			disabled={!nodeBadges.enabled}
-			onChange={(scale) => onNodeBadges({ ...nodeBadges, scale })}
-		/>
-		<DropdownSetting
-			label="Position"
-			value={nodeBadges.position}
-			options={[
-				{ value: 'top-right', label: 'Top right' },
-				{ value: 'top-left', label: 'Top left' },
-				{ value: 'bottom-right', label: 'Bottom right' },
-				{ value: 'bottom-left', label: 'Bottom left' },
-			]}
-			disabled={!nodeBadges.enabled}
-			onChange={(position) =>
-				onNodeBadges({
-					...nodeBadges,
-					position: position as NodeBadgeSettings['position'],
-				})}
-		/>
-	</SettingsSection>
 </section>

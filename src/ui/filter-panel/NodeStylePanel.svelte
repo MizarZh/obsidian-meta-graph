@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ToggleSetting from '@/ui/settings/fields/ToggleSetting.svelte';
+	import SliderSetting from '@/ui/settings/fields/SliderSetting.svelte';
+	import DropdownSetting from '@/ui/settings/fields/DropdownSetting.svelte';
 	import { tick } from 'svelte';
 	import type { App } from 'obsidian';
 	import SettingsSection from '@/ui/settings/SettingsSection.svelte';
@@ -28,6 +31,7 @@
 	import type {
 		ChartGroupDefinition,
 		DefaultNodeStyle,
+		NodeBadgeSettings,
 		NodeFilterField,
 		NodeFilterOperator,
 		NodeShape,
@@ -55,6 +59,8 @@
 
 	let {
 		app,
+		nodeBadges,
+		onNodeBadges,
 		styleEditorRequest,
 		folders,
 		tags,
@@ -77,6 +83,8 @@
 		onMoveNodeStyleRule,
 	}: {
 		app: App;
+		nodeBadges: NodeBadgeSettings;
+		onNodeBadges: (value: NodeBadgeSettings) => void;
 		styleEditorRequest?: import('@/ui/workspace/current-style-target').StyleEditorRequest;
 		folders: string[];
 		tags: string[];
@@ -421,8 +429,41 @@
 </script>
 
 <section bind:this={styleHeader}>
-	<header><h3>Note styles</h3></header>
+	<header><h3>Notes</h3></header>
 </section>
+<SettingsSection title="Node badges">
+	<ToggleSetting
+		label="Show badges"
+		value={nodeBadges.enabled}
+		onChange={(enabled) => onNodeBadges({ ...nodeBadges, enabled })}
+	/>
+	<SliderSetting
+		label="Size"
+		value={nodeBadges.scale}
+		min={0.25}
+		max={2}
+		step={0.05}
+		format={(value) => `${Math.round(value * 100)}%`}
+		disabled={!nodeBadges.enabled}
+		onChange={(scale) => onNodeBadges({ ...nodeBadges, scale })}
+	/>
+	<DropdownSetting
+		label="Position"
+		value={nodeBadges.position}
+		options={[
+			{ value: 'top-right', label: 'Top right' },
+			{ value: 'top-left', label: 'Top left' },
+			{ value: 'bottom-right', label: 'Bottom right' },
+			{ value: 'bottom-left', label: 'Bottom left' },
+		]}
+		disabled={!nodeBadges.enabled}
+		onChange={(position) =>
+			onNodeBadges({
+				...nodeBadges,
+				position: position as NodeBadgeSettings['position'],
+			})}
+	/>
+</SettingsSection>
 <SettingsSection title="Workspace default" bind:open={workspaceDefaultOpen}>
 	<StyleRuleCard
 		editorKind="Node style"

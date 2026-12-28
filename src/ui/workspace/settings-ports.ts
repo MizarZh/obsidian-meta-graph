@@ -78,7 +78,6 @@ export interface WorkspaceGraphSettingsView {
 	flowLayerSpacing: number;
 	flowLaneSpacing: number;
 	arcSpacing: number;
-	query: GraphQuery;
 }
 
 export interface WorkspaceLabelSettingsView {
@@ -183,7 +182,6 @@ export interface WorkspaceGraphSettingsActions {
 	setFlowLayerSpacing(value: number): void;
 	setFlowLaneSpacing(value: number): void;
 	setArcSpacing(value: number): void;
-	updateQuery(value: QueryPatch): void;
 }
 
 export interface WorkspaceLabelSettingsActions {
@@ -296,7 +294,6 @@ export function createWorkspaceSettingsView(
 			flowLayerSpacing: state.flowLayerSpacing,
 			flowLaneSpacing: state.flowLaneSpacing,
 			arcSpacing: state.arcSpacing,
-			query: state.query,
 		},
 		labels: {
 			mode: state.mode,
@@ -366,6 +363,7 @@ export function createWorkspaceSettingsView(
 
 export function createWorkspaceSettingsActions(
 	controller: WorkspaceController,
+	onOverlayLayout?: WorkspaceGraphSettingsActions['setOverlayLayout'],
 ): WorkspaceSettingsActions {
 	return {
 		graph: {
@@ -373,7 +371,9 @@ export function createWorkspaceSettingsActions(
 			setShowLegend: (value) => controller.setShowLegend(value),
 			setShowMinimap: (value) => controller.setShowMinimap(value),
 			setShowTrace: (value) => controller.setShowTrace(value),
-			setOverlayLayout: (value) => controller.setOverlayLayout(value),
+			setOverlayLayout:
+				onOverlayLayout ??
+				((value) => controller.setOverlayLayout(value)),
 			setTimelineEnabled: (value) =>
 				controller.setTimeline({ enabled: value }),
 			resetGraphForces: () => controller.resetGraphForces(),
@@ -416,7 +416,6 @@ export function createWorkspaceSettingsActions(
 				controller.setFlowLayerSpacing(value),
 			setFlowLaneSpacing: (value) => controller.setFlowLaneSpacing(value),
 			setArcSpacing: (value) => controller.setArcSpacing(value),
-			updateQuery: (value) => controller.updateQuery(value),
 		},
 		labels: {
 			setFadeDistance: (value) => controller.setFadeDistance(value),

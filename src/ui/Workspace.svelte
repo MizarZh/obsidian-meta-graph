@@ -372,7 +372,29 @@
 	});
 	const settingsActions = createWorkspaceSettingsActions(
 		untrack(() => controller),
+		applyOverlaySettings,
 	);
+
+	function applyOverlaySettings(layout: OverlayLayout): void {
+		const previous = workspaceState.overlayLayout;
+		for (const side of ['left', 'right'] as const) {
+			const before = sidePanelsAt(previous, side);
+			if (sidePanelsAt(layout, side).some((id) => !before.includes(id))) {
+				if (side === 'left') curatedPanelOpen = true;
+				else dockOpen = true;
+			}
+		}
+		for (const id of ['minimap', 'legend', 'trace'] as const) {
+			const position = layout.positions[id];
+			if (
+				previous.positions[id] !== position &&
+				layout.activeTabs[position] === id
+			)
+				preferCorner(id, layout);
+		}
+		controller.setOverlayLayout(layout);
+		persistSession();
+	}
 
 	const layoutSnapshots = new LayoutSnapshotStore();
 	const rendererLifecycle = new WorkspaceRendererLifecycle({
@@ -668,8 +690,7 @@
 			if (nextState.activeChartId !== canonicalState.activeChartId) {
 				preferredCornerTabs = {};
 				collapsedCorners = {};
-			}
-			if (nextState.showTrace && !canonicalState.showTrace)
+			} else if (nextState.showTrace && !canonicalState.showTrace)
 				preferCorner('trace', nextState.overlayLayout);
 			else if (nextState.showMinimap && !canonicalState.showMinimap)
 				preferCorner('minimap', nextState.overlayLayout);
@@ -1746,7 +1767,20 @@
 												? ' ·'
 												: '')}
 										active={activeCornerPanel === panel.id}
+										ariaPressed={activeCornerPanel ===
+											panel.id}
+										tooltip={activeCornerPanel === panel.id
+											? `${cornerCollapsed ? 'Expand' : 'Collapse'} ${panel.label}`
+											: panel.label}
 										onClick={() => {
+											if (
+												activeCornerPanel === panel.id
+											) {
+												collapsedCorners[position] =
+													!cornerCollapsed;
+												tracePicking = undefined;
+												return;
+											}
 											preferCorner(
 												panel.id as CornerPanelId,
 											);

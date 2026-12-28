@@ -9,8 +9,11 @@
 	import {
 		PANEL_LABELS,
 		overlayPositions,
-		SIDE_PANELS,
 	} from '@/workspace/meta-graph/overlay-layout';
+	import {
+		moveOverlayPanel,
+		setSidePanelVisible,
+	} from '@/ui/workspace/overlay-settings';
 	import ObsidianDropdown from '@/ui/obsidian/ObsidianDropdown.svelte';
 	import ObsidianToggle from '@/ui/obsidian/ObsidianToggle.svelte';
 	let {
@@ -50,14 +53,9 @@
 		else if (id === 'trace') actions.setShowTrace(value);
 		else if (id === 'timeline') actions.setTimelineEnabled(value);
 		else
-			actions.setOverlayLayout({
-				...view.overlayLayout,
-				hiddenPanels: SIDE_PANELS.filter((panel) =>
-					panel === id
-						? !value
-						: view.overlayLayout.hiddenPanels.includes(panel),
-				),
-			});
+			actions.setOverlayLayout(
+				setSidePanelVisible(view.overlayLayout, id, value),
+			);
 	}
 </script>
 
@@ -80,13 +78,14 @@
 						label: positions[value],
 					}))}
 					onChange={(value) =>
-						actions.setOverlayLayout({
-							...view.overlayLayout,
-							positions: {
-								...view.overlayLayout.positions,
-								[id]: value as OverlayPosition,
-							},
-						})}
+						actions.setOverlayLayout(
+							moveOverlayPanel(
+								view.overlayLayout,
+								id,
+								value as OverlayPosition,
+								visible(id),
+							),
+						)}
 				/>
 			</div>
 		{/each}

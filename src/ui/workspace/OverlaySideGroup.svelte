@@ -51,6 +51,7 @@
 				: 'panel-right-open'}
 		ariaLabel={`${open ? 'Collapse' : 'Expand'} ${PANEL_LABELS[active]}`}
 		tooltip={`${open ? 'Collapse' : 'Expand'} ${PANEL_LABELS[active]}`}
+		ariaExpanded={open}
 		onClick={onToggle}
 	/>
 	{#if open}
@@ -64,7 +65,12 @@
 					<ObsidianButton
 						text={PANEL_LABELS[id]}
 						active={id === active}
-						onClick={() => onSelect(id)}
+						ariaPressed={id === active}
+						tooltip={id === active
+							? `Collapse ${PANEL_LABELS[id]}`
+							: PANEL_LABELS[id]}
+						onClick={() =>
+							id === active ? onToggle() : onSelect(id)}
 					/>
 				{/each}
 			</div>

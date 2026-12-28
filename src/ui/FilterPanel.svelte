@@ -33,8 +33,6 @@
 		<OverlaySettingsPanel view={view.graph} actions={actions.graph} />
 	{:else if panel === 'graph'}
 		<GraphSettingsPanel
-			nodeBadges={view.graph.nodeBadges}
-			onNodeBadges={actions.graph.setNodeBadges}
 			{app}
 			mode={view.graph.mode}
 			cubeFaceOpacity={view.graph.cubeFaceOpacity}
@@ -73,7 +71,6 @@
 			flowLayerSpacing={view.graph.flowLayerSpacing}
 			flowLaneSpacing={view.graph.flowLaneSpacing}
 			arcSpacing={view.graph.arcSpacing}
-			query={view.graph.query}
 			onFlowEdgeStyle={actions.graph.setFlowEdgeStyle}
 			onFlowDirection={actions.graph.setFlowDirection}
 			onFlowCornerRadius={actions.graph.setFlowCornerRadius}
@@ -95,7 +92,6 @@
 			onFlowLayerSpacing={actions.graph.setFlowLayerSpacing}
 			onFlowLaneSpacing={actions.graph.setFlowLaneSpacing}
 			onArcSpacing={actions.graph.setArcSpacing}
-			onChange={actions.graph.updateQuery}
 		/>
 	{:else if panel === 'text-style'}
 		<TextStylePanel
@@ -170,6 +166,8 @@
 		{/if}
 	{:else if panel === 'note-style'}
 		<NodeStylePanel
+			nodeBadges={view.graph.nodeBadges}
+			onNodeBadges={actions.graph.setNodeBadges}
 			{styleEditorRequest}
 			{app}
 			folders={view.suggestions.folders}
@@ -195,6 +193,7 @@
 		/>
 	{:else}
 		<LinkStylePanel
+			onVisibilityChange={actions.query.updateCurrent}
 			{styleEditorRequest}
 			{app}
 			metadataFieldSuggestions={view.suggestions.metadataFields}

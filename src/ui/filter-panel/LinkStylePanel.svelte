@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ToggleSetting from '@/ui/settings/fields/ToggleSetting.svelte';
 	import { tick } from 'svelte';
 	import type { App } from 'obsidian';
 	import SettingsSection from '@/ui/settings/SettingsSection.svelte';
@@ -79,6 +80,7 @@
 		linkStyleRules,
 		showPlainLinks,
 		showUnresolvedLinks,
+		onVisibilityChange,
 		onDefaultLinkStyle,
 		onGlobalLinkStyleRulesChange,
 		onLinkStyleOverrides,
@@ -96,6 +98,10 @@
 		plainLinkStyleOverrides: DefaultLinkStyle;
 		unresolvedLinkStyleOverrides: DefaultLinkStyle;
 		linkStyleRules: LinkStyleRule[];
+		onVisibilityChange: (patch: {
+			showPlainLinks?: boolean;
+			showUnresolvedLinks?: boolean;
+		}) => void;
 		showPlainLinks: boolean;
 		showUnresolvedLinks: boolean;
 		onDefaultLinkStyle: (style: Required<DefaultLinkStyle>) => void;
@@ -417,8 +423,20 @@
 </script>
 
 <section bind:this={styleHeader}>
-	<header><h3>Link styles</h3></header>
+	<header><h3>Links</h3></header>
 </section>
+<SettingsSection title="Visible links in this view">
+	<ToggleSetting
+		label="Show plain links"
+		value={showPlainLinks}
+		onChange={(value) => onVisibilityChange({ showPlainLinks: value })}
+	/>
+	<ToggleSetting
+		label="Show unresolved links"
+		value={showUnresolvedLinks}
+		onChange={(value) => onVisibilityChange({ showUnresolvedLinks: value })}
+	/>
+</SettingsSection>
 <SettingsSection title="Workspace default" bind:open={workspaceDefaultOpen}>
 	<StyleRuleCard
 		editorKind="Link style"

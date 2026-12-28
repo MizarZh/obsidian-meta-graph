@@ -1,5 +1,8 @@
 <script lang="ts">
+	import TextSetting from '@/ui/settings/fields/TextSetting.svelte';
+	import ToggleSetting from '@/ui/settings/fields/ToggleSetting.svelte';
 	import type { App } from 'obsidian';
+	import SettingsSection from '@/ui/settings/SettingsSection.svelte';
 	import FilterGroup from '@/ui/FilterGroup.svelte';
 	import {
 		getDefaultFilterOperator as resolveDefaultFilterOperator,
@@ -176,3 +179,25 @@
 		/>
 	</section>
 {/each}
+
+<SettingsSection title="Nodes in this view">
+	<TextSetting
+		label="Max nodes"
+		type="number"
+		min="1"
+		max="9999"
+		step="1"
+		value={query.maxNodes}
+		onChange={(value) => {
+			const parsed = Number.parseInt(value, 10);
+			if (Number.isFinite(parsed) && parsed > 0) {
+				onChange({ maxNodes: parsed });
+			}
+		}}
+	/>
+	<ToggleSetting
+		label="Show isolated nodes"
+		value={query.showIsolatedNodes}
+		onChange={(value) => onChange({ showIsolatedNodes: value })}
+	/>
+</SettingsSection>

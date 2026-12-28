@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	moveOverlayPanel,
+	setSidePanelVisible,
+} from '@/ui/workspace/overlay-settings';
+import {
 	createOverlayLayout,
 	initialSidePanels,
 	normalizeOverlayLayout,
@@ -72,6 +76,34 @@ describe('overlay layout', () => {
 		layout.positions.nodes = 'right';
 		expect(sidePanelsAt(layout, 'left')).toEqual(['templates']);
 	});
+	it('reveals a re-enabled side panel and follows it to its new side', () => {
+		const initial = createOverlayLayout();
+		initial.activeTabs.right = 'details';
+		const hidden = setSidePanelVisible(initial, 'pinned', false);
+		expect(hidden.activeTabs.right).toBe('details');
+		const visible = setSidePanelVisible(hidden, 'pinned', true);
+		expect(visible.activeTabs.right).toBe('pinned');
+		expect(visible.hiddenPanels).toEqual([]);
+		const moved = moveOverlayPanel(visible, 'pinned', 'left', true);
+		expect(moved.activeTabs).toEqual({ left: 'pinned' });
+		expect(moved.positions.pinned).toBe('left');
+		expect(visible.positions.pinned).toBe('right');
+		expect(initial.activeTabs.right).toBe('details');
+	});
+
+	it('keeps hidden panels and the timeline from taking focus when moved', () => {
+		const layout = createOverlayLayout();
+		layout.activeTabs.left = 'nodes';
+		layout.hiddenPanels = ['templates'];
+		const moved = moveOverlayPanel(layout, 'templates', 'left', false);
+		expect(moved.hiddenPanels).toEqual(['templates']);
+		expect(moved.activeTabs).toEqual({ left: 'nodes' });
+		const timeline = moveOverlayPanel(moved, 'timeline', 'top', true);
+		expect(timeline.activeTabs).toEqual(moved.activeTabs);
+		const corner = moveOverlayPanel(timeline, 'legend', 'top-left', true);
+		expect(corner.activeTabs['top-left']).toBe('legend');
+	});
+
 	it('persists positions, visibility and active tabs per view without rebuilding the graph', () => {
 		const document = createDefaultMetaGraphDocument(200, 1.5);
 		const state = createWorkspaceState(200, 1.5, document);
