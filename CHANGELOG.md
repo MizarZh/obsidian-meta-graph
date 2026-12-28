@@ -26,7 +26,7 @@ All notable changes to Meta Graph are documented here.
 
 - Sigma reuses node and link picking textures while panning and zooming to reduce graphics memory allocations, especially in large windows.
 - Stable layered Flowcharts spread crowded turns apart. Bundled links can share longer paths across layers. Small gaps distinguish crossings from joins on solid orthogonal and bundled links.
-- Stable layered Flowcharts spend less time scoring routes on first open. Zooming and panning reuse label colors and only prepare link hit testing near the pointer.
+- Stable layered Flowcharts reuse branch scores and route buffers on first open. Curved links between branches stay closer to open lanes. Zooming and panning reuse label colors and only prepare link hit testing near the pointer.
 - Flowcharts count link crossings more efficiently during layout. Recalculating spline routes releases data from earlier layouts.
 - Flowcharts prepare layout when you open the view picker or open a large chart directly. Matching layouts can be reused across tabs in the same plugin session. **Recalculate layout** requests a fresh result.
 - Flowchart, Arc and HEB now draw each routed relationship as one selectable link. Switching between planar charts keeps the previous chart visible while the next layout loads.

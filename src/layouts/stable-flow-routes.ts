@@ -254,13 +254,13 @@ function assignChannels(
 					scoreCut(cross, link, c, step, offset, low, size, scores);
 				}
 				const lanes = branches?.between(from, to);
-				const free = lanes?.free ?? freeRow;
-				best = free(Math.round(mid - offset));
+
 				let price = Infinity,
 					crossings = 0;
 				for (let row = low; row <= high; row++) {
 					crossings += scores[row - low]!;
-					if (free(row) !== row) continue;
+					if (lanes ? lanes.blocked(row) : freeRow(row) !== row)
+						continue;
 					const y = row + offset;
 					const cost =
 						crossings +
@@ -273,6 +273,8 @@ function assignChannels(
 						price = cost;
 					}
 				}
+				if (lanes && price === Infinity)
+					best = lanes.free(Math.round(mid));
 				link.channel = best;
 			}
 			if (refine) continue;
@@ -389,9 +391,47 @@ export function routeStableFlow(
 		}
 		vertices.push(end);
 		if (reverse) vertices.reverse();
-		routes.set(id, spline ? smoothPath(vertices) : vertices);
+		if (!spline) routes.set(id, vertices);
+		else if (branches && a.branch !== b.branch)
+			routes.set(
+				id,
+				roundBranchTurns(vertices, Math.min(step, grid.layerGap) / 2),
+			);
+		else routes.set(id, smoothPath(vertices));
 	}
 	return routes;
+}
+
+// A cubic spanning an entire branch gap can cut across several notes.
+// Round just the corners with tangent quadratic arcs, keeping the middle
+// of each long run on the allocated track. Bound sampling work per turn.
+function roundBranchTurns(points: GraphPosition[], radius: number) {
+	const result = [points[0]!];
+	let previous = points[0]!;
+	for (let i = 1; i < points.length - 1; i++) {
+		const corner = points[i]!,
+			next = points[i + 1]!;
+		const ax = previous.x - corner.x,
+			ay = previous.y - corner.y;
+		const bx = next.x - corner.x,
+			by = next.y - corner.y;
+		if ((!ax && !ay) || (!bx && !by)) continue;
+		previous = corner;
+		if (ax * by === ay * bx) continue;
+		const enter = Math.min(0.5, radius / Math.abs(ax || ay));
+		const leave = Math.min(0.5, radius / Math.abs(bx || by));
+		for (let j = 0; j <= 8; j++) {
+			const t = j / 8,
+				a = (1 - t) ** 2 * enter,
+				b = t * t * leave;
+			const x = corner.x + a * ax + b * bx,
+				y = corner.y + a * ay + b * by;
+			const last = result.at(-1)!;
+			if (x !== last.x || y !== last.y) result.push({ x, y });
+		}
+	}
+	result.push(points.at(-1)!);
+	return result;
 }
 
 // Preserve the end tangents and transit corridors of the orthogonal skeleton.

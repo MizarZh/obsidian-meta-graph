@@ -1,73 +1,91 @@
 import type { FlowCell, StableFlowGrid } from '@/layouts/stable-flow-grid';
 
-// Branch centers can be half a slot apart across layers. Index each half
-// slot, leaving half the lane gap on either side of every reserved frame.
-function corridors(
-	cells: Iterable<FlowCell>,
-	unit: number,
-	from?: FlowCell,
-	to?: FlowCell,
-) {
-	const blocked = new Set<number>();
-	const borders = new Set<number>();
-	for (const cell of cells) {
+interface Interval {
+	left: number;
+	right: number;
+	branch: number | undefined;
+}
+
+// Packed branches occupy a compact half-slot grid. Index each frame once,
+// including both borders where the center of a lane can safely pass.
+export function branchCorridors(grid: StableFlowGrid) {
+	const unit = grid.step / 2;
+	const layers: Interval[][] = [];
+	let min = 0,
+		max = 0;
+	for (const cell of grid.cells.values()) {
 		const center = Math.round(cell.cross / unit);
 		const left = center - cell.span,
 			right = center + cell.span;
-		for (let i = left + 1; i < right; i++) blocked.add(i);
-		// Prefer visible space outside an unrelated branch to threading
-		// through its tightly packed nodes, but allow a short cut if needed.
-		if (
-			from &&
-			to &&
-			from.branch !== to.branch &&
-			cell.branch !== from.branch &&
-			cell.branch !== to.branch
-		) {
-			borders.add(left);
-			borders.add(right);
+		min = Math.min(min, left);
+		max = Math.max(max, right);
+		(layers[cell.layer] ??= []).push({ left, right, branch: cell.branch });
+	}
+	const size = max - min + 1;
+	const blocked = new Uint32Array(size);
+	const borders = new Uint32Array(size);
+	const nearest = new Int32Array(size);
+	for (const layer of layers) {
+		if (!layer) continue;
+		for (const { left, right } of layer)
+			blocked.fill(1, left + 1 - min, right - min);
+	}
+	for (let i = 0; i < size;) {
+		if (!blocked[i]) {
+			i++;
+			continue;
 		}
+		const first = i;
+		while (blocked[i]) i++;
+		for (let j = first; j < i; j++)
+			nearest[j] = j - first + 1 <= i - j ? first - 1 - j : i - j;
 	}
-	const nearest = new Map<number, number>();
-	for (const first of blocked) {
-		if (blocked.has(first - 1)) continue;
-		let end = first + 1;
-		while (blocked.has(end)) end++;
-		for (let i = first; i < end; i++)
-			nearest.set(i, i - first + 1 <= end - i ? first - 1 : end);
-	}
-	return {
-		free: (row: number) => nearest.get(row) ?? row,
-		penalty: (row: number) => (borders.has(row) ? 1 : 0),
+	const fallback = {
+		free: (row: number) => row + (nearest[row - min] ?? 0),
+		blocked: (row: number) => !!nearest[row - min],
+		penalty: () => 0,
 	};
-}
 
-export function branchCorridors(grid: StableFlowGrid) {
-	const unit = grid.step / 2;
-	const fallback = corridors(grid.cells.values(), unit);
-	const layers = new Map<number, FlowCell[]>();
-	for (const cell of grid.cells.values()) {
-		const layer = layers.get(cell.layer);
-		if (layer) layer.push(cell);
-		else layers.set(cell.layer, [cell]);
-	}
+	// Each query consumes the scratch view immediately. Stamps avoid clearing
+	// the entire chart and allocating a set of occupied rows for each link.
+	let stamp = 1;
+	const local = {
+		blocked: (row: number) => blocked[row - min] === stamp,
+		penalty: (row: number) => (borders[row - min] === stamp ? 1 : 0),
+		free(row: number) {
+			for (let distance = 0; ; distance++) {
+				if (!local.blocked(row - distance)) return row - distance;
+				if (!local.blocked(row + distance)) return row + distance;
+			}
+		},
+	};
 	let budget = 1_000_000;
 	function between(from: FlowCell, to: FlowCell) {
-		const cells: FlowCell[] = [];
+		const limit = Math.min(4096, budget);
 		let work = to.layer - from.layer;
-		if (work > Math.min(4096, budget)) return fallback;
+		if (work > limit) return fallback;
+		stamp++;
 		for (let i = from.layer + 1; i < to.layer; i++) {
-			for (const cell of layers.get(i) ?? []) {
-				work += 2 * cell.span;
-				if (work > Math.min(4096, budget)) {
+			const layer = layers[i];
+			if (!layer) continue;
+			for (const { left, right, branch } of layer) {
+				work += right - left;
+				if (work > limit) {
 					budget -= work;
 					return fallback;
 				}
-				cells.push(cell);
+				blocked.fill(stamp, left + 1 - min, right - min);
+				if (
+					from.branch !== to.branch &&
+					branch !== from.branch &&
+					branch !== to.branch
+				) {
+					borders[left - min] = borders[right - min] = stamp;
+				}
 			}
 		}
 		budget -= work;
-		return corridors(cells, unit, from, to);
+		return local;
 	}
 	return { fallback, between };
 }

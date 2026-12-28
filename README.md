@@ -211,6 +211,8 @@ Notes without a required order can follow their linked neighbors, and
 isolated notes form a small block beside deeper charts. On charts with at
 least three layers, Stable layered can leave gaps between tightly linked
 branches. Longer links use the gaps between notes along their path.
+Splines between branches round the turns and follow the open lane
+through the middle of a long crossing.
 Adding a note that connects branches can change their relative order.
 Folder colors and
 categories do not determine placement. Dense layers use smaller dots at fit zoom
