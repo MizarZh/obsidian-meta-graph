@@ -15,6 +15,7 @@
 		"typecheck": "tsc -noEmit -skipLibCheck && svelte-check --tsconfig ./tsconfig.json",
 		"build": "pnpm typecheck && pnpm build:css && node esbuild.config.mjs production",
 		"test": "vitest run",
+		"test:gpu": "bash scripts/ui/with-virtual-display.sh node scripts/ui/gpu.mjs",
 		"test:parallel-ui": "node scripts/ui/parallel-edges.mjs",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"lint": "eslint .",
