@@ -345,8 +345,11 @@ settings to report them in the developer console.
    the `...` suffix fits inside the limit. Width is specified at 100% zoom
    and scales with text. Original names and search remain unchanged;
    changing this setting does not rerun layout.
-   Hovering a node reveals its full name. Local hover and pinned focus reveal
-   full names for the focused node and its neighbors; leaving restores the limit.
+   Hovering a node reveals its full name. In Sigma, local hover and pinned
+   focus show the names of all highlighted notes in view, even when zoom
+   or label density would hide them. With overlap avoidance on, labels try
+   nearby positions first. Crowded labels can still overlap. Leaving focus
+   restores normal label visibility.
    The collapsible **Legend** at the bottom-right lists configured node/link
    styles for the active chart, including defaults and Global/Chart rules.
    It uses custom rule names or matching conditions and updates live. Hover an

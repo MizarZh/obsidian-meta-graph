@@ -107,32 +107,30 @@ export function createSigmaHoverRefreshPlan(
 ): SigmaHoverRefreshPlan {
 	const nodeIds = new Set<string>();
 	const edgeIds = new Set<string>();
-	if (previous.activeNodeId !== next.activeNodeId) {
-		const wasLocal =
-			!!previous.activeNodeId &&
-			(previous.localHover !== false || !!previous.pinnedNodeId);
-		const isLocal =
-			!!next.activeNodeId &&
-			(next.localHover !== false || !!next.pinnedNodeId);
-		if (wasLocal !== isLocal) {
-			graph.nodes().forEach((nodeId) => nodeIds.add(nodeId));
-			graph.edges().forEach((edgeId) => edgeIds.add(edgeId));
-		} else {
-			addSetDifference(nodeIds, previous.neighborhood, next.neighborhood);
-			addSetDifference(nodeIds, next.neighborhood, previous.neighborhood);
-			if (previous.activeNodeId) nodeIds.add(previous.activeNodeId);
-			if (next.activeNodeId) nodeIds.add(next.activeNodeId);
-			addIndexedValues(
-				edgeIds,
-				index.runtimeEdgeIdsByNode,
-				previous.activeNodeId,
-			);
-			addIndexedValues(
-				edgeIds,
-				index.runtimeEdgeIdsByNode,
-				next.activeNodeId,
-			);
-		}
+	const wasLocal =
+		!!previous.activeNodeId &&
+		(previous.localHover !== false || !!previous.pinnedNodeId);
+	const isLocal =
+		!!next.activeNodeId &&
+		(next.localHover !== false || !!next.pinnedNodeId);
+	if (wasLocal !== isLocal) {
+		graph.nodes().forEach((nodeId) => nodeIds.add(nodeId));
+		graph.edges().forEach((edgeId) => edgeIds.add(edgeId));
+	} else if (previous.activeNodeId !== next.activeNodeId) {
+		addSetDifference(nodeIds, previous.neighborhood, next.neighborhood);
+		addSetDifference(nodeIds, next.neighborhood, previous.neighborhood);
+		if (previous.activeNodeId) nodeIds.add(previous.activeNodeId);
+		if (next.activeNodeId) nodeIds.add(next.activeNodeId);
+		addIndexedValues(
+			edgeIds,
+			index.runtimeEdgeIdsByNode,
+			previous.activeNodeId,
+		);
+		addIndexedValues(
+			edgeIds,
+			index.runtimeEdgeIdsByNode,
+			next.activeNodeId,
+		);
 	}
 	// A pin keeps activeNodeId fixed while the pointer visits other endpoints.
 	if (previous.shortcutHoverNodeId !== next.shortcutHoverNodeId) {

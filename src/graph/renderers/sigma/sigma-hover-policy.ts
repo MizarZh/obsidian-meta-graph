@@ -66,7 +66,7 @@ export function reduceSigmaNode(
 	data: RuntimeNodeAttributes,
 	state: SigmaHoverState,
 	palette: GraphPalette,
-): Partial<NodeDisplayData> {
+): Partial<NodeDisplayData> & { focusLabel?: boolean } {
 	const opacity = clampOpacity(data.opacity ?? 1);
 	const styledColor =
 		opacity === 1 ? {} : { color: withAlpha(data.color, opacity) };
@@ -81,12 +81,11 @@ export function reduceSigmaNode(
 	}
 	const ratio = planarZoomToSizeRatio(state.sizeRatio ?? 1);
 	const size = getPlanarNodeRadius(data.size, 100 / ratio) * ratio;
-	if (
+	const focusLabel =
 		!state.traceActive &&
-		state.activeHoverNodeId &&
-		(state.localHover !== false || state.pinnedNodeId) &&
-		!state.hoveredNeighborhood.has(node)
-	) {
+		!!state.activeHoverNodeId &&
+		(state.localHover !== false || !!state.pinnedNodeId);
+	if (focusLabel && !state.hoveredNeighborhood.has(node)) {
 		return {
 			...data,
 			size,
@@ -109,6 +108,7 @@ export function reduceSigmaNode(
 			size:
 				getPlanarNodeRadius(data.size, 100 / ratio, 'selected') * ratio,
 			highlighted: true,
+			focusLabel,
 			forceLabel: true,
 			zIndex: 3,
 		};
@@ -120,6 +120,7 @@ export function reduceSigmaNode(
 			size:
 				getPlanarNodeRadius(data.size, 100 / ratio, 'hovered') * ratio,
 			highlighted: true,
+			focusLabel,
 			forceLabel: true,
 			zIndex: 2,
 		};
@@ -128,7 +129,8 @@ export function reduceSigmaNode(
 		...data,
 		...styledColor,
 		size,
-		forceLabel: state.forceLabels,
+		forceLabel: focusLabel || state.forceLabels,
+		focusLabel,
 		zIndex: 0,
 	};
 }

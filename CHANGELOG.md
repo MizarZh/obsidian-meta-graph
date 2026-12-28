@@ -19,7 +19,7 @@ All notable changes to Meta Graph are documented here.
 ### Changed
 
 - Find query limits in Filters, link visibility in Links, and node badges in Notes. Showing or moving a visible panel activates its tab. Click an active tab to collapse its group.
-- Focused notes keep their labels when zooming out in Sigma.
+- In Sigma, local hover and pinned focus keep all highlighted note names visible at low label density and when zoomed out.
 - Stable layered Flowcharts leave less empty space between sparse branches from different folders.
 
 - Sigma applies wheel zoom in the next drawing frame to reduce input delay.

@@ -249,3 +249,49 @@ describe('Flow circle labels', () => {
 		},
 	);
 });
+
+it('keeps focused names at zero opacity, trying alternate sides before allowing overlap', () => {
+	const grid = new SigmaLabelOccupancy((index) =>
+		index.reserveNode('neighbor', 130, 100, 7),
+	);
+	const ctx = createLabelContext();
+	const draw = createNodeLabelDrawer(
+		(s) => s,
+		() => 0,
+		() => 'right',
+		() => 1,
+		() => '#000',
+		() => '#fff',
+		() => 'normal',
+		new CanvasTextWidthCache(),
+		undefined,
+		undefined,
+		grid,
+	);
+	const render = (focusLabel: boolean, hidden = false) => {
+		const data = {
+			...node,
+			key: 'anchor',
+			label: '焦点',
+			focusLabel,
+			highlighted: true,
+			hidden,
+		};
+		draw(ctx as unknown as CanvasRenderingContext2D, data, {
+			labelFont: 'Arial',
+			labelSize: 10,
+			labelWeight: 'normal',
+		} as Parameters<typeof draw>[2]);
+	};
+	render(false);
+	render(true, true);
+	expect(ctx.fillText).not.toHaveBeenCalled();
+	render(true);
+	expect(ctx.fillText).toHaveBeenLastCalledWith('焦点', 88, 100);
+	expect(grid.highlightedPlacements.get('anchor')?.side).toBe('left');
+	grid.clear();
+	expect(grid.highlightedPlacements.size).toBe(0);
+	grid.place({ x: 0, y: 0, width: 300, height: 200 }, undefined, false);
+	render(true);
+	expect(ctx.fillText).toHaveBeenCalledTimes(2);
+});

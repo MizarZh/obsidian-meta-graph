@@ -55,7 +55,10 @@ export function createNodeLabelDrawer(
 			context.restore();
 			return;
 		}
-		const opacity = getOpacity();
+		const focus = (data as { focusLabel?: boolean }).focusLabel;
+		const opacity = focus
+			? ((data as { opacity?: number }).opacity ?? 1)
+			: getOpacity();
 		if (opacity === 0 || data.hidden || typeof data.label !== 'string')
 			return;
 		const maxWidth = getMaxWidth();
@@ -121,7 +124,7 @@ export function createNodeLabelDrawer(
 			getLabelGap(labelSize, getLabelOffset()),
 			getLabelBackground(),
 			getLabelColor(),
-			data.forceLabel || data.highlighted || !avoidOverlap()
+			(!focus && (data.forceLabel || data.highlighted)) || !avoidOverlap()
 				? undefined
 				: occupancy,
 			avoidOverlap(),
@@ -144,6 +147,7 @@ export function createNodeHoverDrawer(
 	getMaxWidth: () => number = () => 0,
 	scaleNodeSize: (size: number) => number = (size) => size,
 	canWrapFlow: () => boolean = () => getMaxWidth() === 0,
+	occupancy?: SigmaLabelOccupancy,
 ): NodeHoverDrawingFunction<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
 	const wrap = createFlowLineCache();
 	return (context, data, settings) => {
@@ -162,6 +166,9 @@ export function createNodeHoverDrawer(
 			context.restore();
 			return;
 		}
+		// A pointer visiting a pinned neighbor must not draw it again at a second position.
+		const focus = (data as { focusLabel?: boolean }).focusLabel;
+		if (focus && !data.highlighted) return;
 		// Sigma also calls this drawer for the raw pointer target. Only the
 		// reducer's focus (hover, pin or selection) may outlast the zoom fade.
 		// Bound the extra visibility by the node's style and trace opacity.
@@ -222,14 +229,17 @@ export function createNodeHoverDrawer(
 			paddingX * 2;
 		const height =
 			(lines && lines.length > 1 ? size * 2.4 : size) + paddingY * 2;
+		const placement = focus
+			? occupancy?.highlightedPlacements.get(data.key as string)
+			: undefined;
 		drawNodeLabel(
 			context,
 			data,
 			width,
 			height,
 			paddingX,
-			getLabelPosition(),
-			getLabelGap(size, getLabelOffset()),
+			placement?.side ?? getLabelPosition(),
+			getLabelGap(size, getLabelOffset()) + (placement?.extraGap ?? 0),
 			getLabelBackground(),
 			getLabelColor(),
 			undefined,
@@ -354,6 +364,8 @@ function drawNodeLabel(
 	context: CanvasRenderingContext2D,
 	data: Pick<NodeDisplayData, 'x' | 'y' | 'label' | 'size'> & {
 		key?: string;
+		focusLabel?: boolean;
+		highlighted?: boolean;
 		flowLabel?: boolean;
 		labelRotation?: number;
 		labelDirection?: 1 | -1;
@@ -410,14 +422,14 @@ function drawNodeLabel(
 	// Sigma sets inline pixel dimensions in CSS coordinates, independent of DPR.
 	const viewportWidth = Number.parseFloat(context.canvas?.style?.width);
 	const viewportHeight = Number.parseFloat(context.canvas?.style?.height);
-	const at = (position: LabelPosition) =>
+	const at = (position: LabelPosition, extraGap = 0) =>
 		getViewportNodeLabelBox(
 			data,
 			width,
 			height,
 			paddingX,
 			position,
-			labelGap,
+			labelGap + extraGap,
 			avoidOverlap ? viewportWidth : 0,
 			viewportHeight,
 		);
@@ -434,30 +446,55 @@ function drawNodeLabel(
 	)
 		return;
 	if (occupancy) {
-		const fixedFlowLabel = data.flowLabel && labelPosition !== 'auto';
-		const place = (candidate: typeof box) =>
+		const focus = data.focusLabel;
+		const fixed = !focus && data.flowLabel && labelPosition !== 'auto';
+		const place = (candidate: typeof box, avoidNodes: boolean) =>
 			occupancy.place(
 				{ x: candidate.x, y: candidate.y, width, height },
 				data.key,
-				!fixedFlowLabel,
+				avoidNodes,
 			);
-		if (!place(box)) {
-			if (fixedFlowLabel || labelPosition === 'center') return;
-			let found = false;
-			for (const side of ['right', 'left', 'top', 'bottom'] as const) {
-				if (
-					side === labelPosition ||
-					(labelPosition === 'auto' && side === 'right')
-				)
-					continue;
-				const candidate = at(side);
-				if (!place(candidate)) continue;
-				box = candidate;
-				found = true;
-				break;
+		let chosen = labelPosition;
+		let extraGap = 0;
+		if (!place(box, !fixed)) {
+			if (fixed || (!focus && labelPosition === 'center')) return;
+			// Prefer an empty side, then allow crossing a dot before covering a name.
+			const findSide = (avoidNodes: boolean, offset = 0) => {
+				for (const side of [
+					'right',
+					'left',
+					'top',
+					'bottom',
+				] as const) {
+					if (
+						avoidNodes &&
+						!offset &&
+						(side === labelPosition ||
+							(labelPosition === 'auto' && side === 'right'))
+					)
+						continue;
+					const candidate = at(side, offset);
+					if (!place(candidate, avoidNodes)) continue;
+					box = candidate;
+					chosen = side;
+					extraGap = offset;
+					return true;
+				}
+				return false;
+			};
+			if (!findSide(true)) {
+				if (!focus) return;
+				// Try one more row, without unbounded searches in dense hubs.
+				// If all placements collide, still paint at the preferred anchor.
+				if (!findSide(true, height) && !findSide(false))
+					findSide(false, height);
 			}
-			if (!found) return;
 		}
+		if (focus && data.highlighted && data.key)
+			occupancy.highlightedPlacements.set(data.key, {
+				side: chosen,
+				extraGap,
+			});
 	}
 	context.textBaseline = 'middle';
 	context.textAlign = box.textAlign;

@@ -152,6 +152,11 @@ export class SigmaLabelOccupancy {
 	private readonly cells = new Map<number, Map<number, LabelBounds[]>>();
 
 	private indexed = false;
+	// The hover canvas must use the same side chosen by the label pass.
+	readonly highlightedPlacements = new Map<
+		string,
+		{ side: LabelPosition; extraGap: number }
+	>();
 
 	constructor(
 		private readonly indexNodes?: (grid: SigmaLabelOccupancy) => void,
@@ -160,6 +165,7 @@ export class SigmaLabelOccupancy {
 	clear(): void {
 		this.indexed = false;
 		this.cells.clear();
+		this.highlightedPlacements.clear();
 	}
 
 	reserveNode(nodeId: string, x: number, y: number, radius: number): void {

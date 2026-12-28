@@ -159,11 +159,16 @@ export class SigmaRenderer {
 		if (!instance) return;
 		const { width, height } = instance.getDimensions();
 		const scale = instance.scaleSize(1);
-		this.graph.forEachNode((id, attributes) => {
+		const local =
+			this.hoveredNeighborhood.size > 0 &&
+			!this.graph.getAttribute('traceActive');
+		const reserve = (id: string, attributes: RuntimeNodeAttributes) => {
 			if (
 				attributes.isBend ||
 				attributes.flowTextBox ||
-				(attributes.flowLabel && this.labelPosition !== 'auto')
+				(!local &&
+					attributes.flowLabel &&
+					this.labelPosition !== 'auto')
 			)
 				return;
 			const data = instance.getNodeDisplayData(id);
@@ -178,7 +183,14 @@ export class SigmaRenderer {
 			)
 				return;
 			grid.reserveNode(id, x, y, radius);
-		});
+		};
+		// Only focused nodes compete for space. Avoid a full scan on every pan.
+		if (local) {
+			for (const id of this.hoveredNeighborhood) {
+				if (this.graph.hasNode(id))
+					reserve(id, this.graph.getNodeAttributes(id));
+			}
+		} else this.graph.forEachNode(reserve);
 	});
 	private renderedSizeRatio = 1;
 	private overviewRadius = Infinity;
@@ -425,6 +437,7 @@ export class SigmaRenderer {
 					() => 0,
 					(size) => this.scaleTextBoxSize(size),
 					() => this.labelMaxWidth === 0,
+					this.labelOccupancy,
 				),
 				defaultDrawEdgeLabel: createEdgeLabelDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
