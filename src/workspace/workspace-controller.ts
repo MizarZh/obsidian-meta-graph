@@ -3,14 +3,8 @@ import {
 	type ViewConfiguration,
 	type ConfigurationSelection,
 } from '@/workspace/configuration/view-configuration';
-import {
-	setNodeBadgesInState,
-	setOverlayLayoutInState,
-} from '@/workspace/state/chart-settings';
 import { TFile, type App } from 'obsidian';
 import type {
-	ArcDirection,
-	ArcLabelAngle,
 	ChartStyleConfig,
 	ChartSource,
 	ChartGroup,
@@ -20,15 +14,9 @@ import type {
 	DefaultLinkStyle,
 	DefaultNodeStyle,
 	DebugSnapshot,
-	FlowDirection,
-	FlowEdgeStyle,
-	FlowRelationRule,
 	GraphQuery,
 	KnowledgeEdge,
 	KnowledgeNode,
-	LabelPosition,
-	LayoutNodeSort,
-	LayoutSortDirection,
 	LinkStyleRule,
 	MetaGraphDocument,
 	DockConnectionDirection,
@@ -37,64 +25,12 @@ import type {
 	NodeStyleRule,
 	PlanarRendererKind,
 	RendererDebugState,
-	ThreeLabelResolution,
 	ViewMode,
 	WorkspacePerformanceSample,
 	WorkspaceState,
 } from '@/core/types';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
 import { serializeMetaGraphState } from '@/workspace/meta-graph-model';
-import {
-	setArcDirectionInState,
-	setArcLabelAngleInState,
-	setArcSpacingInState,
-	setCubeFaceOpacityInState,
-	setCubeFreeCameraInState,
-	setCubeSizeInState,
-	setEnableForceLayoutInState,
-	setFadeDistanceInState,
-	setFlowDirectionInState,
-	setFlowEdgeStyleInState,
-	setFlowCornerRadiusInState,
-	setFlowLaneSpacingInState,
-	setFlowLayerSpacingInState,
-	setFlowRelationRulesInState,
-	setFlowSpacingInState,
-	setForceLabelsInState,
-	setAvoidLabelOverlapInState,
-	setShowLegendInState,
-	setShowMinimapInState,
-	setShowTraceInState,
-	setTimelineInState,
-	setGraphForceSettingInState,
-	setStableLayoutInState,
-	setNetworkLayoutInState,
-	setFlowLayoutInState,
-	setFlowTextNodesInState,
-	setFlowSimplifyEdgesInState,
-	resetGraphForcesInState,
-	setGraphSpacingInState,
-	setLabelBoldInState,
-	setLabelItalicInState,
-	setLabelDarkBackgroundColorInState,
-	setLabelDarkBackgroundOpacityInState,
-	setLabelDarkTextColorInState,
-	setLabelDensityInState,
-	setLabelLightBackgroundColorInState,
-	setLabelLightBackgroundOpacityInState,
-	setLabelLightTextColorInState,
-	setLabelOffsetInState,
-	setLabelMaxWidthInState,
-	setLabelPositionInState,
-	setLabelSizeInState,
-	setScaleLabelsWithZoomInState,
-	setThreeLabelResolutionInState,
-	setLayoutNodeSortInState,
-	setLayoutSortDirectionInState,
-	setMergeReciprocalEdgesInState,
-	setParallelEdgeStyleInState,
-	type GraphForceSettingKey,
-} from '@/workspace/state/chart-settings';
 import {
 	setDefaultLinkStyleInState,
 	setDefaultNodeStyleInState,
@@ -196,8 +132,9 @@ import { WorkspaceRefreshCoordinator } from '@/workspace/controller/workspace-re
 import { WorkspaceConnectionCoordinator } from '@/workspace/controller/workspace-connection-coordinator';
 import { WorkspaceTemplateCoordinator } from '@/workspace/controller/workspace-template-coordinator';
 
-export class WorkspaceController {
-	private readonly store: WorkspaceStore;
+import { WorkspaceChartSettings } from '@/workspace/controller/workspace-chart-settings';
+
+export class WorkspaceController extends WorkspaceChartSettings {
 	private readonly refreshCoordinator: WorkspaceRefreshCoordinator;
 	private readonly connectionCoordinator: WorkspaceConnectionCoordinator<TFile>;
 	private readonly templateCoordinator: WorkspaceTemplateCoordinator;
@@ -213,8 +150,10 @@ export class WorkspaceController {
 		document?: MetaGraphDocument,
 		readOnly = false,
 	) {
-		this.store = new WorkspaceStore(
-			createWorkspaceState(maxNodes, fadeDistance, document),
+		super(
+			new WorkspaceStore(
+				createWorkspaceState(maxNodes, fadeDistance, document),
+			),
 		);
 		this.refreshCoordinator = new WorkspaceRefreshCoordinator(
 			this.workspaceIndex,
@@ -247,10 +186,6 @@ export class WorkspaceController {
 				),
 			commit: (state) => this.setWorkspaceState(state),
 		});
-	}
-
-	private get state(): WorkspaceState {
-		return this.store.snapshot;
 	}
 
 	get snapshot(): WorkspaceState {
@@ -402,222 +337,6 @@ export class WorkspaceController {
 		this.setWorkspaceState(result.state, result.runQuery);
 	}
 
-	setFlowEdgeStyle(flowEdgeStyle: FlowEdgeStyle): void {
-		this.setWorkspaceState(
-			setFlowEdgeStyleInState(this.state, flowEdgeStyle),
-		);
-	}
-
-	setFlowDirection(flowDirection: FlowDirection): void {
-		this.setWorkspaceState(
-			setFlowDirectionInState(this.state, flowDirection),
-		);
-	}
-
-	setFlowRelationRules(flowRelationRules: FlowRelationRule[]): void {
-		this.setWorkspaceState(
-			setFlowRelationRulesInState(this.state, flowRelationRules),
-		);
-	}
-
-	setArcDirection(arcDirection: ArcDirection): void {
-		this.setWorkspaceState(
-			setArcDirectionInState(this.state, arcDirection),
-		);
-	}
-
-	setArcLabelAngle(arcLabelAngle: ArcLabelAngle): void {
-		this.setWorkspaceState(
-			setArcLabelAngleInState(this.state, arcLabelAngle),
-		);
-	}
-
-	setLayoutNodeSort(nodeSort: LayoutNodeSort): void {
-		this.setWorkspaceState(setLayoutNodeSortInState(this.state, nodeSort));
-	}
-
-	setLayoutSortDirection(nodeSortDirection: LayoutSortDirection): void {
-		this.setWorkspaceState(
-			setLayoutSortDirectionInState(this.state, nodeSortDirection),
-		);
-	}
-
-	setFadeDistance(fadeDistance: number): void {
-		this.setWorkspaceState(
-			setFadeDistanceInState(this.state, fadeDistance),
-		);
-	}
-
-	setLabelSize(labelSize: number): void {
-		this.setWorkspaceState(setLabelSizeInState(this.state, labelSize));
-	}
-
-	setScaleLabelsWithZoom(scaleLabelsWithZoom: boolean): void {
-		this.setWorkspaceState(
-			setScaleLabelsWithZoomInState(this.state, scaleLabelsWithZoom),
-		);
-	}
-
-	setThreeLabelResolution(resolution: ThreeLabelResolution): void {
-		this.setWorkspaceState(
-			setThreeLabelResolutionInState(this.state, resolution),
-		);
-	}
-
-	setLabelBold(labelBold: boolean): void {
-		this.setWorkspaceState(setLabelBoldInState(this.state, labelBold));
-	}
-
-	setLabelItalic(labelItalic: boolean): void {
-		this.setWorkspaceState(setLabelItalicInState(this.state, labelItalic));
-	}
-
-	setLabelPosition(labelPosition: LabelPosition): void {
-		this.setWorkspaceState(
-			setLabelPositionInState(this.state, labelPosition),
-		);
-	}
-
-	setLabelMaxWidth(value: number): void {
-		this.setWorkspaceState(setLabelMaxWidthInState(this.state, value));
-	}
-
-	setLabelOffset(labelOffset: number): void {
-		this.setWorkspaceState(setLabelOffsetInState(this.state, labelOffset));
-	}
-
-	setLabelLightTextColor(labelLightTextColor: string): void {
-		this.setWorkspaceState(
-			setLabelLightTextColorInState(this.state, labelLightTextColor),
-		);
-	}
-
-	setLabelLightBackgroundColor(labelLightBackgroundColor: string): void {
-		this.setWorkspaceState(
-			setLabelLightBackgroundColorInState(
-				this.state,
-				labelLightBackgroundColor,
-			),
-		);
-	}
-
-	setLabelLightBackgroundOpacity(value: number): void {
-		this.setWorkspaceState(
-			setLabelLightBackgroundOpacityInState(this.state, value),
-		);
-	}
-
-	setLabelDarkTextColor(labelDarkTextColor: string): void {
-		this.setWorkspaceState(
-			setLabelDarkTextColorInState(this.state, labelDarkTextColor),
-		);
-	}
-
-	setLabelDarkBackgroundColor(labelDarkBackgroundColor: string): void {
-		this.setWorkspaceState(
-			setLabelDarkBackgroundColorInState(
-				this.state,
-				labelDarkBackgroundColor,
-			),
-		);
-	}
-
-	setLabelDarkBackgroundOpacity(value: number): void {
-		this.setWorkspaceState(
-			setLabelDarkBackgroundOpacityInState(this.state, value),
-		);
-	}
-
-	setLabelDensity(labelDensity: number): void {
-		this.setWorkspaceState(
-			setLabelDensityInState(this.state, labelDensity),
-		);
-	}
-
-	setMergeReciprocalEdges(value: boolean): void {
-		this.setWorkspaceState(
-			setMergeReciprocalEdgesInState(this.state, value),
-		);
-	}
-
-	setParallelEdgeStyle(value: 'straight' | 'curve'): void {
-		this.setWorkspaceState(setParallelEdgeStyleInState(this.state, value));
-	}
-
-	setCubeFaceOpacity(cubeFaceOpacity: number): void {
-		this.setWorkspaceState(
-			setCubeFaceOpacityInState(this.state, cubeFaceOpacity),
-		);
-	}
-
-	setCubeSize(cubeSize: number): void {
-		this.setWorkspaceState(setCubeSizeInState(this.state, cubeSize));
-	}
-
-	setCubeFreeCamera(cubeFreeCamera: boolean): void {
-		this.setWorkspaceState(
-			setCubeFreeCameraInState(this.state, cubeFreeCamera),
-		);
-	}
-
-	setAvoidLabelOverlap(value: boolean): void {
-		this.setWorkspaceState(setAvoidLabelOverlapInState(this.state, value));
-	}
-
-	setForceLabels(forceLabels: boolean): void {
-		this.setWorkspaceState(setForceLabelsInState(this.state, forceLabels));
-	}
-
-	setNodeBadges(value: import('@/core/types').NodeBadgeSettings): void {
-		this.setWorkspaceState(setNodeBadgesInState(this.state, value));
-	}
-
-	setShowLegend(showLegend: boolean): void {
-		this.setWorkspaceState(setShowLegendInState(this.state, showLegend));
-	}
-	setShowMinimap(value: boolean): void {
-		this.setWorkspaceState(setShowMinimapInState(this.state, value));
-	}
-	setOverlayLayout(
-		value: import('@/core/types/overlay').OverlayLayout,
-	): void {
-		this.setWorkspaceState(setOverlayLayoutInState(this.state, value));
-	}
-
-	setShowTrace(value: boolean): void {
-		this.setWorkspaceState(setShowTraceInState(this.state, value));
-	}
-
-	setTimeline(patch: Partial<import('@/core/types').TimelineConfig>): void {
-		this.setWorkspaceState(setTimelineInState(this.state, patch));
-	}
-
-	setFlowTextNodes(value: boolean): void {
-		this.setWorkspaceState(setFlowTextNodesInState(this.state, value));
-	}
-
-	setFlowSimplifyEdges(value: boolean): void {
-		this.setWorkspaceState(setFlowSimplifyEdgesInState(this.state, value));
-	}
-
-	setFlowLayout(value: import('@/core/types').FlowLayoutKind): void {
-		this.setWorkspaceState(setFlowLayoutInState(this.state, value));
-	}
-
-	setNetworkLayout(value: import('@/core/types').NetworkLayoutKind): void {
-		this.setWorkspaceState(setNetworkLayoutInState(this.state, value));
-	}
-
-	setStableLayout(value: boolean): void {
-		this.setWorkspaceState(setStableLayoutInState(this.state, value));
-	}
-
-	setEnableForceLayout(enableForceLayout: boolean): void {
-		this.setWorkspaceState(
-			setEnableForceLayoutInState(this.state, enableForceLayout),
-		);
-	}
-
 	setManualNodePosition(
 		nodeId: NodeId,
 		position: { x: number; y: number },
@@ -681,66 +400,6 @@ export class WorkspaceController {
 
 	deleteGroup(groupId: string): void {
 		this.setWorkspaceState(deleteGroupInState(this.state, groupId));
-	}
-
-	setGraphSpacing(graphSpacing: number): void {
-		this.setWorkspaceState(
-			setGraphSpacingInState(this.state, graphSpacing),
-		);
-	}
-
-	resetGraphForces(): void {
-		this.setWorkspaceState(resetGraphForcesInState(this.state));
-	}
-
-	setGraphCenterForce(centerForce: number): void {
-		this.setGraphForceSetting('centerForce', centerForce);
-	}
-
-	setGraphRepelForce(repelForce: number): void {
-		this.setGraphForceSetting('repelForce', repelForce);
-	}
-
-	setGraphLinkForce(linkForce: number): void {
-		this.setGraphForceSetting('linkForce', linkForce);
-	}
-
-	setGraphDragLinkForce(dragLinkForce: number): void {
-		this.setGraphForceSetting('dragLinkForce', dragLinkForce);
-	}
-
-	setGraphReturnForce(returnForce: number): void {
-		this.setGraphForceSetting('returnForce', returnForce);
-	}
-
-	setGraphLinkDistance(linkDistance: number): void {
-		this.setGraphForceSetting('linkDistance', linkDistance);
-	}
-
-	setFlowSpacing(flowSpacing: number): void {
-		this.setWorkspaceState(setFlowSpacingInState(this.state, flowSpacing));
-	}
-
-	setFlowLayerSpacing(flowLayerSpacing: number): void {
-		this.setWorkspaceState(
-			setFlowLayerSpacingInState(this.state, flowLayerSpacing),
-		);
-	}
-
-	setFlowLaneSpacing(flowLaneSpacing: number): void {
-		this.setWorkspaceState(
-			setFlowLaneSpacingInState(this.state, flowLaneSpacing),
-		);
-	}
-
-	setFlowCornerRadius(flowCornerRadius: number): void {
-		this.setWorkspaceState(
-			setFlowCornerRadiusInState(this.state, flowCornerRadius),
-		);
-	}
-
-	setArcSpacing(arcSpacing: number): void {
-		this.setWorkspaceState(setArcSpacingInState(this.state, arcSpacing));
 	}
 
 	addCuratedFile(path: NodeId, groupId?: string): void {
@@ -1217,14 +876,5 @@ export class WorkspaceController {
 		result: WorkspaceCuratedActionResult,
 	): void {
 		this.setWorkspaceState(result.state, result.runQuery);
-	}
-
-	private setGraphForceSetting(
-		key: GraphForceSettingKey,
-		value: number,
-	): void {
-		this.setWorkspaceState(
-			setGraphForceSettingInState(this.state, key, value),
-		);
 	}
 }

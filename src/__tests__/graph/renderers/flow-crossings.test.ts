@@ -119,7 +119,7 @@ describe('flow crossing clearance', () => {
 	});
 });
 
-function scene() {
+function scene(fixedCamera = false) {
 	const context = paint();
 	const state = {
 		background: '#fff',
@@ -166,7 +166,7 @@ function scene() {
 				getSetting: () => 1,
 				getCamera: () => ({
 					getState: () => ({
-						ratio: 1 / zoom,
+						ratio: fixedCamera ? 1 : 1 / zoom,
 						x: 0.5,
 						y: 0.5,
 						angle: 0,
@@ -283,6 +283,14 @@ describe('Sigma flow crossing layer', () => {
 		state.flowShortcuts = undefined;
 		layer.update();
 		expect(canvas.hidden).toBe(false);
+	});
+	it('reprojects crossings when only the graph-to-viewport scale changes', () => {
+		const { layer, context, zoom } = scene(true);
+		layer.update();
+		expect(context.rect.mock.calls.at(-1)?.[0]).toBeCloseTo(46.2);
+		zoom(1.5);
+		layer.update();
+		expect(context.rect.mock.calls.at(-1)?.[0]).toBeCloseTo(66.2);
 	});
 	it('batches camera changes, then draws at the final projection', () => {
 		vi.useFakeTimers();

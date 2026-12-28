@@ -37,11 +37,24 @@ const projection: GraphProjection = {
 };
 
 describe('flow insertion layout', () => {
+	it('places a declaring note above its prerequisite in bottom-up flow', () => {
+		const graph = new GraphologyAdapter(palette).fromProjection(projection);
+		const anchor = new Map([['B.md', { x: 0, y: 0 }]]);
+		placeNewFlowNodes(graph, anchor, ['A.md'], {
+			flowDirection: 'DT',
+			flowLayerSpacing: 1,
+			flowLaneSpacing: 1,
+			flowRelationRules: [
+				{ id: 'prior', field: 'leads-to', placement: 'before' },
+			],
+		});
+		expect(graph.getNodeAttribute('A.md', 'y')).toBe(220);
+	});
 	it.each([
 		['LR', { x: 1, y: 0, crossX: 0, crossY: 1 }],
 		['RL', { x: -1, y: 0, crossX: 0, crossY: 1 }],
-		['TD', { x: 0, y: 1, crossX: 1, crossY: 0 }],
-		['DT', { x: 0, y: -1, crossX: 1, crossY: 0 }],
+		['TD', { x: 0, y: -1, crossX: 1, crossY: 0 }],
+		['DT', { x: 0, y: 1, crossX: 1, crossY: 0 }],
 	] as const)(
 		'maps %s forward insertion direction',
 		(flowDirection, expected) => {
@@ -54,8 +67,8 @@ describe('flow insertion layout', () => {
 	it.each([
 		['LR', { x: 220, y: 0 }],
 		['RL', { x: -220, y: 0 }],
-		['TD', { x: 0, y: 220 }],
-		['DT', { x: 0, y: -220 }],
+		['TD', { x: 0, y: -220 }],
+		['DT', { x: 0, y: 220 }],
 	] as const)(
 		'places new downstream nodes for %s flow',
 		(flowDirection, expected) => {

@@ -1,3 +1,4 @@
+import { webglOnly } from './scripts/webgl-only.mjs';
 import { prepareElkWorker } from './scripts/elk-worker.mjs';
 import { localDeploy } from './scripts/local-deploy.mjs';
 import esbuild from 'esbuild';
@@ -108,6 +109,7 @@ const context = await esbuild.context({
 	bundle: true,
 	plugins: [
 		excludeLegacyRenderer,
+		webglOnly,
 		sveltePlugin(),
 		forceWorkers,
 		elkWorker,

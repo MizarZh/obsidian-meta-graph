@@ -2,7 +2,7 @@ import { normalizeNodeBadges } from '@/workspace/meta-graph/node-badges';
 import { normalizeOverlayLayout } from '@/workspace/meta-graph/overlay-layout';
 import { getActiveChart } from '@/workspace/state/chart-selectors';
 import { normalizeTimeline } from '@/graph/timeline';
-import type { TimelineConfig } from '@/core/types';
+import { normalizeFlowBranchFade, type TimelineConfig } from '@/core/types';
 import type {
 	ArcDirection,
 	ArcLabelAngle,
@@ -17,9 +17,13 @@ import type {
 	WorkspaceState,
 } from '@/core/types';
 import {
-	DEFAULT_FLOW_CORNER_RADIUS,
-	MAX_FLOW_CORNER_RADIUS,
-} from '@/workspace/meta-graph-model';
+	clampUnitInterval,
+	clampCubeFaceOpacity,
+	clampCubeSize,
+	normalizeForceSetting,
+	normalizeFlowCornerRadius,
+} from '@/workspace/meta-graph/chart-parameters';
+import { normalizeLabelMaxWidth } from '@/graph/label-text';
 import { updateActiveChartState } from '@/workspace/state/state-updaters';
 import { DEFAULT_GRAPH_FORCE_SETTINGS } from '@/layouts/force-layout';
 
@@ -141,7 +145,7 @@ export function setLabelMaxWidthInState(
 	return setDisplayValue(
 		state,
 		'labelMaxWidth',
-		Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
+		normalizeLabelMaxWidth(value),
 	);
 }
 
@@ -177,7 +181,7 @@ export function setLabelLightBackgroundOpacityInState(
 	return setDisplayValue(
 		state,
 		'labelLightBackgroundOpacity',
-		Math.max(0, Math.min(1, labelLightBackgroundOpacity)),
+		clampUnitInterval(labelLightBackgroundOpacity),
 	);
 }
 
@@ -206,7 +210,7 @@ export function setLabelDarkBackgroundOpacityInState(
 	return setDisplayValue(
 		state,
 		'labelDarkBackgroundOpacity',
-		Math.max(0, Math.min(1, labelDarkBackgroundOpacity)),
+		clampUnitInterval(labelDarkBackgroundOpacity),
 	);
 }
 
@@ -214,7 +218,7 @@ export function setLabelDensityInState(
 	state: WorkspaceState,
 	labelDensity: number,
 ): WorkspaceState {
-	const density = Math.max(0, Math.min(1, labelDensity));
+	const density = clampUnitInterval(labelDensity);
 	return setDisplayValue(state, 'labelDensity', density);
 }
 
@@ -222,7 +226,7 @@ export function setCubeFaceOpacityInState(
 	state: WorkspaceState,
 	cubeFaceOpacity: number,
 ): WorkspaceState {
-	const opacity = Math.max(0.05, Math.min(1, cubeFaceOpacity));
+	const opacity = clampCubeFaceOpacity(cubeFaceOpacity);
 	return setDisplayValue(state, 'cubeFaceOpacity', opacity);
 }
 
@@ -248,7 +252,7 @@ export function setCubeSizeInState(
 	state: WorkspaceState,
 	cubeSize: number,
 ): WorkspaceState {
-	const size = Math.max(120, Math.min(320, cubeSize));
+	const size = clampCubeSize(cubeSize);
 	return setDisplayValue(state, 'cubeSize', size);
 }
 
@@ -403,7 +407,32 @@ export function setFlowSimplifyEdgesInState(
 		Boolean(getActiveChart(state).layout.flowSimplifyEdges) === value
 	)
 		return state;
-	// This chart-only display preference has no projected state fields.
+	return updateFlowLinkDisplay(state, { flowSimplifyEdges: value });
+}
+
+export function setFlowBranchFadeInState(
+	state: WorkspaceState,
+	value: number,
+): WorkspaceState {
+	if (state.mode !== 'flow') return state;
+	const layout = getActiveChart(state).layout;
+	const flowBranchFade = normalizeFlowBranchFade(value);
+	if (
+		layout.flowLayout !== 'stable-layered' ||
+		(layout.flowBranchFade ?? 0) === flowBranchFade
+	)
+		return state;
+	return updateFlowLinkDisplay(state, { flowBranchFade });
+}
+
+function updateFlowLinkDisplay(
+	state: WorkspaceState,
+	patch: Pick<
+		MetaGraphChart['layout'],
+		'flowSimplifyEdges' | 'flowBranchFade'
+	>,
+): WorkspaceState {
+	// These chart-only display preferences have no projected state fields.
 	// Re-projecting them would clone manualLayout and invalidate every style.
 	return {
 		...state,
@@ -411,7 +440,7 @@ export function setFlowSimplifyEdgesInState(
 			chart.id === state.activeChartId
 				? {
 						...chart,
-						layout: { ...chart.layout, flowSimplifyEdges: value },
+						layout: { ...chart.layout, ...patch },
 					}
 				: chart,
 		),
@@ -459,7 +488,7 @@ export function setGraphForceSettingInState(
 	key: GraphForceSettingKey,
 	value: number,
 ): WorkspaceState {
-	const normalized = normalizeForceSetting(value);
+	const normalized = normalizeForceSetting(value, 1);
 	const chart = getActiveChart(state);
 	if (chart.layout[key] === normalized) return state;
 	return applyGraphForceSettings(state, { [key]: normalized });
@@ -563,14 +592,4 @@ function updateActiveChartLayout(
 
 function normalizeSpacing(value: number): number {
 	return Number.isFinite(value) && value > 0 ? value : 1;
-}
-
-function normalizeFlowCornerRadius(value: number): number {
-	return Number.isFinite(value) && value >= 0
-		? Math.min(value, MAX_FLOW_CORNER_RADIUS)
-		: DEFAULT_FLOW_CORNER_RADIUS;
-}
-
-function normalizeForceSetting(value: number): number {
-	return Number.isFinite(value) && value >= 0 ? value : 1;
 }

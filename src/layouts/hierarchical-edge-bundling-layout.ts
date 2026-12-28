@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import {
 	cluster,
 	hierarchy,
@@ -12,7 +13,10 @@ import {
 	type RadialGroupGeometry,
 } from '@/layouts/group-geometry';
 import type { LayoutEngine } from '@/layouts/layout-engine';
-import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
+import {
+	createPolylineRoute,
+	type PlanarEdgeRoute,
+} from '@/layouts/planar-geometry';
 import {
 	compareLayoutNodeIds,
 	type LayoutNodeSort,
@@ -153,49 +157,16 @@ function applyBundledEdges(
 			),
 			getCanonicalParallelLane(attributes) * 12,
 		);
-		if (points.length < 2) {
-			continue;
-		}
-		const labelSegment = Math.floor((points.length - 2) / 2);
-		const labelStart = points[labelSegment];
-		const labelEnd = points[labelSegment + 1];
-		const arrowPoint = points.at(-1);
-		const arrowPreviousPoint = points.at(-2);
-		if (!labelStart || !labelEnd || !arrowPoint || !arrowPreviousPoint) {
-			continue;
-		}
-		routes.set(edge, {
-			id: edge,
+		const route = createPolylineRoute(
+			edge,
 			source,
 			target,
-			start: points[0]!,
-			commands: points.slice(1).map((point) => ({
-				kind: 'line' as const,
-				to: point,
-			})),
-			parallelRouteOwner: 'layout',
-			arrow: directed
-				? {
-						position: arrowPoint,
-						angle: Math.atan2(
-							arrowPoint.y - arrowPreviousPoint.y,
-							arrowPoint.x - arrowPreviousPoint.x,
-						),
-					}
-				: undefined,
-			label: {
-				position: {
-					x: (labelStart.x + labelEnd.x) / 2,
-					y: (labelStart.y + labelEnd.y) / 2,
-				},
-				angle: Math.atan2(
-					labelEnd.y - labelStart.y,
-					labelEnd.x - labelStart.x,
-				),
-			},
-			labelSegment,
-			arrowSegment: directed ? points.length - 2 : undefined,
-		});
+			points,
+			directed,
+			'segment',
+		);
+		if (!route) continue;
+		routes.set(edge, route);
 		graph.setEdgeAttribute(edge, 'parallelRouteOwner', 'layout');
 	}
 	return routes;
@@ -207,16 +178,13 @@ function createHierarchy(
 	groupByNode: ReadonlyMap<string, string> = new Map(),
 ): BundleNode {
 	const root: BundleNode = { name: 'Notes', kind: 'root', children: [] };
-	const nodeIds = graph
-		.nodes()
-		.filter((id) => !graph.getNodeAttribute(id, 'isBend'))
-		.sort((left, right) => {
-			const leftPath = graph.getNodeAttribute(left, 'path') || left;
-			const rightPath = graph.getNodeAttribute(right, 'path') || right;
-			return leftPath.localeCompare(rightPath, undefined, {
-				sensitivity: 'base',
-			});
+	const nodeIds = getLayoutNodeIds(graph).sort((left, right) => {
+		const leftPath = graph.getNodeAttribute(left, 'path') || left;
+		const rightPath = graph.getNodeAttribute(right, 'path') || right;
+		return leftPath.localeCompare(rightPath, undefined, {
+			sensitivity: 'base',
 		});
+	});
 	const groupById = new Map(
 		groups.map((group) => [group.id, group] as const),
 	);
@@ -356,24 +324,12 @@ function createRadialGroupGeometries(
 }
 
 function calculateRadius(graph: RuntimeGraph, spacing: number): number {
-	const nodeCount = Math.max(
-		1,
-		graph
-			.nodes()
-			.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend'))
-			.length,
-	);
+	const nodeCount = Math.max(1, getLayoutNodeIds(graph).length);
 	return Math.max(180, nodeCount * 18) * spacing;
 }
 
 function calculateAngularRange(graph: RuntimeGraph): number {
-	const nodeCount = Math.max(
-		1,
-		graph
-			.nodes()
-			.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend'))
-			.length,
-	);
+	const nodeCount = Math.max(1, getLayoutNodeIds(graph).length);
 	return Math.PI * 2 * ((nodeCount - 1) / nodeCount);
 }
 

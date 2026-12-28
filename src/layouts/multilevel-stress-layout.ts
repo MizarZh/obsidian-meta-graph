@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import { separateStressGroups } from '@/layouts/stress-group-separation';
 import { refineStressSpacing } from '@/layouts/stress-spacing';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
@@ -29,10 +30,7 @@ export class MultilevelStressLayout implements LayoutEngine {
 	) {}
 
 	async apply(graph: RuntimeGraph): Promise<void> {
-		const ids = graph
-			.nodes()
-			.filter((id) => !graph.getNodeAttribute(id, 'isBend'))
-			.sort();
+		const ids = getLayoutNodeIds(graph).sort();
 		const n = ids.length;
 		if (!n || this.isStale()) return;
 		const index = new Map(ids.map((id, i) => [id, i]));

@@ -17,7 +17,7 @@ import {
 import type { G6GraphData } from '@/graph/renderers/g6/g6-data';
 import type { G6LabelControllerSnapshot } from '@/graph/renderers/g6/g6-label-controller';
 import { G6_INTERACTION_STATE } from '@/graph/renderers/g6/g6-styles';
-import type { G6RendererOptions } from '@/graph/renderers/renderer-options';
+import type { PlanarRendererOptions } from '@/graph/renderers/renderer-options';
 
 const flowTitles = vi.hoisted(() => ({
 	update: vi.fn(),
@@ -1588,7 +1588,8 @@ describe('G6 renderer', () => {
 		expect(edge.arrow.style.visibility).toBe('hidden');
 		expect(edge.text.style.visibility).toBe('hidden');
 		c.key.style.fill = c.attributes.fill = '#987654';
-		c.text.style.visibility = edge.arrow.style.visibility = 'visible';
+		Object.assign(c.text.style, { visibility: 'visible' });
+		Object.assign(edge.arrow.style, { visibility: 'visible' });
 		const update = listeners.get(GraphEvent.AFTER_ELEMENT_UPDATE)!;
 		update({ data: { id: 'C.md' } });
 		update({ data: { id: 'B-C' } });
@@ -2025,7 +2026,7 @@ function createLargeLabelGraph(): RuntimeGraph {
 	return graph;
 }
 
-function createOptions(graph: RuntimeGraph): G6RendererOptions {
+function createOptions(graph: RuntimeGraph): PlanarRendererOptions {
 	return {
 		graph,
 		container: createTestContainer(),
@@ -2217,7 +2218,7 @@ function attachRetainedShapes(
 		vi.fn(),
 	);
 	Object.assign(
-		fake.instance.getPluginInstance('meta-graph-label-controller')!,
+		fake.instance.getPluginInstance('meta-graph-label-controller'),
 		{ localFocus },
 	);
 	return { owner, listeners, localFocus };

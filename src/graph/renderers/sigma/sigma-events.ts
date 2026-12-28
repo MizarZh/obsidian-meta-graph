@@ -9,6 +9,8 @@ export function bindGraphEvents(
 	callbacks: GraphEventCallbacks,
 ): () => void {
 	const sigma = renderer.instance;
+	const isBend = (node: string) =>
+		sigma.getGraph().getNodeAttribute(node, 'isBend');
 	const mouseCaptor = sigma.getMouseCaptor();
 	let connectionDrag: ConnectionDragState | undefined;
 	let draggedNodeId: string | undefined;
@@ -43,7 +45,7 @@ export function bindGraphEvents(
 			event.preventSigmaDefault();
 			return;
 		}
-		if (sigma.getGraph().getNodeAttribute(node, 'isBend')) {
+		if (isBend(node)) {
 			return;
 		}
 		if ('shiftKey' in event.original && event.original.shiftKey) {
@@ -55,7 +57,7 @@ export function bindGraphEvents(
 		callbacks.onSelect(node);
 	};
 	const doubleClickNode = ({ node }: { node: string }) => {
-		if (!sigma.getGraph().getNodeAttribute(node, 'isBend')) {
+		if (!isBend(node)) {
 			callbacks.onSelect(node);
 			callbacks.onOpen(node);
 		}
@@ -116,7 +118,7 @@ export function bindGraphEvents(
 	}) => {
 		event.original.preventDefault();
 		event.preventSigmaDefault();
-		if (!sigma.getGraph().getNodeAttribute(node, 'isBend')) {
+		if (!isBend(node)) {
 			callbacks.onSelect(node);
 			if (isMouseContextEvent(event.original)) {
 				callbacks.onContextMenu?.(
@@ -183,7 +185,7 @@ export function bindGraphEvents(
 	};
 
 	const enterNode = ({ node }: { node: string }) => {
-		if (!sigma.getGraph().getNodeAttribute(node, 'isBend')) {
+		if (!isBend(node)) {
 			hoveredNodeId = node;
 			if (connectionDrag && node !== connectionDrag.sourceNodeId) {
 				connectionDrag = { ...connectionDrag, targetNodeId: node };
@@ -229,7 +231,7 @@ export function bindGraphEvents(
 		if (
 			!(event.original instanceof MouseEvent) ||
 			event.original.button !== 0 ||
-			sigma.getGraph().getNodeAttribute(node, 'isBend')
+			isBend(node)
 		) {
 			return;
 		}
@@ -348,10 +350,7 @@ export function bindGraphEvents(
 		}
 		const { sourceNodeId } = connectionDrag;
 		endConnectionDrag();
-		if (
-			node !== sourceNodeId &&
-			!sigma.getGraph().getNodeAttribute(node, 'isBend')
-		) {
+		if (node !== sourceNodeId && !isBend(node)) {
 			callbacks.onConnect?.(sourceNodeId, node);
 		}
 	};

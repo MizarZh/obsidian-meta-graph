@@ -46,3 +46,47 @@ export interface PlanarLayoutGeometry {
 	edgeRoutes?: ReadonlyMap<string, PlanarEdgeRoute>;
 	groupGeometries: LayoutGroupGeometry[];
 }
+
+/** Arc labels follow the middle vertex, bundled labels bisect the middle segment. */
+export function createPolylineRoute(
+	id: string,
+	source: string,
+	target: string,
+	points: readonly PlanarPoint[],
+	directed: boolean,
+	anchor: 'vertex' | 'segment',
+): PlanarEdgeRoute | undefined {
+	if (points.length < 2) return;
+	const labelSegment = Math.floor((points.length - 2) / 2);
+	const index =
+		anchor === 'vertex'
+			? Math.floor((points.length - 1) / 2)
+			: labelSegment;
+	const a = points[index]!,
+		b = points[index + 1]!;
+	const end = points.at(-1)!,
+		previous = points.at(-2)!;
+	return {
+		id,
+		source,
+		target,
+		start: points[0]!,
+		commands: points.slice(1).map((to) => ({ kind: 'line', to })),
+		parallelRouteOwner: 'layout',
+		arrow: directed
+			? {
+					position: end,
+					angle: Math.atan2(end.y - previous.y, end.x - previous.x),
+				}
+			: undefined,
+		label: {
+			position:
+				anchor === 'vertex'
+					? a
+					: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+			angle: Math.atan2(b.y - a.y, b.x - a.x),
+		},
+		labelSegment,
+		arrowSegment: directed ? points.length - 2 : undefined,
+	};
+}

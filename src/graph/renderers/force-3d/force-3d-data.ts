@@ -143,19 +143,7 @@ export function syncForce3DDataStyles(
 		if (Boolean(node.hidden) !== Boolean(attributes.hidden)) {
 			result.nodeVisibilityChanged = true;
 		}
-		node.label = attributes.label;
-		node.color = attributes.color;
-		node.size = attributes.size;
-		if ((attributes.opacity ?? 1) === 1) {
-			delete node.opacity;
-		} else {
-			node.opacity = attributes.opacity;
-		}
-		node.shape = attributes.type ?? 'circle';
-		node.path = attributes.path;
-		node.isPrimary = attributes.isPrimary;
-		node.isContext = attributes.isContext;
-		node.hidden = attributes.hidden;
+		applyNodeAttributes(node, attributes);
 	}
 
 	for (const link of data.links) {
@@ -251,13 +239,10 @@ export function hasFiniteCoordinates(
 	);
 }
 
-function toForce3DNode(
-	nodeId: string,
+function applyNodeAttributes(
+	node: Force3DNode,
 	attributes: RuntimeNodeAttributes,
-	reusable?: Force3DNode,
-): Force3DNode {
-	const node = reusable ?? ({} as Force3DNode);
-	node.id = nodeId;
+): void {
 	node.label = attributes.label;
 	node.color = attributes.color;
 	node.size = attributes.size;
@@ -271,6 +256,16 @@ function toForce3DNode(
 	node.isPrimary = attributes.isPrimary;
 	node.isContext = attributes.isContext;
 	node.hidden = attributes.hidden;
+}
+
+function toForce3DNode(
+	nodeId: string,
+	attributes: RuntimeNodeAttributes,
+	reusable?: Force3DNode,
+): Force3DNode {
+	const node = reusable ?? ({} as Force3DNode);
+	node.id = nodeId;
+	applyNodeAttributes(node, attributes);
 	if (typeof node.x !== 'number' || !Number.isFinite(node.x)) {
 		node.x = attributes.x;
 	}

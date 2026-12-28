@@ -4,7 +4,7 @@ import type {
 	RuntimeGraph,
 	RuntimeEdgeAttributes,
 } from '@/graph/model/graphology-adapter';
-import { createBendNode } from '@/layouts/bend-node';
+import { createBendNode } from '@/__tests__/fixtures/bend-node';
 import { getFlowShortcutEdges } from '@/layouts/flow-shortcuts';
 
 const edge: RuntimeEdgeAttributes = {

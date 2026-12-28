@@ -103,3 +103,37 @@ describe('Sigma labels at canvas edges', () => {
 		expect(box.x).toBeGreaterThan(300);
 	});
 });
+
+it('forces only local or pinned neighbors, never muted, trace or ordinary emphasis nodes', () => {
+	const data = {
+		label: '邻居',
+		color: '#123',
+		size: 6,
+	} as RuntimeNodeAttributes;
+	const palette = { mutedNode: '#888' } as GraphPalette;
+	const state = {
+		hoveredNeighborhood: new Set(['a', 'b']),
+		activeHoverNodeId: 'a',
+		forceLabels: false,
+	};
+	const neighbor = (extra: Partial<Parameters<typeof reduceSigmaNode>[2]>) =>
+		reduceSigmaNode('b', data, { ...state, ...extra }, palette);
+	expect(neighbor({})).toMatchObject({
+		forceLabel: true,
+		focusLabel: true,
+		label: '邻居',
+	});
+	expect(neighbor({ localHover: false, pinnedNodeId: 'a' }).focusLabel).toBe(
+		true,
+	);
+	expect(neighbor({ localHover: false }).forceLabel).toBe(false);
+	expect(neighbor({ traceActive: true }).forceLabel).toBe(false);
+	expect(neighbor({ activeHoverNodeId: undefined }).forceLabel).toBe(false);
+	expect(
+		neighbor({ forceLabels: true, activeHoverNodeId: undefined }),
+	).toMatchObject({ forceLabel: true, focusLabel: false });
+	expect(reduceSigmaNode('c', data, state, palette)).toMatchObject({
+		forceLabel: false,
+		label: null,
+	});
+});

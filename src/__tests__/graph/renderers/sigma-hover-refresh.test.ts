@@ -173,3 +173,22 @@ function createGraph(): RuntimeGraph {
 		},
 	} as unknown as RuntimeGraph;
 }
+
+it('rebuilds the local mask when pinning or unpinning the same emphasis target', () => {
+	const graph = createGraph(),
+		index = createSigmaHoverRefreshIndex(graph);
+	const hover = { ...hoverState('a', []), localHover: false };
+	const pin = {
+		...hoverState('a', ['a', 'b']),
+		localHover: false,
+		pinnedNodeId: 'a',
+	};
+	for (const [before, after] of [
+		[hover, pin],
+		[pin, hover],
+	] as const) {
+		const plan = createSigmaHoverRefreshPlan(graph, index, before, after);
+		expect(new Set(plan.nodeIds)).toEqual(new Set(graph.nodes()));
+		expect(new Set(plan.edgeIds)).toEqual(new Set(graph.edges()));
+	}
+});

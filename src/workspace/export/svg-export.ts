@@ -25,13 +25,13 @@ import {
 	parallelCurveOffset,
 } from '@/graph/model/parallel-edges';
 import { resolveEdgeVisualMetrics } from '@/graph/renderers/sigma/sigma-edge-visual-metrics';
-import { createParallelCanvasRoute } from '@/graph/renderers/sigma/sigma-parallel-edge-layer';
+import { createParallelCanvasRoute } from '@/graph/renderers/sigma/sigma-route-geometry';
 import { createParallelCurveRoute } from '@/graph/renderers/sigma/sigma-parallel-curve';
 import { buildGraphLegend } from '@/ui/workspace/graph-legend';
 import { truncateLabel, wrapFlowLabel } from '@/graph/label-text';
 import { getNodeLabelBox } from '@/graph/renderers/sigma/sigma-label-geometry';
-import { SvgDrawing } from './svg-drawing';
-import { logicalExportEdges } from './logical-export-graph';
+import { SvgDrawing } from '@/workspace/export/svg-drawing';
+import { logicalExportEdges } from '@/workspace/export/logical-export-graph';
 
 type Project = (point: GraphPosition) => GraphPosition;
 

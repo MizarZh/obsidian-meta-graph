@@ -7,6 +7,7 @@ All notable changes to Meta Graph are documented here.
 ### Added
 
 - Choose **Stable layered** in Flowchart layout settings to keep branch positions consistent when you reopen the same graph or add notes.
+- In Stable layered, turn on **Fade cross-branch links** to soften longer connections without moving notes or changing relation colors.
 - Turn on **Simplify links** per Flowchart to hide shortcuts along the same relation. Hover over a note to see its direct links.
 
 ### Development
@@ -19,14 +20,14 @@ All notable changes to Meta Graph are documented here.
 ### Changed
 
 - Find query limits in Filters, link visibility in Links, and node badges in Notes. Showing or moving a visible panel activates its tab. Click an active tab to collapse its group.
-- Focused notes keep their labels when zooming out in Sigma.
-- Stable layered Flowcharts leave less empty space between sparse branches from different folders.
+- In Sigma, local hover and pinned focus keep all highlighted note names visible at low label density and when zoomed out.
+- Stable layered brings related notes together using links and shared neighbors. On wider Flowcharts, short branches can start closer to where they join the main chain, reducing crowding in the first layer. Related branches have room between them, and long links look for open lanes across intermediate layers.
 
 - Sigma applies wheel zoom in the next drawing frame to reduce input delay.
 
 - Sigma reuses node and link picking textures while panning and zooming to reduce graphics memory allocations, especially in large windows.
 - Stable layered Flowcharts spread crowded turns apart. Bundled links can share longer paths across layers. Small gaps distinguish crossings from joins on solid orthogonal and bundled links.
-- Stable layered Flowcharts spend less time scoring routes on first open. Zooming and panning reuse label colors and only prepare link hit testing near the pointer.
+- Stable layered Flowcharts reuse branch scores and route buffers on first open. Curved links between branches stay closer to open lanes. Zooming and panning reuse label colors and only prepare link hit testing near the pointer.
 - Flowcharts count link crossings more efficiently during layout. Recalculating spline routes releases data from earlier layouts.
 - Flowcharts prepare layout when you open the view picker or open a large chart directly. Matching layouts can be reused across tabs in the same plugin session. **Recalculate layout** requests a fresh result.
 - Flowchart, Arc and HEB now draw each routed relationship as one selectable link. Switching between planar charts keeps the previous chart visible while the next layout loads.
@@ -53,6 +54,8 @@ All notable changes to Meta Graph are documented here.
 
 ### Performance
 
+- Cube reuses labels when you change their position or offset. The plugin bundle skips unused WebGPU code.
+
 - Opening a chart starts the index read on the first frame. Edits keep their debounce. Sigma creates WebGL programs only when a shape or link style is used.
 - Returning to an unchanged ForceAtlas2 Network or standard ELK Flowchart reuses its last layout in the open workspace. Recalculate layout still requests a fresh solve.
 - Graph preparation skips the neighbor index when all positions are known or all are new. A single visible edge between two notes takes its lane directly, with sorting and merging reserved for parallel edges.
@@ -69,6 +72,10 @@ All notable changes to Meta Graph are documented here.
 - Reuse the same locale comparator when sorting note properties, links and embeds during indexing.
 
 ### Fixed
+
+- ELK Flowcharts now follow the selected top-to-bottom or bottom-to-top direction, including when placing a new note. Existing vertical ELK charts flip on a fresh layout.
+
+- Long labels in 3D Network collapse again when the pointer leaves a node while another node is pinned.
 
 - Settings sliders follow the Obsidian theme and keep the handle centered on the track. Refreshing the graph during a drag no longer resets the pending layout value.
 - Saving a Flowchart no longer triggers another layout for an unchanged group configuration. Flowchart routing finishes before the first frame, and hovering between segments keeps the logical relationship highlighted.

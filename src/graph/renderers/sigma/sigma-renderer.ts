@@ -8,6 +8,7 @@ import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
 import { createFlowTextNodeProgram } from './flow-text-node-program';
 import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import Sigma from 'sigma';
+import { getPixelRatio } from 'sigma/utils';
 import { installHoverPicking } from './sigma-hover-picking';
 import { installPickingTextureReuse } from './sigma-picking-textures';
 import { SigmaSizeIndex } from './sigma-size-index';
@@ -60,6 +61,7 @@ import {
 import { CanvasTextWidthCache } from '@/graph/renderers/sigma/canvas-text-metrics';
 import { getZoomAwareLabelSize } from '@/graph/renderers/sigma/sigma-label-geometry';
 import {
+	type FlowBranchFade,
 	reduceSigmaEdge,
 	reduceSigmaNode,
 } from '@/graph/renderers/sigma/sigma-hover-policy';
@@ -81,7 +83,7 @@ import {
 } from '@/graph/renderers/sigma/node-shape-programs';
 import type { RendererCapabilities } from '@/graph/renderers/renderer-capabilities';
 import type { PlanarGraphUpdate } from '@/graph/renderers/renderer-contracts';
-import type { SigmaRendererOptions } from '@/graph/renderers/renderer-options';
+import type { PlanarRendererOptions } from '@/graph/renderers/renderer-options';
 import {
 	getPlanarLabelVisualScale,
 	getPlanarGraphExtent,
@@ -100,6 +102,22 @@ export type {
 	GroupGeometry,
 	GroupInteractionCallbacks,
 } from '@/graph/renderers/sigma/sigma-group-overlay';
+
+// Allocate the drawing buffer at its final size before getContext. Resizing
+// a live WebGL buffer from 300x150 can block on the GPU during the first frame.
+// Sigma still owns the viewport, picking textures, and all subsequent resizes.
+class SizedSigma extends Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
+	override createCanvas(id: string, options?: Parameters<Sigma['createCanvas']>[1]) {
+		const canvas = super.createCanvas(id, options);
+		if (id === 'edges' || id === 'nodes' || id === 'hoverNodes') {
+			const host = this.getContainer();
+			const ratio = getPixelRatio();
+			canvas.width = Math.max(1, host.offsetWidth) * ratio;
+			canvas.height = Math.max(1, host.offsetHeight) * ratio;
+		}
+		return canvas;
+	}
+}
 
 export class SigmaRenderer {
 	readonly instance: Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>;
@@ -124,6 +142,7 @@ export class SigmaRenderer {
 	private hoveredEdgeId?: string;
 	private hoveredNodeId?: string;
 	private pinnedNodeId?: string;
+	private flowBranchFade?: FlowBranchFade;
 	private flowShortcutEdges?: ReadonlySet<string>;
 	private hoverMode: import('@/settings/settings').NodeHoverMode = 'local';
 	private hoveredNeighborhood = new Set<string>();
@@ -159,11 +178,16 @@ export class SigmaRenderer {
 		if (!instance) return;
 		const { width, height } = instance.getDimensions();
 		const scale = instance.scaleSize(1);
-		this.graph.forEachNode((id, attributes) => {
+		const local =
+			this.hoveredNeighborhood.size > 0 &&
+			!this.graph.getAttribute('traceActive');
+		const reserve = (id: string, attributes: RuntimeNodeAttributes) => {
 			if (
 				attributes.isBend ||
 				attributes.flowTextBox ||
-				(attributes.flowLabel && this.labelPosition !== 'auto')
+				(!local &&
+					attributes.flowLabel &&
+					this.labelPosition !== 'auto')
 			)
 				return;
 			const data = instance.getNodeDisplayData(id);
@@ -178,7 +202,14 @@ export class SigmaRenderer {
 			)
 				return;
 			grid.reserveNode(id, x, y, radius);
-		});
+		};
+		// Only focused nodes compete for space. Avoid a full scan on every pan.
+		if (local) {
+			for (const id of this.hoveredNeighborhood) {
+				if (this.graph.hasNode(id))
+					reserve(id, this.graph.getNodeAttributes(id));
+			}
+		} else this.graph.forEachNode(reserve);
 	});
 	private renderedSizeRatio = 1;
 	private overviewRadius = Infinity;
@@ -235,7 +266,7 @@ export class SigmaRenderer {
 		this.emitZoomLevel();
 	};
 
-	constructor(options: SigmaRendererOptions) {
+	constructor(options: PlanarRendererOptions) {
 		this.avoidLabelOverlap = options.avoidLabelOverlap ?? true;
 		const {
 			graph,
@@ -301,7 +332,7 @@ export class SigmaRenderer {
 				DashDotChevronArrowEdgeProgram,
 			),
 		};
-		this.instance = new Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>(
+		this.instance = new SizedSigma(
 			graph,
 			container,
 			{
@@ -425,6 +456,7 @@ export class SigmaRenderer {
 					() => 0,
 					(size) => this.scaleTextBoxSize(size),
 					() => this.labelMaxWidth === 0,
+					this.labelOccupancy,
 				),
 				defaultDrawEdgeLabel: createEdgeLabelDrawer(
 					(baseSize) => this.getRenderedLabelSize(baseSize),
@@ -456,6 +488,9 @@ export class SigmaRenderer {
 			this.instance,
 			() => this.graph,
 			() => ({
+				flowBranchFade: this.graph.getAttribute('traceActive')
+					? undefined
+					: this.flowBranchFade,
 				flowShortcuts: this.getFlowShortcuts(),
 				activeHoverNodeId: this.graph.getAttribute('traceActive')
 					? undefined
@@ -667,7 +702,10 @@ export class SigmaRenderer {
 		const hadRoutes = !!this.scene?.extent;
 		this.scene = createPlanarScene(graph, this.pendingRoutes);
 		this.pendingRoutes = undefined;
-		if (this.graph !== graph) this.flowShortcutEdges = undefined;
+		if (this.graph !== graph) {
+			this.flowShortcutEdges = undefined;
+			this.flowBranchFade = undefined;
+		}
 		this.graph = graph;
 		if (
 			!options?.preserveViewportScale ||
@@ -915,6 +953,31 @@ export class SigmaRenderer {
 
 	setActiveDropGroup(groupId?: string): void {
 		this.groupOverlayLayer.setActiveDropGroup(groupId);
+	}
+
+	setFlowBranchFade(strength: number): void {
+		const weights = strength
+			? this.graph.getAttribute('flowBranchWeights')
+			: undefined;
+		const previous = this.flowBranchFade;
+		if (weights?.size) {
+			if (previous?.weights === weights && previous.strength === strength)
+				return;
+			this.flowBranchFade = { weights, strength };
+		} else {
+			if (!previous) return;
+			this.flowBranchFade = undefined;
+		}
+		this.hoverRefreshCoordinator.flush();
+		const index = this.hoverRefreshIndex.runtimeEdgeIdsByLogicalEdge;
+		const edges: string[] = [];
+		for (const id of (this.flowBranchFade ?? previous)!.weights.keys())
+			edges.push(...(index.get(id) ?? []));
+		this.instance.refresh({
+			partialGraph: { edges },
+			skipIndexation: false,
+			schedule: true,
+		});
 	}
 
 	setFlowShortcutEdges(ids: ReadonlySet<string>): void {
@@ -1423,6 +1486,7 @@ export class SigmaRenderer {
 		const instance = this.instance as
 			Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes> | undefined;
 		return {
+			flowBranchFade: this.flowBranchFade,
 			flowShortcuts: this.getFlowShortcuts(),
 			traceActive: this.graph.getAttribute('traceActive'),
 			localHover: this.hoverMode === 'local',

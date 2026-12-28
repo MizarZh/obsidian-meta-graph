@@ -1,6 +1,10 @@
 import { DEFAULT_NODE_BADGES } from '@/workspace/meta-graph/node-badges';
 import { createOverlayLayout } from '@/workspace/meta-graph/overlay-layout';
-import { normalizeFlowLayoutKind, supportsPlanarRenderer } from '@/core/types';
+import { readLayoutEngine } from '@/workspace/meta-graph/layout';
+import {
+	chartExtensionsToV2,
+	readChartExtensions,
+} from '@/workspace/meta-graph-v2/chart-extensions';
 import { normalizeTimeline } from '@/graph/timeline';
 import type {
 	ChartLayoutConfig,
@@ -50,6 +54,7 @@ import { createConnectionFieldSpecId } from '@/workspace/meta-graph/connections'
 import { normalizeFilterRoot } from '@/workspace/meta-graph/query';
 import {
 	isRecord,
+	readFiniteNumber,
 	normalizeTextPath,
 	uniqueStrings,
 } from '@/workspace/meta-graph/utils';
@@ -75,7 +80,6 @@ const LEGACY_FILTER_GROUP_IDS = {
 } as const;
 
 const V2_DEFAULT_MAX_NODES = 500;
-const META_GRAPH_EXTENSION_KEY = 'meta-graph';
 
 const V2_CUBE_GROUP_IDS = new Set([
 	'cube-front',
@@ -497,62 +501,6 @@ function chartToV2(
 		...(Object.keys(style).length > 0 ? { style } : {}),
 		...(extensions ? { extensions } : {}),
 	};
-}
-
-function chartExtensionsToV2(
-	chart: MetaGraphChart,
-	context: WorkspacePersistenceContext,
-): Record<string, unknown> | undefined {
-	const extensions = cloneSerializable(
-		context.chartExtensions?.[chart.id] ?? {},
-	);
-	const namespace = isRecord(extensions[META_GRAPH_EXTENSION_KEY])
-		? cloneSerializable(extensions[META_GRAPH_EXTENSION_KEY])
-		: {};
-	delete namespace.flowTextNodes;
-	if (chart.type === 'flow' && chart.layout.flowTextNodes === true)
-		namespace.flowTextNodes = true;
-	delete namespace.flowSimplifyEdges;
-	if (chart.type === 'flow' && chart.layout.flowSimplifyEdges === true)
-		namespace.flowSimplifyEdges = true;
-	delete namespace.flowLayout;
-	const flowLayout = normalizeFlowLayoutKind(chart.layout.flowLayout);
-	if (chart.type === 'flow' && flowLayout !== 'elk')
-		namespace.flowLayout = flowLayout;
-	delete namespace.networkLayout;
-	if (
-		chart.type === 'graph' &&
-		chart.layout.networkLayout === 'multilevel-stress'
-	)
-		namespace.networkLayout = 'multilevel-stress';
-	delete namespace.stableLayout;
-	if (chart.type === 'graph' && chart.layout.stableLayout)
-		namespace.stableLayout = true;
-	delete namespace.renderer;
-	if (
-		(chart.type === 'graph' || chart.type === 'free') &&
-		chart.display.mergeReciprocalEdges
-	)
-		namespace.mergeReciprocalEdges = true;
-	else delete namespace.mergeReciprocalEdges;
-	const parallelStyle = chart.display.parallelEdgeStyle;
-	if (chart.type === 'graph' && parallelStyle === 'straight')
-		namespace.parallelEdgeStyle = 'straight';
-	else if (
-		parallelStyle === 'curve' &&
-		(chart.type !== 'graph' || namespace.parallelEdgeStyle === 'curve')
-	)
-		namespace.parallelEdgeStyle = 'curve';
-	else delete namespace.parallelEdgeStyle;
-	if (supportsPlanarRenderer(chart.type) && chart.renderer === 'g6') {
-		namespace.renderer = 'g6';
-	}
-	if (Object.keys(namespace).length > 0) {
-		extensions[META_GRAPH_EXTENSION_KEY] = namespace;
-	} else {
-		delete extensions[META_GRAPH_EXTENSION_KEY];
-	}
-	return Object.keys(extensions).length > 0 ? extensions : undefined;
 }
 
 function contentToV2(chart: MetaGraphChart): PersistedChartContentV2 {
@@ -1205,11 +1153,12 @@ function v2ChartToLegacyRecord(
 			? { showUnresolvedLinks: links.unresolved }
 			: {}),
 	};
+	const extensions = readChartExtensions(value.extensions, type);
 	return {
 		id,
 		name,
 		type,
-		renderer: readChartRenderer(value.extensions),
+		renderer: extensions.renderer,
 		source: content.source,
 		query: legacyQuery,
 		curated: {
@@ -1236,21 +1185,8 @@ function v2ChartToLegacyRecord(
 			),
 		},
 		layout: {
-			engine: layoutEngineForType(type),
-			flowTextNodes:
-				type === 'flow' &&
-				readFlowFlag(value.extensions, 'flowTextNodes'),
-			flowSimplifyEdges:
-				type === 'flow' &&
-				readFlowFlag(value.extensions, 'flowSimplifyEdges'),
-			flowLayout:
-				type === 'flow' ? readFlowLayout(value.extensions) : undefined,
-			networkLayout:
-				type === 'graph'
-					? readNetworkLayout(value.extensions)
-					: undefined,
-			stableLayout:
-				type === 'graph' && readStableLayout(value.extensions),
+			engine: readLayoutEngine(type),
+			...extensions.layout,
 			spacing: layout.spacing,
 			centerForce: forces.center,
 			repelForce: forces.repel,
@@ -1282,8 +1218,7 @@ function v2ChartToLegacyRecord(
 			showTrace: display.showTrace,
 			overlayLayout: display.overlayLayout,
 			timeline: display.timeline,
-			mergeReciprocalEdges: readMergeReciprocalEdges(value.extensions),
-			parallelEdgeStyle: readChartParallelEdgeStyle(value.extensions),
+			...extensions.display,
 			labelSize: labels.size,
 			scaleLabelsWithZoom: labels.scaleWithZoom,
 			threeLabelResolution: labels.threeResolution,
@@ -1331,61 +1266,6 @@ function v2ChartToLegacyRecord(
 			linkRules: style.linkRules,
 		},
 	};
-}
-
-function readMergeReciprocalEdges(extensions: unknown): boolean {
-	const namespace = isRecord(extensions)
-		? extensions[META_GRAPH_EXTENSION_KEY]
-		: undefined;
-	return isRecord(namespace) && namespace.mergeReciprocalEdges === true;
-}
-
-function readChartParallelEdgeStyle(extensions: unknown): unknown {
-	if (!isRecord(extensions)) return undefined;
-	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) ? namespace.parallelEdgeStyle : undefined;
-}
-
-function readFlowFlag(
-	extensions: unknown,
-	key: 'flowTextNodes' | 'flowSimplifyEdges',
-): boolean {
-	if (!isRecord(extensions)) return false;
-	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) && namespace[key] === true;
-}
-
-function readFlowLayout(
-	extensions: unknown,
-): import('@/core/types').FlowLayoutKind {
-	if (!isRecord(extensions)) return 'elk';
-	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace)
-		? normalizeFlowLayoutKind(namespace.flowLayout)
-		: 'elk';
-}
-
-function readNetworkLayout(
-	extensions: unknown,
-): import('@/core/types').NetworkLayoutKind {
-	if (!isRecord(extensions)) return 'force-atlas';
-	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) &&
-		namespace.networkLayout === 'multilevel-stress'
-		? 'multilevel-stress'
-		: 'force-atlas';
-}
-
-function readStableLayout(extensions: unknown): boolean {
-	if (!isRecord(extensions)) return false;
-	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) && namespace.stableLayout === true;
-}
-
-function readChartRenderer(extensions: unknown): MetaGraphChart['renderer'] {
-	if (!isRecord(extensions)) return 'sigma';
-	const namespace = extensions[META_GRAPH_EXTENSION_KEY];
-	return isRecord(namespace) && namespace.renderer === 'g6' ? 'g6' : 'sigma';
 }
 
 function normalizeConnections(
@@ -1542,10 +1422,10 @@ function normalizeGroups(value: unknown): Array<PersistedGroupV2> {
 				);
 				const frame = isRecord(item.frame)
 					? {
-							x: readNumber(item.frame.x, 0),
-							y: readNumber(item.frame.y, 0),
-							width: readNumber(item.frame.width, 3.2),
-							height: readNumber(item.frame.height, 2.2),
+							x: readFiniteNumber(item.frame.x, 0),
+							y: readFiniteNumber(item.frame.y, 0),
+							width: readFiniteNumber(item.frame.width, 3.2),
+							height: readFiniteNumber(item.frame.height, 2.2),
 						}
 					: undefined;
 				return [
@@ -1562,7 +1442,10 @@ function normalizeGroups(value: unknown): Array<PersistedGroupV2> {
 							item.shape === 'rectangle'
 								? item.shape
 								: 'auto',
-						padding: Math.max(0, readNumber(item.padding, 0.32)),
+						padding: Math.max(
+							0,
+							readFiniteNumber(item.padding, 0.32),
+						),
 						...(isRecord(item.rule)
 							? { rule: normalizeFilterRoot(item.rule, []) }
 							: {}),
@@ -1733,8 +1616,8 @@ function normalizePresentation(
 					: fallback.panels.inspector,
 		},
 		widths: {
-			dock: readNumber(widths.dock, fallback.widths.dock),
-			curated: readNumber(widths.curated, fallback.widths.curated),
+			dock: readFiniteNumber(widths.dock, fallback.widths.dock),
+			curated: readFiniteNumber(widths.curated, fallback.widths.curated),
 		},
 		focusOnSelect:
 			typeof record.focusOnSelect === 'boolean'
@@ -1998,12 +1881,6 @@ function createV2DefaultQuery(): GraphQuery {
 	};
 }
 
-function readNumber(value: unknown, fallback: number): number {
-	return typeof value === 'number' && Number.isFinite(value)
-		? value
-		: fallback;
-}
-
 function compactDefined<T extends Record<string, unknown>>(
 	value: T,
 ): { [Key in keyof T]?: Exclude<T[Key], undefined> } {
@@ -2019,23 +1896,4 @@ function valuesEqual(left: unknown, right: unknown): boolean {
 function roundCoordinate(value: number): number {
 	const rounded = Math.round(value * 1000) / 1000;
 	return Object.is(rounded, -0) ? 0 : rounded;
-}
-
-function layoutEngineForType(type: string): ChartLayoutConfig['engine'] {
-	switch (type) {
-		case 'flow':
-			return 'elk';
-		case 'arc':
-			return 'arc';
-		case 'hierarchical-edge-bundling':
-			return 'hierarchical-edge-bundling';
-		case 'graph-3d':
-			return 'force-3d';
-		case 'cube':
-			return 'cube-3d';
-		case 'free':
-			return 'free';
-		default:
-			return 'force-atlas';
-	}
 }

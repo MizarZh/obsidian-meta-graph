@@ -20,6 +20,32 @@ import {
 import { toG6Data } from '@/graph/renderers/g6/g6-data';
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 
+describe('ELK Flow screen direction', () => {
+	it.each(['elk', 'elk-fast', 'elk-interactive'] as const)(
+		'places downstream nodes below for TD and above for DT in %s',
+		async (flowLayout) => {
+			for (const flowDirection of ['TD', 'DT'] as const) {
+				const graph = new GraphologyAdapter(PALETTE).fromProjection(
+					PROJECTION,
+				);
+				const snapshot = createLayoutSnapshot();
+				await applyStableLayout(graph, snapshot, [], {
+					...createFlowOptions('orthogonal'),
+					flowLayout,
+					flowDirection,
+				});
+				const sourceY = snapshot.positions.get('A.md')!.y;
+				for (const target of ['B.md', 'C.md']) {
+					const targetY = snapshot.positions.get(target)!.y;
+					if (flowDirection === 'TD')
+						expect(targetY).toBeLessThan(sourceY);
+					else expect(targetY).toBeGreaterThan(sourceY);
+				}
+			}
+		},
+	);
+});
+
 describe('fully interactive Flow', () => {
 	it.each(['ORTHOGONAL', 'POLYLINE'])(
 		'retains long-edge corridors for %s instead of interpolating a staircase',

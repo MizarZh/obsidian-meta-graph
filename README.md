@@ -194,8 +194,8 @@ Choose **Layout -> Algorithm** for each Flowchart.
 
 - **ELK** is the default and favors fewer link crossings.
 - **Stable layered** recomputes from the current notes, relationships and settings.
-  Adding a leaf usually moves only its neighbors in the same layer. A new
-  prerequisite between existing branches can move a whole chain.
+  Adding a note can shift nearby branches. A new prerequisite between
+  existing branches can move a whole chain.
 - **ELK fast** spends less time trying alternate link arrangements. It can
   open a large chart sooner, with more crossings on some graphs.
 - **ELK fully interactive** uses the previous layout to guide edits.
@@ -204,13 +204,29 @@ Choose **Layout -> Algorithm** for each Flowchart.
 By default, `next`, `related` and `up` are drawn without setting a layer.
 Other directed fields follow the link direction. Use **Layout -> Links ->
 Relation placement** to override a field. Cyclic dependencies share a layer.
-Explicit groups occupy separate bands in chart order. Without groups, related
-folders help position starting notes. Sparse layers limit empty lanes so a few notes from different folders stay close together. Dense layers use smaller dots at fit zoom
+Explicit groups occupy separate bands in chart order. On wider charts without
+groups, linked notes and notes with common neighbors tend to align across
+layers. Short branches can start closer to where they join a longer chain.
+Notes without a required order can follow their linked neighbors, and
+isolated notes form a small block beside deeper charts. On charts with at
+least three layers, Stable layered can leave gaps between tightly linked
+branches. Longer links use the gaps between notes along their path.
+Splines between branches round the turns and follow the open lane
+through the middle of a long crossing.
+Adding a note that connects branches can change their relative order.
+Folder colors and
+categories do not determine placement. Dense layers use smaller dots at fit zoom
 without changing your style settings. The same note IDs, sizes, relationships,
 group assignments and layout settings give the same positions
 after a refresh or reopen. Renaming or moving a file changes its ID.
 Recalculation discards temporary drags. Large text boxes and changes to the
 size of a group can require more space.
+
+In Stable layered, **Layout -> Links -> Fade cross-branch links** makes
+longer links between automatic branches fainter while retaining their
+relation colors. It starts off for each chart. When enabled, **Fade strength**
+defaults to 25% and sets the maximum reduction in opacity. Hover or focus
+a note to see its direct links at their usual opacity.
 
 **Layout -> Simplify links** is optional and works with any Flowchart algorithm.
 If A leads to B and B leads to C through the same field, it can hide the direct
@@ -345,8 +361,11 @@ settings to report them in the developer console.
    the `...` suffix fits inside the limit. Width is specified at 100% zoom
    and scales with text. Original names and search remain unchanged;
    changing this setting does not rerun layout.
-   Hovering a node reveals its full name. Local hover and pinned focus reveal
-   full names for the focused node and its neighbors; leaving restores the limit.
+   Hovering a node reveals its full name. In Sigma, local hover and pinned
+   focus show the names of all highlighted notes in view, even when zoom
+   or label density would hide them. With overlap avoidance on, labels try
+   nearby positions first. Crowded labels can still overlap. Leaving focus
+   restores normal label visibility.
    The collapsible **Legend** at the bottom-right lists configured node/link
    styles for the active chart, including defaults and Global/Chart rules.
    It uses custom rule names or matching conditions and updates live. Hover an

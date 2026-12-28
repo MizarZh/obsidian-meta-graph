@@ -354,7 +354,21 @@ export class Force3DRenderer {
 		if (this.hoveredNodeId === nodeId) {
 			return;
 		}
+		const previous = this.hoveredNodeId;
 		this.hoveredNodeId = nodeId;
+		if (this.pinnedNodeId) {
+			// The pinned neighborhood stays expanded. Only transient labels can change.
+			if (this.labelMaxWidth > 0) {
+				const nodeLabelIds = new Set<string>();
+				for (const id of [previous, nodeId]) {
+					if (id && !this.hoveredNeighborhood.has(id))
+						nodeLabelIds.add(id);
+				}
+				if (nodeLabelIds.size)
+					this.scheduleVisualUpdate({ nodeLabelIds });
+			}
+			return;
+		}
 		this.updateHoveredNeighborhood();
 		this.refreshColorsWhenReady();
 	}

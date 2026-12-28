@@ -544,6 +544,36 @@ describe('Cube3DRenderer smoke', () => {
 		}).not.toThrow();
 	});
 
+	it('moves existing labels without rebuilding the Cube scene or textures', async () => {
+		const renderer = await Cube3DRenderer.create(
+			rendererOptions(createContainer()),
+		);
+		if (!renderer) throw new Error('Missing renderer');
+		const { nodeObjects } = renderer as unknown as {
+			nodeObjects: Map<string, { mesh: Sprite; label: Sprite }>;
+		};
+		const node = nodeObjects.get('A.md')!;
+		const { mesh, label } = node;
+		const center = mesh.position.clone();
+		const textures = canvasTextures.length;
+		const radius = mesh.scale.x / 2;
+		expect(label.position.x).toBeCloseTo(center.x + radius + 14);
+		renderer.setLabelPosition('left');
+		expect(label.position.x).toBeCloseTo(center.x - radius - 14);
+		renderer.setLabelOffset(2);
+		expect(label.position.x).toBeCloseTo(center.x - radius - 28);
+		renderer.setLabelPosition('top');
+		expect(label.position.x).toBeCloseTo(center.x);
+		expect(label.position.y).toBeCloseTo(center.y + radius + 28 * 0.9);
+		expect(nodeObjects.get('A.md')).toBe(node);
+		expect(node.label).toBe(label);
+		expect(mesh.position).toEqual(center);
+		expect(canvasTextures).toHaveLength(textures);
+		for (const texture of canvasTextures)
+			expect(texture.dispose).not.toHaveBeenCalled();
+		renderer.kill();
+	});
+
 	it('fits the projected frame and node sprites on open, resize and Fit without resetting manual zoom or pan on resize', async () => {
 		const three = await vi.importActual<typeof import('three')>('three');
 		const container = createContainer();

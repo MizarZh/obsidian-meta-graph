@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import type { ChartGroupDefinition } from '@/core/types';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import type {
@@ -65,10 +66,7 @@ export function compactGraphGroups(
 	spacing: number,
 	linkDistance: number,
 ): void {
-	const availableNodeIds = graph.nodes().filter((nodeId) => {
-		const attributes = graph.getNodeAttributes(nodeId);
-		return !attributes.isBend && !attributes.hidden;
-	});
+	const availableNodeIds = getLayoutNodeIds(graph, true);
 	const membersByGroup = collectGraphGroupMembers(
 		groupByNode,
 		availableNodeIds,
@@ -98,10 +96,7 @@ export function createGraphGroupGeometries(
 	groups: readonly ChartGroupDefinition[],
 	groupByNode: ReadonlyMap<string, string>,
 ): GraphGroupGeometry[] {
-	const visibleNodeIds = graph.nodes().filter((nodeId) => {
-		const attributes = graph.getNodeAttributes(nodeId);
-		return !attributes.isBend && !attributes.hidden;
-	});
+	const visibleNodeIds = getLayoutNodeIds(graph, true);
 	const membersByGroup = collectGraphGroupMembers(
 		groupByNode,
 		visibleNodeIds,
@@ -128,10 +123,7 @@ export function createGroupMemberHaloGeometries(
 	groups: readonly ChartGroupDefinition[],
 	groupByNode: ReadonlyMap<string, string>,
 ): GroupMemberHaloGeometry[] {
-	const visibleNodeIds = graph.nodes().filter((nodeId) => {
-		const attributes = graph.getNodeAttributes(nodeId);
-		return !attributes.isBend && !attributes.hidden;
-	});
+	const visibleNodeIds = getLayoutNodeIds(graph, true);
 	const membersByGroup = collectGraphGroupMembers(
 		groupByNode,
 		visibleNodeIds,

@@ -2,19 +2,15 @@
 	import ToggleSetting from '@/ui/settings/fields/ToggleSetting.svelte';
 	import SliderSetting from '@/ui/settings/fields/SliderSetting.svelte';
 	import DropdownSetting from '@/ui/settings/fields/DropdownSetting.svelte';
-	import { tick } from 'svelte';
 	import type { App } from 'obsidian';
 	import SettingsSection from '@/ui/settings/SettingsSection.svelte';
 	import StyleRuleCard from '@/ui/filter-panel/StyleRuleCard.svelte';
-	import TextSetting from '@/ui/settings/fields/TextSetting.svelte';
+	import StyleRuleSections from '@/ui/filter-panel/StyleRuleSections.svelte';
 	import {
-		styleRuleCondition,
-		styleRuleCaption,
-	} from '@/ui/filter/style-rule-caption';
-	import {
-		planStyleRuleDrop,
-		styleRuleDropZone,
-	} from '@/ui/filter/style-rule-drop';
+		createStyleRuleEditor,
+		initialStyleEditorState,
+	} from '@/ui/filter/style-rule-editor';
+	import { styleRuleCondition } from '@/ui/filter/style-rule-caption';
 	import NodeVisualSettings, {
 		type NodeVisualValue,
 	} from '@/ui/settings/style/NodeVisualSettings.svelte';
@@ -38,23 +34,14 @@
 		NodeStyleField,
 		NodeStyleRule,
 	} from '@/core/types';
-	import { createRuleId } from '@/core/rule-id';
 	import {
 		activeNodeStyleValue as resolveActiveNodeStyleValue,
-		canMoveRule,
 		createNodeStyleRule,
 		hasStyleOverride,
-		moveRule,
-		patchRule,
-		removeRule,
 		type StyleRuleScope,
 	} from '@/ui/filter/filter-style-rules';
 	import { BUILT_IN_DEFAULT_UNRESOLVED_NODE_STYLE } from '@/workspace/meta-graph-model';
 
-	const NODE_STYLE_SECTIONS = [
-		{ scope: 'global', title: 'Global note rules' },
-		{ scope: 'current', title: 'Chart note rules' },
-	] as const;
 	type NodeConditionField = NodeFilterField | NodeStyleField;
 
 	let {
@@ -107,75 +94,33 @@
 		onMoveNodeStyleRule: (id: string, targetScope: StyleRuleScope) => void;
 	} = $props();
 
-	let editingRule = $state('');
-	let sourceLabel = $state<string | undefined>();
-	function openEditor(key: string) {
-		sourceLabel = undefined;
-		editingRule = key;
-	}
-	let workspaceDefaultOpen = $state(true);
-	const hasChartOverride = $derived(hasNodeOverride());
-	$effect(() => {
-		workspaceDefaultOpen = !hasChartOverride;
+	const editorState = $state(initialStyleEditorState());
+	const editor = createStyleRuleEditor<NodeStyleRule>(editorState, {
+		read: (scope) =>
+			scope === 'global' ? globalNodeStyleRules : nodeStyleRules,
+		write: (scope, rules) =>
+			scope === 'global'
+				? onGlobalNodeStyleRulesChange(rules)
+				: onNodeStyleRulesChange(rules),
+		transfer: (id, scope) => onMoveNodeStyleRule(id, scope),
+		create: createNodeStyleRule,
 	});
 	let styleHeader: HTMLElement;
-	let handledRequest: typeof styleEditorRequest;
-	$effect(() => {
-		const request = styleEditorRequest;
-		if (!request || request === handledRequest) return;
-		handledRequest = request;
-		editingRule =
-			request.key === 'Chart overrides' ? 'chart-override' : request.key;
-		sourceLabel = request.sourceLabel;
-		if (request.key === 'workspace-default') workspaceDefaultOpen = true;
-		chartOverridesOpen = true;
-		ruleSectionsOpen = { global: true, current: true };
-		unresolvedNodesOpen = true;
-		let cancelled = false;
-		void tick().then(() => {
-			if (cancelled) return;
-			const root = styleHeader?.parentElement;
-			const target =
-				root?.querySelector(
-					'.knowledge-workspace-style-rule-card.active',
-				) ??
-				Array.from(root?.querySelectorAll('h4') ?? [])
-					.find((heading) => heading.textContent === request.key)
-					?.closest('section');
-			target?.scrollIntoView({ block: 'nearest' });
-		});
-		return () => {
-			cancelled = true;
-		};
-	});
-	const dragScopePrefix = createRuleId();
-	function dropStyleRule(
-		payload: string,
-		scope: StyleRuleScope,
-		targetId?: string,
-		after = true,
-	) {
-		const plan = planStyleRuleDrop(
-			getNodeRules('global'),
-			getNodeRules('current'),
-			payload,
-			scope,
-			targetId,
-			after,
-		);
-		if (!plan) return;
-		if (plan.transferred) onMoveNodeStyleRule(plan.id, scope);
-		updateNodeRules(scope, plan.rules);
-		ruleSectionsOpen[scope] = true;
-		if (editingRule === `${plan.sourceScope}:${plan.id}`)
-			editingRule = `${scope}:${plan.id}`;
-	}
-	let chartOverridesOpen = $state(true);
 	let unresolvedNodesOpen = $state(true);
-	let ruleSectionsOpen = $state<Record<StyleRuleScope, boolean>>({
-		global: true,
-		current: true,
+
+	const hasChartOverride = $derived(hasNodeOverride());
+	$effect(() => {
+		editorState.workspaceDefaultOpen = !hasChartOverride;
 	});
+	$effect(() =>
+		editor.handleRequest(
+			styleEditorRequest,
+			() => styleHeader,
+			() => {
+				unresolvedNodesOpen = true;
+			},
+		),
+	);
 	let nodeStyleFieldOptions = $derived(
 		getNodeStyleFieldOptions(metadataFieldSuggestions, metadataFieldTypes),
 	);
@@ -193,21 +138,6 @@
 		autofillEmptyGroupRuleValues('current', nodeStyleRules, firstGroupId);
 	});
 
-	function addNodeRule(scope: 'global' | 'current'): void {
-		const rule = createNodeStyleRule(createRuleId());
-		updateNodeRules(scope, [...getNodeRules(scope), rule]);
-		ruleSectionsOpen[scope] = true;
-		openEditor(`${scope}:${rule.id}`);
-	}
-
-	function updateNodeRule(
-		scope: 'global' | 'current',
-		id: string,
-		patch: Partial<NodeStyleRule>,
-	): void {
-		updateNodeRules(scope, patchRule(getNodeRules(scope), id, patch));
-	}
-
 	function updateNodeRuleField(
 		scope: 'global' | 'current',
 		id: string,
@@ -221,18 +151,7 @@
 		if (field === 'group') {
 			patch.value = groups[0]?.id ?? '';
 		}
-		updateNodeRule(scope, id, patch);
-	}
-
-	function updateNodeRules(
-		scope: 'global' | 'current',
-		rules: NodeStyleRule[],
-	): void {
-		if (scope === 'global') {
-			onGlobalNodeStyleRulesChange(rules);
-		} else {
-			onNodeStyleRulesChange(rules);
-		}
+		editor.patch(scope, id, patch);
 	}
 
 	function autofillEmptyGroupRuleValues(
@@ -249,24 +168,8 @@
 			nextRules !== rules &&
 			nextRules.some((rule, index) => rule !== rules[index])
 		) {
-			updateNodeRules(scope, nextRules);
+			editor.write(scope, nextRules);
 		}
-	}
-
-	function getNodeRules(scope: 'global' | 'current'): NodeStyleRule[] {
-		return scope === 'global' ? globalNodeStyleRules : nodeStyleRules;
-	}
-
-	function moveNodeRule(
-		scope: StyleRuleScope,
-		id: string,
-		direction: -1 | 1,
-	): void {
-		updateNodeRules(scope, moveRule(getNodeRules(scope), id, direction));
-	}
-
-	function moveNodeRuleToScope(scope: StyleRuleScope, id: string): void {
-		onMoveNodeStyleRule(id, scope === 'global' ? 'current' : 'global');
 	}
 
 	function updateDefaultNodeStyle(patch: Partial<DefaultNodeStyle>): void {
@@ -287,14 +190,14 @@
 	}
 
 	function addNodeOverride(): void {
-		chartOverridesOpen = true;
-		workspaceDefaultOpen = false;
-		openEditor('chart-override');
+		editorState.chartOverridesOpen = true;
+		editorState.workspaceDefaultOpen = false;
+		editor.open('chart-override');
 		onNodeStyleOverrides({ ...defaultNodeStyle });
 	}
 
 	function clearNodeOverride(): void {
-		if (editingRule === 'chart-override') editingRule = '';
+		if (editorState.key === 'chart-override') editorState.key = '';
 		onNodeStyleOverrides({});
 	}
 
@@ -345,10 +248,6 @@
 
 	function hasUnresolvedNodeOverride(): boolean {
 		return hasStyleOverride(unresolvedNodeStyleOverrides);
-	}
-
-	function removeNodeRule(scope: 'global' | 'current', id: string): void {
-		updateNodeRules(scope, removeRule(getNodeRules(scope), id));
 	}
 
 	function getNodeValueOptions(
@@ -426,6 +325,24 @@
 			operator,
 		);
 	}
+	function describeRule(rule: NodeStyleRule) {
+		const operator =
+			rule.operator ?? getDefaultNodeStyleOperatorForField(rule.field);
+		return rule.field === 'all'
+			? 'All nodes'
+			: styleRuleCondition(
+					nodeStyleFieldOptions.find(
+						(option) => option.value === rule.field,
+					)?.label ?? rule.field,
+					getNodeStyleOperatorOptionsForField(rule.field).find(
+						(option) => option.value === operator,
+					)?.label ?? operator,
+					rule.field === 'group'
+						? (groups.find((group) => group.id === rule.value)
+								?.name ?? rule.value)
+						: rule.value,
+				);
+	}
 </script>
 
 <section bind:this={styleHeader}>
@@ -464,18 +381,21 @@
 			})}
 	/>
 </SettingsSection>
-<SettingsSection title="Workspace default" bind:open={workspaceDefaultOpen}>
+<SettingsSection
+	title="Workspace default"
+	bind:open={editorState.workspaceDefaultOpen}
+>
 	<StyleRuleCard
 		editorKind="Node style"
-		{sourceLabel}
+		sourceLabel={editorState.sourceLabel}
 		title="Workspace default"
 		impact="Workspace default for nodes; chart styles and rules may override it."
 		summary={`${defaultNodeStyle.size}px · ${defaultNodeStyle.shape} · ${Math.round(defaultNodeStyle.opacity * 100)}%`}
 		color={defaultNodeStyle.color}
 		nodeShape={defaultNodeStyle.shape}
-		open={editingRule === 'workspace-default'}
-		onOpen={() => openEditor('workspace-default')}
-		onClose={() => (editingRule = '')}
+		open={editorState.key === 'workspace-default'}
+		onOpen={() => editor.open('workspace-default')}
+		onClose={() => editor.open('')}
 	>
 		<div class="knowledge-workspace-rule">
 			<NodeVisualSettings
@@ -486,7 +406,10 @@
 		</div>
 	</StyleRuleCard>
 </SettingsSection>
-<SettingsSection title="Chart overrides" bind:open={chartOverridesOpen}>
+<SettingsSection
+	title="Chart overrides"
+	bind:open={editorState.chartOverridesOpen}
+>
 	{#snippet actions()}
 		{#if !hasNodeOverride()}
 			<ObsidianButton
@@ -501,15 +424,15 @@
 		{@const visual = activeNodeVisualValue()}
 		<StyleRuleCard
 			editorKind="Node style"
-			{sourceLabel}
+			sourceLabel={editorState.sourceLabel}
 			title="This chart"
 			impact="Applies to nodes in this chart; matching rules may override it."
 			summary={`${visual.size}px · ${visual.shape} · ${Math.round(visual.opacity * 100)}%`}
 			nodeShape={visual.shape}
 			color={visual.color}
-			open={editingRule === 'chart-override'}
-			onOpen={() => openEditor('chart-override')}
-			onClose={() => (editingRule = '')}
+			open={editorState.key === 'chart-override'}
+			onOpen={() => editor.open('chart-override')}
+			onClose={() => editor.open('')}
 		>
 			<div class="knowledge-workspace-rule">
 				<div class="knowledge-workspace-style-rule-header">
@@ -530,162 +453,42 @@
 		</StyleRuleCard>
 	{/if}
 </SettingsSection>
-{#each NODE_STYLE_SECTIONS as section}
-	<div
-		use:styleRuleDropZone={{
-			key: dragScopePrefix,
-			onDrop: (payload) => dropStyleRule(payload, section.scope),
-		}}
-	>
-		<SettingsSection
-			title={section.title}
-			bind:open={ruleSectionsOpen[section.scope]}
-		>
-			{#snippet actions()}
-				<ObsidianButton
-					class="knowledge-workspace-add-rule-button"
-					ariaLabel="Add note style rule"
-					icon="plus"
-					onClick={() => addNodeRule(section.scope)}
-				/>
-			{/snippet}
-			{#each getNodeRules(section.scope) as rule (rule.id)}
-				{@const operator =
-					rule.operator ??
-					getDefaultNodeStyleOperatorForField(rule.field)}
-				{@const condition =
-					rule.field === 'all'
-						? 'All nodes'
-						: styleRuleCondition(
-								nodeStyleFieldOptions.find(
-									(option) => option.value === rule.field,
-								)?.label ?? rule.field,
-								getNodeStyleOperatorOptionsForField(
-									rule.field,
-								).find((option) => option.value === operator)
-									?.label ?? operator,
-								rule.field === 'group'
-									? (groups.find(
-											(group) => group.id === rule.value,
-										)?.name ?? rule.value)
-									: rule.value,
-							)}
-				{@const caption = styleRuleCaption(
-					rule.name,
-					condition,
-					`${rule.size}px · ${Math.round((rule.opacity ?? 1) * 100)}%`,
-				)}
-				<StyleRuleCard
-					editorKind="Node style"
-					{sourceLabel}
-					title={caption.title}
-					impact={section.scope === 'global'
-						? 'Shared rule for matching nodes across charts.'
-						: 'Shared rule for matching nodes in this chart.'}
-					summary={caption.summary}
-					color={rule.color}
-					nodeShape={rule.shape ?? 'circle'}
-					open={editingRule === `${section.scope}:${rule.id}`}
-					onOpen={() => openEditor(`${section.scope}:${rule.id}`)}
-					onClose={() => (editingRule = '')}
-					ruleId={`${section.scope}:${rule.id}`}
-					dragScope={dragScopePrefix}
-					canMoveUp={canMoveRule(
-						getNodeRules(section.scope),
-						rule.id,
-						-1,
-					)}
-					canMoveDown={canMoveRule(
-						getNodeRules(section.scope),
-						rule.id,
-						1,
-					)}
-					onMoveUp={() => moveNodeRule(section.scope, rule.id, -1)}
-					onMoveDown={() => moveNodeRule(section.scope, rule.id, 1)}
-					onDropRule={(payload, after) =>
-						dropStyleRule(payload, section.scope, rule.id, after)}
-				>
-					<div class="knowledge-workspace-rule">
-						<div class="knowledge-workspace-style-rule-header">
-							<TextSetting
-								label="Name"
-								value={rule.name ?? ''}
-								placeholder={condition}
-								onChange={(name) =>
-									updateNodeRule(section.scope, rule.id, {
-										name: name.trim() || undefined,
-									})}
-							/>
-							<div class="knowledge-workspace-style-rule-actions">
-								<ObsidianButton
-									class="knowledge-workspace-move-rule-button"
-									ariaLabel={section.scope === 'global'
-										? 'Move to chart note rules'
-										: 'Move to global note rules'}
-									tooltip={section.scope === 'global'
-										? 'Move to chart note rules'
-										: 'Move to global note rules'}
-									icon={section.scope === 'global'
-										? 'layout-dashboard'
-										: 'globe'}
-									onClick={() =>
-										moveNodeRuleToScope(
-											section.scope,
-											rule.id,
-										)}
-								/>
-								<ObsidianButton
-									class="knowledge-workspace-remove-rule-button"
-									ariaLabel="Remove note style rule"
-									icon="trash-2"
-									onClick={() =>
-										removeNodeRule(section.scope, rule.id)}
-								/>
-							</div>
-						</div>
-						<NodeConditionRow
-							{app}
-							class="style-condition"
-							field={rule.field}
-							operator={rule.operator}
-							value={rule.value}
-							fieldOptions={nodeStyleFieldOptions}
-							getOperatorOptions={getNodeStyleOperatorOptionsForField}
-							getDefaultOperator={getDefaultNodeStyleOperatorForField}
-							getFieldType={getNodeStyleFieldTypeForField}
-							getValueOptions={getNodeStyleValueOptions}
-							onFieldChange={(value) =>
-								updateNodeRuleField(
-									section.scope,
-									rule.id,
-									value as NodeStyleField,
-								)}
-							onOperatorChange={(value) =>
-								updateNodeRule(section.scope, rule.id, {
-									operator: value,
-								})}
-							onValueChange={(value) =>
-								updateNodeRule(section.scope, rule.id, {
-									value,
-								})}
-						></NodeConditionRow>
-						<NodeVisualSettings
-							value={{
-								color: rule.color,
-								size: rule.size,
-								opacity: rule.opacity ?? 1,
-								shape: rule.shape ?? 'circle',
-							}}
-							commitKey={`node:${section.scope}:${rule.id}`}
-							onPatch={(patch) =>
-								updateNodeRule(section.scope, rule.id, patch)}
-						/>
-					</div>
-				</StyleRuleCard>
-			{/each}
-		</SettingsSection>
-	</div>
-{/each}
+<StyleRuleSections {editor} kind="note" describe={describeRule}>
+	{#snippet children(rule, scope)}
+		<NodeConditionRow
+			{app}
+			class="style-condition"
+			field={rule.field}
+			operator={rule.operator}
+			value={rule.value}
+			fieldOptions={nodeStyleFieldOptions}
+			getOperatorOptions={getNodeStyleOperatorOptionsForField}
+			getDefaultOperator={getDefaultNodeStyleOperatorForField}
+			getFieldType={getNodeStyleFieldTypeForField}
+			getValueOptions={getNodeStyleValueOptions}
+			onFieldChange={(value) =>
+				updateNodeRuleField(scope, rule.id, value as NodeStyleField)}
+			onOperatorChange={(value) =>
+				editor.patch(scope, rule.id, {
+					operator: value,
+				})}
+			onValueChange={(value) =>
+				editor.patch(scope, rule.id, {
+					value,
+				})}
+		></NodeConditionRow>
+		<NodeVisualSettings
+			value={{
+				color: rule.color,
+				size: rule.size,
+				opacity: rule.opacity ?? 1,
+				shape: rule.shape ?? 'circle',
+			}}
+			commitKey={`node:${scope}:${rule.id}`}
+			onPatch={(patch) => editor.patch(scope, rule.id, patch)}
+		/>
+	{/snippet}
+</StyleRuleSections>
 {#if showUnresolvedLinks}
 	<SettingsSection title="Unresolved nodes" bind:open={unresolvedNodesOpen}>
 		{#snippet actions()}

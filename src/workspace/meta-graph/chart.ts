@@ -1,5 +1,13 @@
+import {
+	clampUnitInterval,
+	clampCubeFaceOpacity,
+	clampCubeSize,
+} from '@/workspace/meta-graph/chart-parameters';
 import { normalizeNodeBadges } from '@/workspace/meta-graph/node-badges';
-import { createOverlayLayout, normalizeOverlayLayout } from './overlay-layout';
+import {
+	createOverlayLayout,
+	normalizeOverlayLayout,
+} from '@/workspace/meta-graph/overlay-layout';
 import { supportsPlanarRenderer } from '@/core/types';
 import { normalizeTimeline } from '@/graph/timeline';
 import { normalizeLabelMaxWidth } from '@/graph/label-text';
@@ -66,7 +74,6 @@ import {
 	readBaseNodeStyleRule,
 } from '@/workspace/meta-graph/style';
 import {
-	clampNumber,
 	isRecord,
 	readBoolean,
 	readFiniteNumber,
@@ -270,13 +277,11 @@ export function normalizeChart(
 				display.labelLightBackgroundColor,
 				fallback.display.labelLightBackgroundColor,
 			),
-			labelLightBackgroundOpacity: clampNumber(
+			labelLightBackgroundOpacity: clampUnitInterval(
 				readFiniteNumber(
 					display.labelLightBackgroundOpacity,
 					fallback.display.labelLightBackgroundOpacity,
 				),
-				0,
-				1,
 			),
 			labelDarkTextColor: readColorString(
 				display.labelDarkTextColor,
@@ -286,21 +291,17 @@ export function normalizeChart(
 				display.labelDarkBackgroundColor,
 				fallback.display.labelDarkBackgroundColor,
 			),
-			labelDarkBackgroundOpacity: clampNumber(
+			labelDarkBackgroundOpacity: clampUnitInterval(
 				readFiniteNumber(
 					display.labelDarkBackgroundOpacity,
 					fallback.display.labelDarkBackgroundOpacity,
 				),
-				0,
-				1,
 			),
-			labelDensity: clampNumber(
+			labelDensity: clampUnitInterval(
 				readFiniteNumber(
 					display.labelDensity,
 					fallback.display.labelDensity,
 				),
-				0,
-				1,
 			),
 			mergeReciprocalEdges: display.mergeReciprocalEdges === true,
 			parallelEdgeStyle:
@@ -308,18 +309,14 @@ export function normalizeChart(
 				display.parallelEdgeStyle === 'straight'
 					? display.parallelEdgeStyle
 					: fallback.display.parallelEdgeStyle,
-			cubeFaceOpacity: clampNumber(
+			cubeFaceOpacity: clampCubeFaceOpacity(
 				readFiniteNumber(
 					display.cubeFaceOpacity,
 					fallback.display.cubeFaceOpacity,
 				),
-				0.05,
-				1,
 			),
-			cubeSize: clampNumber(
+			cubeSize: clampCubeSize(
 				readFiniteNumber(display.cubeSize, fallback.display.cubeSize),
-				120,
-				320,
 			),
 			cubeFreeCamera: readBoolean(
 				display.cubeFreeCamera,

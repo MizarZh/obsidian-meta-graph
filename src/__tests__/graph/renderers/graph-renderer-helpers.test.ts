@@ -141,6 +141,35 @@ describe('graph renderer helpers', () => {
 		});
 	});
 
+	it('applies the same Force 3D attributes on refresh and creation without resetting simulation coordinates', () => {
+		const graph = createRuntimeGraph();
+		graph.mergeNodeAttributes('A.md', { opacity: 0.4 });
+		const data = toForce3DData(graph);
+		const node = data.nodes[0]!;
+		expect(node.opacity).toBe(0.4);
+		Object.assign(node, { x: 30, y: 40, z: 50, vx: 0.1 });
+		graph.mergeNodeAttributes('A.md', {
+			label: 'New name',
+			path: 'New name.md',
+			type: 'diamond',
+			opacity: 1,
+			isPrimary: false,
+			isContext: true,
+			color: '#abcdef',
+			size: 9,
+		});
+		const result = syncForce3DDataStyles(graph, data);
+		expect(result.nodeLabelIds).toEqual(new Set(['A.md']));
+		expect(node).not.toHaveProperty('opacity');
+		expect(node).toEqual({
+			...toForce3DData(graph).nodes[0],
+			x: 30,
+			y: 40,
+			z: 50,
+			vx: 0.1,
+		});
+	});
+
 	it('syncs Force 3D style fields without replacing graph data', () => {
 		const graph = createRuntimeGraph();
 		const data = toForce3DData(graph);
@@ -709,3 +738,31 @@ function createPointerEvent({
 		clientY: y,
 	} as PointerEvent;
 }
+
+it('scales only cross-branch opacity and preserves interactive colors', () => {
+	const data = {
+		...createEdgeAttributes(),
+		logicalEdgeId: 'bridge',
+		opacity: 0.5,
+		color: '#315da6',
+	};
+	const flowBranchFade = {
+		strength: 0.25,
+		weights: new Map([['bridge', 0.8]]),
+	};
+	const draw = (state: Parameters<typeof reduceSigmaEdge>[1]) =>
+		reduceSigmaEdge(data, state, palette, ['A', 'B'], 'segment').color;
+	expect(draw({ flowBranchFade })).toBe('rgba(49, 93, 166, 0.4)');
+	expect(
+		draw({ flowBranchFade: { strength: 0.9, weights: new Map() } }),
+	).toBe(draw({}));
+	for (const state of [
+		{ activeHoverNodeId: 'A' },
+		{ activeHoverNodeId: 'B', pinnedNodeId: 'B' },
+		{ hoveredEdgeId: 'bridge' },
+		{ selectedEdgeId: 'bridge' },
+		{ traceActive: true },
+	])
+		expect(draw({ ...state, flowBranchFade })).toBe(draw(state));
+	expect(data.opacity).toBe(0.5);
+});

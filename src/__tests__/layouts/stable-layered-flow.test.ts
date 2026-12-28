@@ -94,6 +94,146 @@ async function place(
 }
 const ids = Array.from('abcdef');
 describe('Stable layered flow', () => {
+	it('aligns shared neighbors across folders independently of path order', async () => {
+		const names = [
+			'mass',
+			'orbit',
+			'force',
+			'moon',
+			'speed',
+			'star',
+			'energy',
+			'planet',
+		];
+		const build = async (reverse: boolean) => {
+			const paths = names.map(
+				(name, i) =>
+					(reverse ? 'Unit-' + (7 - i) : 'Unit-' + i) +
+					'/' +
+					name +
+					'.md',
+			);
+			const links = paths
+				.slice(2)
+				.map<Connection>((id, i) => [paths[i % 2]!, id, 'related']);
+			const { positions } = await place(
+				reverse ? [...paths].reverse() : paths,
+				reverse ? links.reverse() : links,
+			);
+			return paths.map((id) => positions[id]!.y);
+		};
+		const lanes = await build(false);
+		expect(await build(true)).toEqual(lanes);
+		const branch = lanes.filter((_, i) => i % 2 === 0);
+		expect(Math.max(...branch) - Math.min(...branch)).toBe(3 * 104);
+		expect(new Set(lanes).size).toBe(names.length);
+	});
+
+	it('keeps disconnected additions from stretching established branches', async () => {
+		const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+		const links = names
+			.slice(1)
+			.map<Connection>((id, i) => [names[i]!, id, 'related']);
+		const base = await place(names, links);
+		const next = await place([...names, 'extra'], links);
+		for (const name of names)
+			expect(next.positions[name]).toEqual(base.positions[name]);
+	});
+	it('shortens loose branches and aligns unconstrained neighbors without reversing hard edges', async () => {
+		const notes = Array.from('abcdefghij');
+		const links: Connection[] = [
+			['a', 'b'],
+			['b', 'c'],
+			['c', 'd'],
+			['d', 'e'],
+			['f', 'g'],
+			['g', 'e'],
+			['h', 'e'],
+			['i', 'c', 'related'],
+			['j', 'h', 'parallel'],
+		];
+		const settings = {
+			flowRelationRules: [
+				{
+					id: 'same',
+					field: 'parallel',
+					placement: 'parallel' as const,
+				},
+			],
+		};
+		const result = await place(notes, links, settings);
+		const p = result.positions;
+		expect(p.f!.x).toBe(p.c!.x);
+		expect(p.g!.x).toBe(p.d!.x);
+		expect(p.h!.x).toBe(p.j!.x);
+		expect(p.i!.x).toBe(p.c!.x);
+		for (const [a, b, field] of links)
+			if (!field) expect(p[a]!.x).toBeLessThan(p[b]!.x);
+		expect(
+			(await place([...notes].reverse(), [...links].reverse(), settings))
+				.positions,
+		).toEqual(p);
+		const extra = await place([...notes, 'x', 'y', 'z'], links, settings);
+		for (const id of notes) expect(extra.positions[id]).toEqual(p[id]);
+		expect(
+			new Set(
+				Object.values(extra.positions).map((v) => JSON.stringify(v)),
+			).size,
+		).toBe(notes.length + 3);
+	});
+	it('leaves a gap between dense branches while preserving rank and footprint clearance', async () => {
+		const notes = Array.from('abcdefghijkl');
+		const links: Connection[] = [];
+		// Two wide diamonds with one bridge. IDs interleave the two branches.
+		for (const [source, left, right, tip] of [
+			['a', 'c', 'e', 'g'],
+			['b', 'd', 'f', 'h'],
+		] as const) {
+			links.push(
+				[source, left],
+				[source, right],
+				[left, tip],
+				[right, tip],
+				[left, right, 'related'],
+			);
+		}
+		links.push(['g', 'h', 'related']);
+		const build = (reverse: boolean) => {
+			const graph = adapter.fromProjection(
+				projection(
+					reverse ? [...notes].reverse() : notes,
+					reverse ? [...links].reverse() : links,
+				),
+			);
+			return createStableFlowGrid(graph, {
+				...options,
+				flowNodeFootprints: new Map([
+					['c', { width: 210, height: 244 }],
+				]),
+			});
+		};
+		const graph = adapter.fromProjection(projection(notes, links));
+		await applyStableLayout(graph, createLayoutSnapshot(), notes, options);
+		const weights = graph.getAttribute('flowBranchWeights')!;
+		expect([...weights.keys()]).toEqual(['g-related-h']);
+		expect(weights.get('g-related-h')).toBeGreaterThan(0.5);
+		const { cells, step } = build(false);
+		expect(build(true).cells).toEqual(cells);
+		expect(cells.get('a')!.branch).toBeDefined();
+		expect(cells.get('a')!.branch).toBe(cells.get('g')!.branch);
+		expect(cells.get('a')!.branch).not.toBe(cells.get('h')!.branch);
+		for (const [a, b, f] of links)
+			if (!f)
+				expect(cells.get(a)!.layer).toBeLessThan(cells.get(b)!.layer);
+		for (const a of cells.values())
+			for (const b of cells.values()) {
+				if (a.layer !== b.layer || a === b) continue;
+				const distance = Math.abs(a.cross - b.cross) / step;
+				expect(distance).toBeGreaterThanOrEqual(
+					(a.span + b.span) / 2 + (a.branch !== b.branch ? 1.5 : 0),
+				);
+			}
+	});
 	it.each<FlowEdgeStyle>([
 		'orthogonal',
 		'curve',
@@ -373,7 +513,7 @@ describe('Stable layered flow', () => {
 		},
 	);
 
-	it('keeps folder preferences stable when a new branch sorts earlier', async () => {
+	it('keeps narrow branches stable when a new branch sorts earlier', async () => {
 		const names = ids.map(
 			(name, i) => `Course/Unit-${i % 3}/Lesson/${name}.md`,
 		);

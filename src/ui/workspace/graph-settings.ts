@@ -1,4 +1,8 @@
-import { normalizeFlowLayoutKind, type WorkspaceState } from '@/core/types';
+import {
+	normalizeFlowBranchFade,
+	normalizeFlowLayoutKind,
+	type WorkspaceState,
+} from '@/core/types';
 import type { GraphForceSettings } from '@/layouts/force-layout';
 
 export function getWorkspaceGraphForceSettings(
@@ -44,6 +48,16 @@ export function isFlowSimplified(state: WorkspaceState): boolean {
 		state.charts.find((chart) => chart.id === state.activeChartId)?.layout
 			.flowSimplifyEdges === true
 	);
+}
+
+export function getFlowBranchFade(state: WorkspaceState): number {
+	if (state.mode !== 'flow') return 0;
+	const layout = state.charts.find(
+		(chart) => chart.id === state.activeChartId,
+	)?.layout;
+	return layout?.flowLayout === 'stable-layered'
+		? normalizeFlowBranchFade(layout.flowBranchFade)
+		: 0;
 }
 
 export function getFlowLayout(

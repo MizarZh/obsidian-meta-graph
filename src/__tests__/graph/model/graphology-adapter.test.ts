@@ -109,8 +109,8 @@ describe('GraphologyAdapter positions', () => {
 	it.each([
 		['LR', 'RIGHT'],
 		['RL', 'LEFT'],
-		['TD', 'DOWN'],
-		['DT', 'UP'],
+		['TD', 'UP'],
+		['DT', 'DOWN'],
 	] as const)('maps flow direction %s to ELK %s', (direction, expected) => {
 		expect(toElkDirection(direction)).toBe(expected);
 	});

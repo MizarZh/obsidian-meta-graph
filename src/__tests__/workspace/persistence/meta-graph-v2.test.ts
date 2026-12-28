@@ -11,9 +11,13 @@ import {
 	createDefaultMetaGraphDocument,
 } from '@/workspace/meta-graph-model';
 import { createWorkspaceState } from '@/workspace/state/workspace-state';
-import { isFlowSimplified } from '@/ui/workspace/graph-settings';
+import {
+	getFlowBranchFade,
+	isFlowSimplified,
+} from '@/ui/workspace/graph-settings';
 import {
 	setFlowLayoutInState,
+	setFlowBranchFadeInState,
 	setFlowSimplifyEdgesInState,
 	setAvoidLabelOverlapInState,
 	setLabelMaxWidthInState,
@@ -70,6 +74,61 @@ describe('Meta Graph v2 persistence', () => {
 			parsePersistedMetaGraphDocumentV2(saved, 200, 1.5).document
 				.charts[0]!.layout.edgeStyle,
 		).toBe('spline');
+	});
+	it('stores branch fade per Flow chart and applies it only in Stable layered', () => {
+		const document = createDefaultMetaGraphDocument(200, 1.5);
+		document.charts[0]!.type = 'flow';
+		const initial = createWorkspaceState(200, 1.5, document);
+		expect(setFlowBranchFadeInState(initial, 0.25)).toBe(initial);
+		const stable = setFlowLayoutInState(initial, 'stable-layered');
+		expect(getFlowBranchFade(stable)).toBe(0);
+		const enabled = setFlowBranchFadeInState(stable, 0.25);
+		expect(setFlowBranchFadeInState(enabled, 0.25)).toBe(enabled);
+		expect(enabled.layoutRevision).toBe(stable.layoutRevision);
+		expect(enabled.projection).toBe(stable.projection);
+		const saved = serializeWorkspaceStateV2(
+			setFlowLayoutInState(enabled, 'elk'),
+			createPersistenceContextFromV1(document),
+		);
+		expect(saved.charts[0]?.extensions?.['meta-graph']).toMatchObject({
+			flowBranchFade: 0.25,
+		});
+		expect(
+			saved.charts[1]?.extensions?.['meta-graph'] ?? {},
+		).not.toHaveProperty('flowBranchFade');
+		const parsed = parsePersistedMetaGraphDocumentV2(saved, 200, 1.5);
+		const restored = createWorkspaceState(200, 1.5, parsed.document);
+		expect(getFlowBranchFade(restored)).toBe(0);
+		const active = setFlowLayoutInState(restored, 'stable-layered');
+		expect(getFlowBranchFade(active)).toBe(0.25);
+		expect(getFlowBranchFade(setFlowBranchFadeInState(active, 1))).toBe(
+			0.9,
+		);
+		const disabled = serializeWorkspaceStateV2(
+			setFlowBranchFadeInState(active, 0),
+			parsed.persistence,
+		);
+		expect(
+			disabled.charts[0]?.extensions?.['meta-graph'],
+		).not.toHaveProperty('flowBranchFade');
+		for (const [value, expected] of [
+			['0.25', 0],
+			[-1, 0],
+			[2, 0.9],
+		] as const) {
+			saved.charts[0]!.extensions = {
+				'meta-graph': {
+					flowLayout: 'stable-layered',
+					flowBranchFade: value,
+				},
+			};
+			const next = parsePersistedMetaGraphDocumentV2(saved, 200, 1.5);
+			expect(
+				getFlowBranchFade(
+					createWorkspaceState(200, 1.5, next.document),
+				),
+			).toBe(expected);
+		}
 	});
 	it('keeps simplified links opt-in per Flow chart across layout changes', () => {
 		const document = createDefaultMetaGraphDocument(200, 1.5);

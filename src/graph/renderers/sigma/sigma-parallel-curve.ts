@@ -1,7 +1,7 @@
 import type {
 	ParallelCanvasRoute,
 	ViewportPoint,
-} from './sigma-parallel-edge-layer';
+} from '@/graph/renderers/sigma/sigma-route-geometry';
 
 /** Screen-space quadratic lanes. Sample for hits and labels, paint the exact Bézier. */
 export function createParallelCurveRoute(

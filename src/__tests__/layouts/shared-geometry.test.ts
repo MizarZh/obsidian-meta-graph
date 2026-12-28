@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBendNode } from '@/layouts/bend-node';
+import { createBendNode } from '@/__tests__/fixtures/bend-node';
 import {
 	arcAxisPoint,
 	arcOppositeVector,
