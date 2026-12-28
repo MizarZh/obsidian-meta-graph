@@ -562,10 +562,11 @@ export function toElkDirection(
 			return 'RIGHT';
 		case 'RL':
 			return 'LEFT';
+		// ELK's Y coordinates are copied directly to graph space, where +Y is up.
 		case 'TD':
-			return 'DOWN';
-		case 'DT':
 			return 'UP';
+		case 'DT':
+			return 'DOWN';
 	}
 }
 

@@ -438,6 +438,7 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 			snapshot.edgeIds = currentEdgeIds;
 		} else {
 			placeNewFlowNodes(graph, snapshot.positions, newNodeIds, {
+				flowRelationRules: options.flowRelationRules,
 				flowDirection: options.flowDirection,
 				flowLayerSpacing: options.flowLayerSpacing,
 				flowLaneSpacing: options.flowLaneSpacing,

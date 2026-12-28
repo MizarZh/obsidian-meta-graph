@@ -1,4 +1,4 @@
-import type { FlowDirection } from '@/core/types';
+import type { FlowDirection, FlowRelationRule } from '@/core/types';
 import type {
 	GraphPosition,
 	RuntimeGraph,
@@ -12,6 +12,7 @@ const FLOW_SLOT_ATTEMPTS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
 
 export interface FlowInsertionOptions {
 	flowDirection: FlowDirection;
+	flowRelationRules?: readonly FlowRelationRule[];
 	flowLayerSpacing: number;
 	flowLaneSpacing: number;
 }
@@ -80,7 +81,23 @@ export function findFlowInsertionPlacement(
 			continue;
 		}
 
-		const newNodeIsAfterAnchor = source === anchorId && target === nodeId;
+		const attributes = graph.getEdgeAttributes(edge);
+		const field = (attributes.sourceField ?? attributes.relation)
+			.trim()
+			.toLocaleLowerCase();
+		let newNodeIsAfterAnchor = source === anchorId;
+		// Match ELK's field precedence, including reversed display arrows.
+		for (const rule of options.flowRelationRules ?? []) {
+			if (!field || rule.field.trim().toLocaleLowerCase() !== field)
+				continue;
+			const current = attributes.sourcePath === target ? target : source;
+			newNodeIsAfterAnchor =
+				rule.placement === 'before'
+					? nodeId === current
+					: rule.placement === 'after'
+						? nodeId !== current
+						: source === anchorId;
+		}
 		return findOpenFlowSlot(
 			anchor,
 			newNodeIsAfterAnchor,
@@ -138,7 +155,7 @@ export function getFlowInsertionDirection(
 	flowDirection: FlowDirection,
 	newNodeIsAfterAnchor: boolean,
 ): FlowInsertionDirection {
-	const forward = flowDirection === 'RL' || flowDirection === 'DT' ? -1 : 1;
+	const forward = flowDirection === 'RL' || flowDirection === 'TD' ? -1 : 1;
 	const sign = newNodeIsAfterAnchor ? forward : -forward;
 
 	if (flowDirection === 'LR' || flowDirection === 'RL') {
