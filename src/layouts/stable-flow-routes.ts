@@ -2,6 +2,7 @@ import type {
 	GraphPosition,
 	RuntimeGraph,
 } from '@/graph/model/graphology-adapter';
+import { branchCorridors } from '@/layouts/stable-flow-corridors';
 import { sampleElkSpline } from '@/layouts/elk-spline';
 import type { FlowCell, StableFlowGrid } from '@/layouts/stable-flow-grid';
 
@@ -147,6 +148,7 @@ function scoreCut(
 	link: Link,
 	c: number,
 	step: number,
+	offset: number,
 	low: number,
 	size: number,
 	scores: Float64Array,
@@ -160,11 +162,11 @@ function scoreCut(
 		const left =
 			c === other.from.layer
 				? other.from.cross / step
-				: other.channel + 0.5;
+				: other.channel + offset;
 		const right =
 			c === other.to.layer - 1
 				? other.to.cross / step
-				: other.channel + 0.5;
+				: other.channel + offset;
 		// A shared corridor costs a fraction of a crossing per occupied
 		// cut. Prefer free lanes without making large detours for them.
 		const at = other.channel - low;
@@ -183,8 +185,8 @@ function scoreCut(
 			start = b < right ? left : -Infinity;
 			end = b < right ? Infinity : left;
 		}
-		const lo = Math.max(0, Math.floor(start + 0.5) - low);
-		const hi = Math.min(size, Math.ceil(end - 0.5) - low);
+		const lo = Math.max(0, Math.floor(start + (1 - offset)) - low);
+		const hi = Math.min(size, Math.ceil(end - offset) - low);
 		if (lo < hi) {
 			scores[lo] = scores[lo]! + 1;
 			scores[hi] = scores[hi]! - 1;
@@ -198,12 +200,14 @@ function scoreCut(
  * Short edges have no choice and are placed first. */
 function assignChannels(
 	links: Link[],
-	grid: StableFlowGrid,
+	step: number,
+	offset: number,
 	freeRow: (row: number) => number,
+	branches: ReturnType<typeof branchCorridors> | undefined,
 ) {
 	const rows = new Map<number, Track[]>();
 	const cuts = new Map<number, Link[]>();
-	const { step } = grid;
+	const scale = branches ? 2 : 1;
 	// Bound solver work and memory even for a dense or very deep DAG. Once
 	// exhausted, the middle free row always remains a valid deterministic route.
 	let budget = 250_000;
@@ -223,11 +227,11 @@ function assignChannels(
 				b = to.cross / step;
 			const mid = (a + b) / 2;
 			const low = Math.max(
-				Math.floor(Math.min(a, b)) - 2,
+				Math.floor(Math.min(a, b)) - 2 * scale,
 				Math.floor(mid) - 32,
 			);
 			const high = Math.min(
-				Math.floor(Math.max(a, b)) + 1,
+				Math.floor(Math.max(a, b)) + (branches ? 4 : 1),
 				Math.floor(mid) + 31,
 			);
 			let best = freeRow(Math.floor(mid));
@@ -247,18 +251,23 @@ function assignChannels(
 				for (let c = first; c <= last; c++) {
 					const cross = cuts.get(c);
 					if (!cross) continue;
-					scoreCut(cross, link, c, step, low, size, scores);
+					scoreCut(cross, link, c, step, offset, low, size, scores);
 				}
+				const lanes = branches?.between(from, to);
+				const free = lanes?.free ?? freeRow;
+				best = free(Math.round(mid - offset));
 				let price = Infinity,
 					crossings = 0;
 				for (let row = low; row <= high; row++) {
 					crossings += scores[row - low]!;
-					if (freeRow(row) !== row) continue;
-					const y = row + 0.5;
+					if (free(row) !== row) continue;
+					const y = row + offset;
 					const cost =
 						crossings +
-						0.5 * (Math.abs(a - y) + Math.abs(b - y)) +
-						0.05 * Math.abs(mid - y);
+						(lanes?.penalty(row) ?? 0) +
+						(0.5 * (Math.abs(a - y) + Math.abs(b - y)) +
+							0.05 * Math.abs(mid - y)) /
+							scale;
 					if (cost < price) {
 						best = row;
 						price = cost;
@@ -304,9 +313,29 @@ export function routeStableFlow(
 		}
 	}
 	const { point, step } = grid;
-	const rows = assignChannels(links, grid, rowChannels(grid));
-	separateTracks(rows, (i) => (i + 0.5) * step, grid.laneGap);
-	separateTracks(columns, (i) => grid.gutters[i]!, grid.layerGap);
+	const branches =
+		links[0]?.from.branch !== undefined ? branchCorridors(grid) : undefined;
+	const unit = branches ? step / 2 : step;
+	const offset = branches ? 0 : 0.5;
+	const rows = assignChannels(
+		links,
+		unit,
+		offset,
+		branches?.fallback.free ?? rowChannels(grid),
+		branches,
+	);
+	separateTracks(
+		rows,
+		(i) => (i + offset) * unit,
+		branches ? Math.min(grid.laneGap, unit) : grid.laneGap,
+	);
+	// A branch-spanning segment can run past many other notes. Keep the
+	// turns in the middle of the gutter so these runs clear both ranks.
+	separateTracks(
+		columns,
+		(i) => grid.gutters[i]!,
+		branches ? grid.layerGap / 2 : grid.layerGap,
+	);
 	// Two unrelated links can share the same row on opposite sides of a
 	// gutter. Reserve the last strip for a short jog on the incoming side
 	// rather than making them look like one continuous connection.
