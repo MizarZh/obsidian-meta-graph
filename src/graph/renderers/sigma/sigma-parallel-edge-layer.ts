@@ -1135,6 +1135,7 @@ export class SigmaParallelEdgeLayer {
 			camera.ratio,
 			origin.x,
 			origin.y,
+			scale,
 			width,
 			height,
 			min,
