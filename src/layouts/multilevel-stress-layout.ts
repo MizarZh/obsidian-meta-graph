@@ -1,4 +1,4 @@
-import { getLayoutNodeIds } from './layout-nodes';
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import { separateStressGroups } from '@/layouts/stress-group-separation';
 import { refineStressSpacing } from '@/layouts/stress-spacing';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';

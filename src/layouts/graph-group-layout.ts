@@ -1,4 +1,4 @@
-import { getLayoutNodeIds } from './layout-nodes';
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import type { ChartGroupDefinition } from '@/core/types';
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import type {

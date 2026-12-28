@@ -1,4 +1,4 @@
-import { getLayoutNodeIds } from './layout-nodes';
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import { bundleFlowRoutes } from '@/layouts/flow-bundle';
 import { sampleElkSpline } from '@/layouts/elk-spline';
 import { solveFlowGraph } from '@/layouts/elk-runtime';

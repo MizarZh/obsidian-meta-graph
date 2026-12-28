@@ -1,4 +1,4 @@
-import { getLayoutNodeIds } from './layout-nodes';
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import { createDeterministicForceGraph } from '@/layouts/deterministic-force-graph';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
 import defaults from 'graphology-layout-forceatlas2/defaults.js';

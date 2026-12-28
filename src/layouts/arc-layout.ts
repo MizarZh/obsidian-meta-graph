@@ -1,4 +1,4 @@
-import { getLayoutNodeIds } from './layout-nodes';
+import { getLayoutNodeIds } from '@/layouts/layout-nodes';
 import { scalePoint } from 'd3-scale';
 import type {
 	ArcDirection,
@@ -8,7 +8,10 @@ import type {
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import { getParallelLane } from '@/graph/model/parallel-edges';
 import type { LayoutEngine } from '@/layouts/layout-engine';
-import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
+import {
+	createPolylineRoute,
+	type PlanarEdgeRoute,
+} from '@/layouts/planar-geometry';
 import {
 	scaleLayoutGroupPadding,
 	type ArcGroupGeometry,
@@ -153,52 +156,16 @@ export function applyArcEdges(
 				),
 		);
 
-		if (points.length < 2) {
-			continue;
-		}
-		const middleIndex = Math.floor((points.length - 1) / 2);
-		const labelPoint = points[middleIndex];
-		const labelNextPoint =
-			points[Math.min(points.length - 1, middleIndex + 1)];
-		const arrowPoint = points.at(-1);
-		const arrowPreviousPoint = points.at(-2);
-		if (
-			!labelPoint ||
-			!labelNextPoint ||
-			!arrowPoint ||
-			!arrowPreviousPoint
-		) {
-			continue;
-		}
-		routes.set(edge, {
-			id: edge,
+		const route = createPolylineRoute(
+			edge,
 			source,
 			target,
-			start: points[0]!,
-			commands: points.slice(1).map((point) => ({
-				kind: 'line' as const,
-				to: point,
-			})),
-			parallelRouteOwner: 'layout',
-			arrow: directed
-				? {
-						position: arrowPoint,
-						angle: Math.atan2(
-							arrowPoint.y - arrowPreviousPoint.y,
-							arrowPoint.x - arrowPreviousPoint.x,
-						),
-					}
-				: undefined,
-			label: {
-				position: labelPoint,
-				angle: Math.atan2(
-					labelNextPoint.y - labelPoint.y,
-					labelNextPoint.x - labelPoint.x,
-				),
-			},
-			labelSegment: Math.floor((points.length - 2) / 2),
-			arrowSegment: directed ? points.length - 2 : undefined,
-		});
+			points,
+			directed,
+			'vertex',
+		);
+		if (!route) continue;
+		routes.set(edge, route);
 		graph.setEdgeAttribute(edge, 'parallelRouteOwner', 'layout');
 	}
 	return routes;
