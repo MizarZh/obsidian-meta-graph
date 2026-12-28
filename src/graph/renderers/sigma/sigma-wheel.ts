@@ -9,24 +9,24 @@ export function installSigmaWheel(
 	sigma: Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>,
 ) {
 	const canvas = sigma.getCanvases().mouse!;
-	const win = canvas.ownerDocument.defaultView!;
 	const camera = sigma.getCamera();
 	const wheel = new PlanarWheel();
-	let frame: number | undefined;
 	let origin = { x: 0, y: 0 };
-	const cancel = () => {
-		wheel.cancel();
-		if (frame !== undefined) win.cancelAnimationFrame(frame);
-		frame = undefined;
-	};
-	const flush = (time: number) => {
-		frame = undefined;
-		if (!camera.enabledZooming) return cancel();
+	const cancel = () => wheel.cancel();
+	// Sigma 3 keeps the scheduled frame alive through beforeRender.
+	// Apply the accumulated delta here, before size/label preparation, so
+	// the camera update and its drawing share one frame.
+	const flush = () => {
+		if (!wheel.pending) return;
+		if (!camera.enabledZooming || !sigma.getMouseCaptor().enabled)
+			return cancel();
 		const current = 1 / camera.ratio;
-		const next = wheel.step(current, Math.max(time, performance.now()));
+		const next = wheel.step(current, performance.now());
 		if (next !== current)
 			camera.setState(sigma.getViewportZoomedState(origin, 1 / next));
-		if (wheel.pending) frame = win.requestAnimationFrame(flush);
+	};
+	const schedule = () => {
+		if (wheel.pending) sigma.scheduleRender();
 	};
 	const onWheel = (event: WheelEvent) => {
 		if (
@@ -53,20 +53,26 @@ export function installSigmaWheel(
 			1 / camera.getBoundedRatio(0.25),
 			performance.now(),
 		);
-		if (wheel.pending && frame === undefined)
-			frame = win.requestAnimationFrame(flush);
+		schedule();
 	};
+	// Only request the next easing step once Sigma has consumed this frame.
+	sigma.on('beforeRender', flush);
+	sigma.on('afterRender', schedule);
 	canvas.addEventListener('wheel', onWheel, {
 		capture: true,
 		passive: false,
 	});
-	canvas.addEventListener('pointerdown', cancel, true);
+	canvas.addEventListener('pointerdown', cancel, { capture: true });
 	return {
 		cancel,
 		dispose() {
 			cancel();
-			canvas.removeEventListener('wheel', onWheel, true);
-			canvas.removeEventListener('pointerdown', cancel, true);
+			sigma.off('beforeRender', flush);
+			sigma.off('afterRender', schedule);
+			canvas.removeEventListener('wheel', onWheel, { capture: true });
+			canvas.removeEventListener('pointerdown', cancel, {
+				capture: true,
+			});
 		},
 	};
 }
