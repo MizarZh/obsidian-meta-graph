@@ -41,7 +41,22 @@ export function isHiddenFlowShortcut(
 	);
 }
 
+export interface FlowBranchFade {
+	strength: number;
+	weights: ReadonlyMap<string, number>;
+}
+
+export function branchOpacity(
+	opacity: number,
+	fade: FlowBranchFade | undefined,
+	id: string | undefined,
+): number {
+	const weight = fade && id ? fade.weights.get(id) : undefined;
+	return fade && weight ? opacity * (1 - fade.strength * weight) : opacity;
+}
+
 export interface SigmaHoverState {
+	flowBranchFade?: FlowBranchFade;
 	flowShortcuts?: FlowShortcutState;
 	traceActive?: boolean;
 	localHover?: boolean;
@@ -143,6 +158,7 @@ export function reduceSigmaEdge(
 	data: RuntimeEdgeAttributes,
 	state: Pick<
 		SigmaHoverState,
+		| 'flowBranchFade'
 		| 'flowShortcuts'
 		| 'traceActive'
 		| 'activeHoverNodeId'
@@ -177,7 +193,23 @@ export function reduceSigmaEdge(
 			forceLabel: false,
 		};
 	}
-	const opacity = Math.max(0, Math.min(1, data.opacity ?? 1));
+	const base = Math.max(0, Math.min(1, data.opacity ?? 1));
+	const opacity =
+		!state.flowBranchFade ||
+		state.traceActive ||
+		(state.activeHoverNodeId &&
+			(state.localHover !== false ||
+				state.pinnedNodeId ||
+				isEdgeConnectedToNode(
+					data,
+					extremities,
+					state.activeHoverNodeId,
+				))) ||
+		(logicalId &&
+			(logicalId === state.selectedEdgeId ||
+				logicalId === state.hoveredEdgeId))
+			? base
+			: branchOpacity(base, state.flowBranchFade, logicalId);
 	const color = withAlpha(data.color, opacity);
 	if (
 		state.selectedEdgeId &&

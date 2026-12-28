@@ -2,7 +2,7 @@ import {
 	normalizeFlowCornerRadius,
 	normalizeForceSetting,
 } from '@/workspace/meta-graph/chart-parameters';
-import { normalizeFlowLayoutKind } from '@/core/types';
+import { normalizeFlowBranchFade, normalizeFlowLayoutKind } from '@/core/types';
 import type {
 	ArcLabelAngle,
 	ChartLayoutConfig,
@@ -41,6 +41,9 @@ export function normalizeLayout(
 ): ChartLayoutConfig {
 	const record = isRecord(value) ? value : {};
 	const spacing = readFiniteNumber(record.spacing, fallback.spacing);
+	const flowBranchFade = normalizeFlowBranchFade(
+		record.flowBranchFade ?? fallback.flowBranchFade,
+	);
 	const flowLayout = normalizeFlowLayoutKind(
 		record.flowLayout ?? fallback.flowLayout,
 	);
@@ -54,6 +57,7 @@ export function normalizeLayout(
 		(record.flowSimplifyEdges ?? fallback.flowSimplifyEdges) === true
 			? { flowSimplifyEdges: true }
 			: {}),
+		...(type === 'flow' && flowBranchFade ? { flowBranchFade } : {}),
 		...(type === 'flow' && flowLayout !== 'elk' ? { flowLayout } : {}),
 		...(type === 'graph' &&
 		(record.networkLayout ?? fallback.networkLayout) === 'multilevel-stress'

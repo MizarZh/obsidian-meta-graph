@@ -738,3 +738,31 @@ function createPointerEvent({
 		clientY: y,
 	} as PointerEvent;
 }
+
+it('scales only cross-branch opacity and preserves interactive colors', () => {
+	const data = {
+		...createEdgeAttributes(),
+		logicalEdgeId: 'bridge',
+		opacity: 0.5,
+		color: '#315da6',
+	};
+	const flowBranchFade = {
+		strength: 0.25,
+		weights: new Map([['bridge', 0.8]]),
+	};
+	const draw = (state: Parameters<typeof reduceSigmaEdge>[1]) =>
+		reduceSigmaEdge(data, state, palette, ['A', 'B'], 'segment').color;
+	expect(draw({ flowBranchFade })).toBe('rgba(49, 93, 166, 0.4)');
+	expect(
+		draw({ flowBranchFade: { strength: 0.9, weights: new Map() } }),
+	).toBe(draw({}));
+	for (const state of [
+		{ activeHoverNodeId: 'A' },
+		{ activeHoverNodeId: 'B', pinnedNodeId: 'B' },
+		{ hoveredEdgeId: 'bridge' },
+		{ selectedEdgeId: 'bridge' },
+		{ traceActive: true },
+	])
+		expect(draw({ ...state, flowBranchFade })).toBe(draw(state));
+	expect(data.opacity).toBe(0.5);
+});

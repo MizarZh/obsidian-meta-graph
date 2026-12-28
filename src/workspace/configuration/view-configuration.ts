@@ -73,6 +73,7 @@ const LAYOUT_KEYS = [
 	'flowTextNodes',
 	'flowLayout',
 	'flowSimplifyEdges',
+	'flowBranchFade',
 	'engine',
 	'spacing',
 	'centerForce',

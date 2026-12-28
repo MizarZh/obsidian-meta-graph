@@ -222,6 +222,12 @@ after a refresh or reopen. Renaming or moving a file changes its ID.
 Recalculation discards temporary drags. Large text boxes and changes to the
 size of a group can require more space.
 
+In Stable layered, **Layout -> Links -> Fade cross-branch links** makes
+longer links between automatic branches fainter while retaining their
+relation colors. It starts off for each chart. When enabled, **Fade strength**
+defaults to 25% and sets the maximum reduction in opacity. Hover or focus
+a note to see its direct links at their usual opacity.
+
 **Layout -> Simplify links** is optional and works with any Flowchart algorithm.
 If A leads to B and B leads to C through the same field, it can hide the direct
 A to C link. Hover over or select A or C to reveal it. This changes only the

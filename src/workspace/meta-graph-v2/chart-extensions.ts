@@ -1,4 +1,8 @@
-import { normalizeFlowLayoutKind, supportsPlanarRenderer } from '@/core/types';
+import {
+	normalizeFlowBranchFade,
+	normalizeFlowLayoutKind,
+	supportsPlanarRenderer,
+} from '@/core/types';
 import type { MetaGraphChart, ViewMode } from '@/core/types';
 import { cloneSerializable } from '@/workspace/state/persistence';
 import { isRecord } from '@/workspace/meta-graph/utils';
@@ -17,6 +21,10 @@ export function readChartExtensions(extensions: unknown, type: ViewMode) {
 			flowTextNodes: type === 'flow' && namespace.flowTextNodes === true,
 			flowSimplifyEdges:
 				type === 'flow' && namespace.flowSimplifyEdges === true,
+			flowBranchFade:
+				type === 'flow'
+					? normalizeFlowBranchFade(namespace.flowBranchFade)
+					: 0,
 			flowLayout:
 				type === 'flow'
 					? normalizeFlowLayoutKind(namespace.flowLayout)
@@ -53,6 +61,9 @@ export function chartExtensionsToV2(
 	delete namespace.flowSimplifyEdges;
 	if (chart.type === 'flow' && chart.layout.flowSimplifyEdges === true)
 		namespace.flowSimplifyEdges = true;
+	delete namespace.flowBranchFade;
+	const fade = normalizeFlowBranchFade(chart.layout.flowBranchFade);
+	if (chart.type === 'flow' && fade) namespace.flowBranchFade = fade;
 	delete namespace.flowLayout;
 	const flowLayout = normalizeFlowLayoutKind(chart.layout.flowLayout);
 	if (chart.type === 'flow' && flowLayout !== 'elk')

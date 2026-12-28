@@ -14,6 +14,7 @@ const DISPLAY_CHANGE_KEYS = [
 	'labelDensityChanged',
 	'cubeFaceOpacityChanged',
 	'parallelEdgeStyleChanged',
+	'flowBranchFadeChanged',
 	'flowSimplificationChanged',
 	'cubeSizeChanged',
 	'cubeFreeCameraChanged',

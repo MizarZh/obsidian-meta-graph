@@ -45,6 +45,7 @@ import {
 	setNetworkLayoutInState,
 	setFlowLayoutInState,
 	setFlowTextNodesInState,
+	setFlowBranchFadeInState,
 	setFlowSimplifyEdgesInState,
 	resetGraphForcesInState,
 	setGraphSpacingInState,
@@ -252,6 +253,10 @@ export class WorkspaceChartSettings {
 
 	setFlowTextNodes(value: boolean): void {
 		this.store.replace(setFlowTextNodesInState(this.state, value));
+	}
+
+	setFlowBranchFade(value: number): void {
+		this.store.replace(setFlowBranchFadeInState(this.state, value));
 	}
 
 	setFlowSimplifyEdges(value: boolean): void {

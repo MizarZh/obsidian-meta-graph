@@ -43,6 +43,8 @@
 			cubeSize={view.graph.cubeSize}
 			cubeFreeCamera={view.graph.cubeFreeCamera}
 			flowTextNodes={view.graph.flowTextNodes}
+			flowBranchFade={view.graph.flowBranchFade}
+			onFlowBranchFade={actions.graph.setFlowBranchFade}
 			flowSimplifyEdges={view.graph.flowSimplifyEdges}
 			onFlowTextNodes={actions.graph.setFlowTextNodes}
 			onFlowSimplifyEdges={actions.graph.setFlowSimplifyEdges}

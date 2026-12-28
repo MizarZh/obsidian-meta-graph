@@ -1,4 +1,7 @@
-import { type FlowShortcutState } from '@/graph/renderers/sigma/sigma-hover-policy';
+import {
+	type FlowBranchFade,
+	type FlowShortcutState,
+} from '@/graph/renderers/sigma/sigma-hover-policy';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import type { FlowDirection } from '@/core/types';
 import type {
@@ -50,6 +53,7 @@ export interface OrderedNativeEdgeSegmentDescriptor extends NativeEdgeSegmentDes
 }
 
 export interface ParallelEdgeLayerState {
+	flowBranchFade?: FlowBranchFade;
 	flowShortcuts?: FlowShortcutState;
 	parallelEdgeStyle?: 'straight' | 'curve';
 	localHover?: boolean;

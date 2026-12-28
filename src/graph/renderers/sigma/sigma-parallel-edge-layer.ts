@@ -1,4 +1,7 @@
-import { isHiddenFlowShortcut } from '@/graph/renderers/sigma/sigma-hover-policy';
+import {
+	branchOpacity,
+	isHiddenFlowShortcut,
+} from '@/graph/renderers/sigma/sigma-hover-policy';
 import type { PlanarEdgeRoute } from '@/layouts/planar-geometry';
 import { clipFlowTextBoxRoute } from '@/graph/flow-text-box';
 import { createEdgeLabelDrawer } from '@/graph/renderers/sigma/sigma-label-rendering';
@@ -1251,13 +1254,26 @@ export class SigmaParallelEdgeLayer {
 		const attributes = visual.attributes;
 		const descriptor = getEdgeFocusDescriptor(visual);
 		const selected = edgeMatchesId(descriptor, state.selectedEdgeId);
-		const connectedToHover =
-			(state.localHover === false && !state.pinnedNodeId) ||
+		const highlighted =
 			selected ||
 			isEdgeHoverActive(descriptor, state, hoveredEdgeId) ||
+			(state.activeHoverNodeId &&
+				isEdgeConnectedToNode(descriptor, state.activeHoverNodeId));
+		const connectedToHover =
+			(state.localHover === false && !state.pinnedNodeId) ||
 			!state.activeHoverNodeId ||
-			isEdgeConnectedToNode(descriptor, state.activeHoverNodeId);
-		const opacity = Math.max(0, Math.min(1, attributes.opacity ?? 1));
+			highlighted;
+		const base = Math.max(0, Math.min(1, attributes.opacity ?? 1));
+		const opacity =
+			highlighted ||
+			(state.activeHoverNodeId &&
+				(state.localHover !== false || state.pinnedNodeId))
+				? base
+				: branchOpacity(
+						base,
+						state.flowBranchFade,
+						descriptor.logicalEdgeId ?? descriptor.edgeId,
+					);
 
 		this.context.save();
 		this.context.globalAlpha = connectedToHover ? opacity : opacity * 0.18;

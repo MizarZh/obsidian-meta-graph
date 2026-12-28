@@ -1,6 +1,7 @@
 import type { RuntimeGraph } from '@/graph/model/graphology-adapter';
 import { getFlowShortcutEdges } from '@/layouts/flow-shortcuts';
 import {
+	getFlowBranchFade,
 	getPlanarParallelEdgeStyle,
 	isFlowSimplified,
 } from '@/ui/workspace/graph-settings';
@@ -9,6 +10,7 @@ import type { WorkspaceStateChanges } from '@/ui/workspace/change-tracker';
 
 interface ShortcutRenderer {
 	readonly runtimeGraph?: RuntimeGraph;
+	setFlowBranchFade?(value: number): void;
 	setFlowShortcutEdges?(ids: ReadonlySet<string>): void;
 }
 
@@ -61,6 +63,8 @@ export function syncRendererDisplaySettings(
 ): void {
 	// A replacement applies its own routing style in setGraph. Keep the
 	// visible chart intact while the next layout is being calculated.
+	if (changes.flowBranchFadeChanged && !changes.shouldRebuild)
+		renderer?.setFlowBranchFade?.(getFlowBranchFade(state));
 	if (changes.flowSimplificationChanged && !changes.shouldRebuild)
 		syncFlowShortcutEdges(
 			renderer,

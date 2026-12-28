@@ -15,12 +15,28 @@ import { setCuratedFilesHiddenActionInState } from '@/workspace/actions/curated-
 import { createDefaultMetaGraphDocument } from '@/workspace/meta-graph-model';
 import {
 	setFlowLayerSpacingInState,
+	setFlowBranchFadeInState,
 	setFlowSimplifyEdgesInState,
 	setFlowLayoutInState,
 	setFlowLaneSpacingInState,
 } from '@/workspace/state/chart-settings';
 
 describe('workspace change tracker', () => {
+	it('updates branch fade without rebuilding or resetting the camera', () => {
+		const state = setFlowLayoutInState(flowState(), 'stable-layered');
+		const next = setFlowBranchFadeInState(state, 0.25);
+		const changes = analyzeWorkspaceStateChanges(
+			next,
+			state,
+			createWorkspaceRenderBaseline(state),
+		);
+		expect(changes.flowBranchFadeChanged).toBe(true);
+		expect(createWorkspaceRenderPlan(changes)).toMatchObject({
+			syncDisplay: true,
+			rebuild: undefined,
+			runtimeGraphSync: 'none',
+		});
+	});
 	it('refreshes flow shortcuts as a display setting without a graph or camera reset', () => {
 		const state = flowState();
 		const next = setFlowSimplifyEdgesInState(state, true);

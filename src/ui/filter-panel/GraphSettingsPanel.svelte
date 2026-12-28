@@ -8,7 +8,10 @@
 	import FlowRelationRules from '@/ui/filter-panel/FlowRelationRules.svelte';
 	import ObsidianButton from '@/ui/obsidian/ObsidianButton.svelte';
 	import { MAX_FLOW_CORNER_RADIUS } from '@/workspace/meta-graph-model';
-	import { normalizeFlowLayoutKind } from '@/core/types';
+	import {
+		MAX_FLOW_BRANCH_FADE,
+		normalizeFlowLayoutKind,
+	} from '@/core/types';
 	import { getChartTypeName } from '@/core/chart-types';
 	import type { SettingOption } from '@/ui/settings/types';
 	import type {
@@ -32,6 +35,8 @@
 		cubeSize,
 		cubeFreeCamera,
 		flowTextNodes,
+		flowBranchFade,
+		onFlowBranchFade,
 		flowSimplifyEdges,
 		onFlowTextNodes,
 		onFlowSimplifyEdges,
@@ -92,6 +97,8 @@
 		cubeSize: number;
 		cubeFreeCamera: boolean;
 		flowTextNodes: boolean;
+		flowBranchFade: number;
+		onFlowBranchFade: (value: number) => void;
 		flowSimplifyEdges: boolean;
 		onFlowTextNodes: (value: boolean) => void;
 		onFlowSimplifyEdges: (value: boolean) => void;
@@ -571,6 +578,26 @@
 					onChange={onFlowCornerRadius}
 					commitOnRelease={true}
 				/>
+			{/if}
+			{#if flowLayout === 'stable-layered'}
+				<ToggleSetting
+					label="Fade cross-branch links"
+					description="Make links between automatic branches less prominent."
+					value={flowBranchFade > 0}
+					onChange={(enabled) => onFlowBranchFade(enabled ? 0.25 : 0)}
+				/>
+				{#if flowBranchFade > 0}
+					<SliderSetting
+						label="Fade strength"
+						value={flowBranchFade}
+						min={0.01}
+						max={MAX_FLOW_BRANCH_FADE}
+						step={0.01}
+						format={(value) => `${Math.round(value * 100)}%`}
+						commitOnRelease={true}
+						onChange={onFlowBranchFade}
+					/>
+				{/if}
 			{/if}
 			<FlowRelationRules
 				{app}

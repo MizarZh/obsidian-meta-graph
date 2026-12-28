@@ -7,6 +7,7 @@ All notable changes to Meta Graph are documented here.
 ### Added
 
 - Choose **Stable layered** in Flowchart layout settings to keep branch positions consistent when you reopen the same graph or add notes.
+- In Stable layered, turn on **Fade cross-branch links** to soften longer connections without moving notes or changing relation colors.
 - Turn on **Simplify links** per Flowchart to hide shortcuts along the same relation. Hover over a note to see its direct links.
 
 ### Development

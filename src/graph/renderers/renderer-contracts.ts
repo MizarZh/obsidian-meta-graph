@@ -53,6 +53,7 @@ export interface PlanarRenderer {
 	readonly capabilities: RendererCapabilities;
 	readonly runtimeGraph: RuntimeGraph;
 	setGraph(graph: RuntimeGraph, options?: PlanarGraphUpdate): void;
+	setFlowBranchFade?(value: number): void;
 	/** Logical Flow edges hidden until focused. Reset by setGraph. */
 	setFlowShortcutEdges?(ids: ReadonlySet<string>): void;
 	setPalette(palette: GraphPalette): void;

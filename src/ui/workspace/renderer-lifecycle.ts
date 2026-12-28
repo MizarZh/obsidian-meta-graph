@@ -42,6 +42,7 @@ import {
 	getNetworkLayout,
 	getFlowLayout,
 	hasFlowTextNodes,
+	getFlowBranchFade,
 	isFlowSimplified,
 	getPlanarParallelEdgeStyle,
 	isStableNetworkEnabled,
@@ -701,6 +702,10 @@ export class WorkspaceRendererLifecycle {
 			}
 		}
 		const displayState = this.options.readState();
+		if (isPlanarRenderer(this.currentRenderer))
+			this.currentRenderer.setFlowBranchFade?.(
+				getFlowBranchFade(displayState),
+			);
 		if (isFlowSimplified(displayState))
 			syncFlowShortcutEdges(
 				this.currentRenderer,

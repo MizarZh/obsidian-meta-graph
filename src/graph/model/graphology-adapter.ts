@@ -107,6 +107,7 @@ type RuntimeGraphAttributes = {
 	traceActive?: boolean;
 	mergeReciprocalEdges?: boolean;
 	flowMinSpacing?: number;
+	flowBranchWeights?: ReadonlyMap<string, number>;
 };
 
 export type RuntimeGraph = Graph<

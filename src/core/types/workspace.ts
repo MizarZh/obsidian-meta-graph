@@ -99,11 +99,21 @@ export function normalizeFlowLayoutKind(value: unknown): FlowLayoutKind {
 		: 'elk';
 }
 
+export const MAX_FLOW_BRANCH_FADE = 0.9;
+
+export function normalizeFlowBranchFade(value: unknown): number {
+	return typeof value === 'number' && Number.isFinite(value)
+		? Math.min(MAX_FLOW_BRANCH_FADE, Math.max(0, value))
+		: 0;
+}
+
 export interface ChartLayoutConfig {
 	flowLayout?: FlowLayoutKind;
 	/** Experimental, Flow only. */
 	flowTextNodes?: boolean;
 	flowSimplifyEdges?: boolean;
+	/** Fraction of opacity removed from cross-branch links in Stable layered. */
+	flowBranchFade?: number;
 	networkLayout?: NetworkLayoutKind;
 	stableLayout?: boolean;
 	engine:

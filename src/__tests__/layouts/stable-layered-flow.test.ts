@@ -181,7 +181,7 @@ describe('Stable layered flow', () => {
 			).size,
 		).toBe(notes.length + 3);
 	});
-	it('leaves a gap between dense branches while preserving rank and footprint clearance', () => {
+	it('leaves a gap between dense branches while preserving rank and footprint clearance', async () => {
 		const notes = Array.from('abcdefghijkl');
 		const links: Connection[] = [];
 		// Two wide diamonds with one bridge. IDs interleave the two branches.
@@ -212,6 +212,11 @@ describe('Stable layered flow', () => {
 				]),
 			});
 		};
+		const graph = adapter.fromProjection(projection(notes, links));
+		await applyStableLayout(graph, createLayoutSnapshot(), notes, options);
+		const weights = graph.getAttribute('flowBranchWeights')!;
+		expect([...weights.keys()]).toEqual(['g-related-h']);
+		expect(weights.get('g-related-h')).toBeGreaterThan(0.5);
 		const { cells, step } = build(false);
 		expect(build(true).cells).toEqual(cells);
 		expect(cells.get('a')!.branch).toBeDefined();

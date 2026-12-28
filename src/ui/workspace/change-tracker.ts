@@ -1,6 +1,7 @@
 import {
 	getPlanarParallelEdgeStyle,
 	getFlowLayout,
+	getFlowBranchFade,
 	isFlowSimplified,
 	hasFlowTextNodes,
 } from '@/ui/workspace/graph-settings';
@@ -62,6 +63,7 @@ export interface WorkspaceStateChanges {
 	labelDensityChanged: boolean;
 	cubeFaceOpacityChanged: boolean;
 	parallelEdgeStyleChanged?: boolean;
+	flowBranchFadeChanged?: boolean;
 	flowSimplificationChanged?: boolean;
 	cubeSizeChanged: boolean;
 	cubeFreeCameraChanged: boolean;
@@ -318,6 +320,8 @@ export function analyzeWorkspaceStateChanges(
 		),
 		cubeFaceOpacityChanged:
 			nextState.cubeFaceOpacity !== currentState.cubeFaceOpacity,
+		flowBranchFadeChanged:
+			getFlowBranchFade(nextState) !== getFlowBranchFade(currentState),
 		flowSimplificationChanged:
 			isFlowSimplified(nextState) !== isFlowSimplified(currentState) ||
 			(isFlowSimplified(nextState) &&

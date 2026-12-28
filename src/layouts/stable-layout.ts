@@ -416,6 +416,25 @@ async function applyFlowLayout(context: StableLayoutContext): Promise<void> {
 			// The result must not depend on which note arrived last, or on a
 			// previous ELK layout/drag left in this view's snapshot.
 			const grid = createStableFlowGrid(graph, options);
+			// Keep only cross-branch weights, keyed before routing splits edges.
+			// Grid units keep the effect independent of orientation and zoom.
+			const weights = new Map<string, number>();
+			graph.forEachEdge((id, _, source, target) => {
+				const a = grid.cells.get(source);
+				const b = grid.cells.get(target);
+				if (
+					a?.branch === undefined ||
+					b?.branch === undefined ||
+					a.branch === b.branch
+				)
+					return;
+				const distance = Math.hypot(
+					(a.cross - b.cross) / grid.step,
+					a.layer - b.layer,
+				);
+				weights.set(id, 0.5 + 0.5 * Math.min(1, distance / 20));
+			});
+			graph.setAttribute('flowBranchWeights', weights);
 			if (Number.isFinite(grid.minSpacing))
 				graph.setAttribute('flowMinSpacing', grid.minSpacing);
 			for (const cell of grid.cells.values()) {

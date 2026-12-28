@@ -2,7 +2,7 @@ import { normalizeNodeBadges } from '@/workspace/meta-graph/node-badges';
 import { normalizeOverlayLayout } from '@/workspace/meta-graph/overlay-layout';
 import { getActiveChart } from '@/workspace/state/chart-selectors';
 import { normalizeTimeline } from '@/graph/timeline';
-import type { TimelineConfig } from '@/core/types';
+import { normalizeFlowBranchFade, type TimelineConfig } from '@/core/types';
 import type {
 	ArcDirection,
 	ArcLabelAngle,
@@ -407,7 +407,32 @@ export function setFlowSimplifyEdgesInState(
 		Boolean(getActiveChart(state).layout.flowSimplifyEdges) === value
 	)
 		return state;
-	// This chart-only display preference has no projected state fields.
+	return updateFlowLinkDisplay(state, { flowSimplifyEdges: value });
+}
+
+export function setFlowBranchFadeInState(
+	state: WorkspaceState,
+	value: number,
+): WorkspaceState {
+	if (state.mode !== 'flow') return state;
+	const layout = getActiveChart(state).layout;
+	const flowBranchFade = normalizeFlowBranchFade(value);
+	if (
+		layout.flowLayout !== 'stable-layered' ||
+		(layout.flowBranchFade ?? 0) === flowBranchFade
+	)
+		return state;
+	return updateFlowLinkDisplay(state, { flowBranchFade });
+}
+
+function updateFlowLinkDisplay(
+	state: WorkspaceState,
+	patch: Pick<
+		MetaGraphChart['layout'],
+		'flowSimplifyEdges' | 'flowBranchFade'
+	>,
+): WorkspaceState {
+	// These chart-only display preferences have no projected state fields.
 	// Re-projecting them would clone manualLayout and invalidate every style.
 	return {
 		...state,
@@ -415,7 +440,7 @@ export function setFlowSimplifyEdgesInState(
 			chart.id === state.activeChartId
 				? {
 						...chart,
-						layout: { ...chart.layout, flowSimplifyEdges: value },
+						layout: { ...chart.layout, ...patch },
 					}
 				: chart,
 		),
