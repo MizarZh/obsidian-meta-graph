@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from './layout-nodes';
 import { createDeterministicForceGraph } from '@/layouts/deterministic-force-graph';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
 import defaults from 'graphology-layout-forceatlas2/defaults.js';
@@ -250,9 +251,7 @@ function createForceAtlasGroupGraph(
 ): RuntimeGraph {
 	const groupLinks = createGraphGroupLinks(
 		groupByNode,
-		graph
-			.nodes()
-			.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend')),
+		getLayoutNodeIds(graph),
 	);
 	if (groupLinks.length === 0) {
 		return graph;

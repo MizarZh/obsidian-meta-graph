@@ -45,7 +45,7 @@ import type {
 	GroupInteractionCallbacks,
 	GroupOverlayGroup,
 } from '@/graph/renderers/renderer-groups';
-import type { G6RendererOptions } from '@/graph/renderers/renderer-options';
+import type { PlanarRendererOptions } from '@/graph/renderers/renderer-options';
 import {
 	createG6LabelVisibilityIndex,
 	createG6LabelVisibilityPatch,
@@ -269,7 +269,7 @@ export class G6Renderer implements PlanarRenderer {
 	};
 
 	private constructor(
-		options: G6RendererOptions,
+		options: PlanarRendererOptions,
 		instance: G6GraphInstance,
 		coordinateSpace: G6CoordinateSpace,
 		sceneCache: G6SceneCache,
@@ -293,7 +293,7 @@ export class G6Renderer implements PlanarRenderer {
 	}
 
 	static async create(
-		options: G6RendererOptions,
+		options: PlanarRendererOptions,
 		createGraph: G6GraphFactory = (graphOptions) => new Graph(graphOptions),
 	): Promise<G6Renderer | undefined> {
 		if (options.isStale()) return undefined;
@@ -2347,7 +2347,7 @@ export class G6Renderer implements PlanarRenderer {
 }
 
 export function createG6GraphOptions(
-	options: G6RendererOptions,
+	options: PlanarRendererOptions,
 	coordinateSpace: G6CoordinateSpace = createG6CoordinateSpace(options.graph),
 	labelVisibilityIndex: G6LabelVisibilityIndex = createG6LabelVisibilityIndex(
 		options.graph,
@@ -2566,7 +2566,7 @@ export function createG6Behaviors(): NonNullable<GraphOptions['behaviors']> {
 }
 
 function createG6DisplayStyleOptions(
-	options: G6RendererOptions,
+	options: PlanarRendererOptions,
 ): G6DisplayStyleOptions {
 	return {
 		labelSize: options.labelSize,

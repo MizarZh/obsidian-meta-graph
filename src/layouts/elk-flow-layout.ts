@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from './layout-nodes';
 import { bundleFlowRoutes } from '@/layouts/flow-bundle';
 import { sampleElkSpline } from '@/layouts/elk-spline';
 import { solveFlowGraph } from '@/layouts/elk-runtime';
@@ -280,9 +281,7 @@ function createFlowElkHierarchy(
 	nodeFootprints: ReadonlyMap<string, FlowNodeFootprint>,
 	titleTextWidths: ReadonlyMap<string, number>,
 ): FlowElkHierarchy {
-	const nodeIds = graph
-		.nodes()
-		.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend'));
+	const nodeIds = getLayoutNodeIds(graph);
 	const occupiedIds = new Set(nodeIds);
 	occupiedIds.add('root');
 	const groupElkIdByGroupId = new Map<string, string>();

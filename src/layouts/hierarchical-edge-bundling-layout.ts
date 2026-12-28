@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from './layout-nodes';
 import {
 	cluster,
 	hierarchy,
@@ -207,16 +208,13 @@ function createHierarchy(
 	groupByNode: ReadonlyMap<string, string> = new Map(),
 ): BundleNode {
 	const root: BundleNode = { name: 'Notes', kind: 'root', children: [] };
-	const nodeIds = graph
-		.nodes()
-		.filter((id) => !graph.getNodeAttribute(id, 'isBend'))
-		.sort((left, right) => {
-			const leftPath = graph.getNodeAttribute(left, 'path') || left;
-			const rightPath = graph.getNodeAttribute(right, 'path') || right;
-			return leftPath.localeCompare(rightPath, undefined, {
-				sensitivity: 'base',
-			});
+	const nodeIds = getLayoutNodeIds(graph).sort((left, right) => {
+		const leftPath = graph.getNodeAttribute(left, 'path') || left;
+		const rightPath = graph.getNodeAttribute(right, 'path') || right;
+		return leftPath.localeCompare(rightPath, undefined, {
+			sensitivity: 'base',
 		});
+	});
 	const groupById = new Map(
 		groups.map((group) => [group.id, group] as const),
 	);
@@ -356,24 +354,12 @@ function createRadialGroupGeometries(
 }
 
 function calculateRadius(graph: RuntimeGraph, spacing: number): number {
-	const nodeCount = Math.max(
-		1,
-		graph
-			.nodes()
-			.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend'))
-			.length,
-	);
+	const nodeCount = Math.max(1, getLayoutNodeIds(graph).length);
 	return Math.max(180, nodeCount * 18) * spacing;
 }
 
 function calculateAngularRange(graph: RuntimeGraph): number {
-	const nodeCount = Math.max(
-		1,
-		graph
-			.nodes()
-			.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend'))
-			.length,
-	);
+	const nodeCount = Math.max(1, getLayoutNodeIds(graph).length);
 	return Math.PI * 2 * ((nodeCount - 1) / nodeCount);
 }
 

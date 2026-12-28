@@ -81,7 +81,7 @@ import {
 } from '@/graph/renderers/sigma/node-shape-programs';
 import type { RendererCapabilities } from '@/graph/renderers/renderer-capabilities';
 import type { PlanarGraphUpdate } from '@/graph/renderers/renderer-contracts';
-import type { SigmaRendererOptions } from '@/graph/renderers/renderer-options';
+import type { PlanarRendererOptions } from '@/graph/renderers/renderer-options';
 import {
 	getPlanarLabelVisualScale,
 	getPlanarGraphExtent,
@@ -235,7 +235,7 @@ export class SigmaRenderer {
 		this.emitZoomLevel();
 	};
 
-	constructor(options: SigmaRendererOptions) {
+	constructor(options: PlanarRendererOptions) {
 		this.avoidLabelOverlap = options.avoidLabelOverlap ?? true;
 		const {
 			graph,

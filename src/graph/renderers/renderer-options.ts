@@ -36,11 +36,7 @@ export interface RendererBaseOptions {
 	edgeRoutes?: ReadonlyMap<string, PlanarEdgeRoute>;
 }
 
-export interface SigmaRendererOptions extends RendererBaseOptions {
-	scaleLabelsWithZoom: boolean;
-}
-
-export interface G6RendererOptions extends RendererBaseOptions {
+export interface PlanarRendererOptions extends RendererBaseOptions {
 	scaleLabelsWithZoom: boolean;
 }
 

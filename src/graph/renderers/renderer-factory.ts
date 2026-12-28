@@ -4,7 +4,7 @@ import type {
 	Force3DRendererOptions,
 	GraphRendererOptions,
 	RendererBaseOptions,
-	SigmaRendererOptions,
+	PlanarRendererOptions,
 } from '@/graph/renderers/renderer-options';
 
 export async function createGraphRenderer(
@@ -40,7 +40,7 @@ export async function createGraphRenderer(
 	const { SigmaRenderer } =
 		await import('@/graph/renderers/sigma/sigma-renderer');
 	if (options.isStale()) return undefined;
-	const sigmaOptions: SigmaRendererOptions = {
+	const sigmaOptions: PlanarRendererOptions = {
 		...readRendererBaseOptions(options),
 		edgeRoutes: options.edgeRoutes,
 		parallelEdgeStyle: options.parallelEdgeStyle,

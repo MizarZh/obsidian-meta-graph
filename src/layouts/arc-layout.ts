@@ -1,3 +1,4 @@
+import { getLayoutNodeIds } from './layout-nodes';
 import { scalePoint } from 'd3-scale';
 import type {
 	ArcDirection,
@@ -249,10 +250,9 @@ function sortArcNodeIds(
 		groups.map((group, index) => [group.id, index] as const),
 	);
 	const ungroupedOrder = groups.length;
-	const nodeIds = graph
-		.nodes()
-		.filter((nodeId) => !graph.getNodeAttribute(nodeId, 'isBend'))
-		.sort(compareLayoutNodeIds(graph, nodeSort, nodeSortDirection));
+	const nodeIds = getLayoutNodeIds(graph).sort(
+		compareLayoutNodeIds(graph, nodeSort, nodeSortDirection),
+	);
 	const sortedIndex = new Map(
 		nodeIds.map((nodeId, index) => [nodeId, index] as const),
 	);
