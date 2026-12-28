@@ -1,4 +1,4 @@
-import { hashString } from '@/core/hash';
+import { alignFlowNeighbors } from '@/layouts/stable-flow-affinity';
 import type { ChartGroupDefinition, FlowDirection } from '@/core/types';
 import type {
 	GraphPosition,
@@ -55,20 +55,6 @@ function flowAxis(direction: FlowDirection) {
 	}
 }
 
-// Nearby folders share a preferred lane. A stable path key keeps it
-// independent of which other folders happen to be present in the chart.
-// Treat this as a hint only. packColumn bounds the space sparse layers use.
-function folderLane(id: string): number {
-	const slash = id.lastIndexOf('/');
-	if (slash < 0) return 0;
-	const folder = id.slice(0, slash);
-	const split = folder.lastIndexOf('/');
-	const parent = split < 0 ? folder : folder.slice(0, split);
-	return Math.round(
-		32 * (hashString(parent) - 0.5) + 16 * (hashString(folder) - 0.5),
-	);
-}
-
 export function createStableFlowGrid(
 	graph: RuntimeGraph,
 	options: StableLayoutOptions,
@@ -80,8 +66,9 @@ export function createStableFlowGrid(
 	const { nodes, conflictCount } = orderStableFlow(
 		graph,
 		options.flowRelationRules ?? [],
-		(id) => (groups.length ? band(id) * 4 : folderLane(id)),
+		(id) => band(id) * 4,
 	);
+	const aligned = !groups.length && alignFlowNeighbors(graph, nodes);
 	const horizontal =
 		options.flowDirection === 'LR' || options.flowDirection === 'RL';
 	const point = flowAxis(options.flowDirection);
@@ -136,7 +123,7 @@ export function createStableFlowGrid(
 		const columns = bands.get(index)!;
 		const members: FlowCell[] = [];
 		for (const [i, column] of columns) {
-			packColumn(column, step);
+			packColumn(column, step, aligned);
 			for (let k = 1; k < column.length; k++)
 				minSpacing = Math.min(
 					minSpacing,
@@ -187,7 +174,9 @@ export function createStableFlowGrid(
 /** In a column of single-slot notes, an insertion can advance each following
  * forward bound by at most one. The reverse pass gives the same guarantee
  * for earlier notes. Taking their midpoint retains order and clearance. */
-function packColumn(column: FlowCell[], step: number): void {
+function packColumn(column: FlowCell[], step: number, aligned: boolean): void {
+	// Pack isolated notes outwards from the first connected note. They
+	// never take part in the forward bound for the connected component.
 	const targets = column.map((cell) =>
 		Math.round(cell.ideal - (cell.span - 1) / 2),
 	);
@@ -200,7 +189,7 @@ function packColumn(column: FlowCell[], step: number): void {
 		forward.push(row);
 		start = row + cell.span;
 	}
-	// Allow up to one empty lane per three occupied slots for folder hints.
+	// Allow up to one empty lane per three occupied slots in compact mode.
 	// Both offsets increase by zero or one on a single-slot insertion, as
 	// does the prefix. Each bound therefore moves by at most one slot.
 	const earliest = Math.floor((2 * total) / 3);
@@ -212,10 +201,19 @@ function packColumn(column: FlowCell[], step: number): void {
 		end = Math.min(targets[i]!, end - cell.span);
 		const ideal = Math.floor((forward[i]! + end) / 2);
 		prefix -= cell.span;
-		const row = Math.max(
-			prefix - earliest,
-			Math.min(prefix - latest, ideal),
-		);
+		// Sparse layers may follow their neighbors across the full chart.
+		if (cell.ideal === -Infinity) {
+			const neighbor = column[i + 1]!;
+			cell.cross =
+				neighbor.cross -
+				step *
+					((neighbor.span + cell.span) / 2 +
+						(neighbor.ideal === -Infinity ? 0 : 1));
+			continue;
+		}
+		const row = aligned
+			? ideal
+			: Math.max(prefix - earliest, Math.min(prefix - latest, ideal));
 		cell.cross = (row + (cell.span - 1) / 2) * step;
 	}
 }

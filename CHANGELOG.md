@@ -20,7 +20,7 @@ All notable changes to Meta Graph are documented here.
 
 - Find query limits in Filters, link visibility in Links, and node badges in Notes. Showing or moving a visible panel activates its tab. Click an active tab to collapse its group.
 - In Sigma, local hover and pinned focus keep all highlighted note names visible at low label density and when zoomed out.
-- Stable layered Flowcharts leave less empty space between sparse branches from different folders.
+- Stable layered uses links and shared neighbors to bring related notes together and leave space between branches on wider Flowcharts.
 
 - Sigma applies wheel zoom in the next drawing frame to reduce input delay.
 
@@ -71,6 +71,8 @@ All notable changes to Meta Graph are documented here.
 - Reuse the same locale comparator when sorting note properties, links and embeds during indexing.
 
 ### Fixed
+
+- ELK Flowcharts now follow the selected top-to-bottom or bottom-to-top direction, including when placing a new note. Existing vertical ELK charts flip on a fresh layout.
 
 - Long labels in 3D Network collapse again when the pointer leaves a node while another node is pinned.
 

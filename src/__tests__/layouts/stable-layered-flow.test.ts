@@ -94,6 +94,51 @@ async function place(
 }
 const ids = Array.from('abcdef');
 describe('Stable layered flow', () => {
+	it('aligns shared neighbors across folders independently of path order', async () => {
+		const names = [
+			'mass',
+			'orbit',
+			'force',
+			'moon',
+			'speed',
+			'star',
+			'energy',
+			'planet',
+		];
+		const build = async (reverse: boolean) => {
+			const paths = names.map(
+				(name, i) =>
+					(reverse ? 'Unit-' + (7 - i) : 'Unit-' + i) +
+					'/' +
+					name +
+					'.md',
+			);
+			const links = paths
+				.slice(2)
+				.map<Connection>((id, i) => [paths[i % 2]!, id, 'related']);
+			const { positions } = await place(
+				reverse ? [...paths].reverse() : paths,
+				reverse ? links.reverse() : links,
+			);
+			return paths.map((id) => positions[id]!.y);
+		};
+		const lanes = await build(false);
+		expect(await build(true)).toEqual(lanes);
+		const branch = lanes.filter((_, i) => i % 2 === 0);
+		expect(Math.max(...branch) - Math.min(...branch)).toBe(3 * 104);
+		expect(new Set(lanes).size).toBe(names.length);
+	});
+
+	it('keeps disconnected additions from stretching established branches', async () => {
+		const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+		const links = names
+			.slice(1)
+			.map<Connection>((id, i) => [names[i]!, id, 'related']);
+		const base = await place(names, links);
+		const next = await place([...names, 'extra'], links);
+		for (const name of names)
+			expect(next.positions[name]).toEqual(base.positions[name]);
+	});
 	it.each<FlowEdgeStyle>([
 		'orthogonal',
 		'curve',
@@ -373,7 +418,7 @@ describe('Stable layered flow', () => {
 		},
 	);
 
-	it('keeps folder preferences stable when a new branch sorts earlier', async () => {
+	it('keeps narrow branches stable when a new branch sorts earlier', async () => {
 		const names = ids.map(
 			(name, i) => `Course/Unit-${i % 3}/Lesson/${name}.md`,
 		);

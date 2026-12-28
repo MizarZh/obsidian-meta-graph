@@ -194,8 +194,8 @@ Choose **Layout -> Algorithm** for each Flowchart.
 
 - **ELK** is the default and favors fewer link crossings.
 - **Stable layered** recomputes from the current notes, relationships and settings.
-  Adding a leaf usually moves only its neighbors in the same layer. A new
-  prerequisite between existing branches can move a whole chain.
+  Adding a note can shift nearby branches. A new prerequisite between
+  existing branches can move a whole chain.
 - **ELK fast** spends less time trying alternate link arrangements. It can
   open a large chart sooner, with more crossings on some graphs.
 - **ELK fully interactive** uses the previous layout to guide edits.
@@ -204,8 +204,10 @@ Choose **Layout -> Algorithm** for each Flowchart.
 By default, `next`, `related` and `up` are drawn without setting a layer.
 Other directed fields follow the link direction. Use **Layout -> Links ->
 Relation placement** to override a field. Cyclic dependencies share a layer.
-Explicit groups occupy separate bands in chart order. Without groups, related
-folders help position starting notes. Sparse layers limit empty lanes so a few notes from different folders stay close together. Dense layers use smaller dots at fit zoom
+Explicit groups occupy separate bands in chart order. On wider charts without
+groups, linked notes and notes with common neighbors tend to align across
+layers. Sparse layers can leave space between branches. Folder colors and
+categories do not determine placement. Dense layers use smaller dots at fit zoom
 without changing your style settings. The same note IDs, sizes, relationships,
 group assignments and layout settings give the same positions
 after a refresh or reopen. Renaming or moving a file changes its ID.
