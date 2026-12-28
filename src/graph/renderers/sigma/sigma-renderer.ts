@@ -8,6 +8,7 @@ import { flowTextBoxBadgeAnchor } from '@/graph/flow-text-box';
 import { createFlowTextNodeProgram } from './flow-text-node-program';
 import { syncFlowTextBoxes, isInsideFlowTextBox } from '@/graph/flow-text-box';
 import Sigma from 'sigma';
+import { getPixelRatio } from 'sigma/utils';
 import { installHoverPicking } from './sigma-hover-picking';
 import { installPickingTextureReuse } from './sigma-picking-textures';
 import { SigmaSizeIndex } from './sigma-size-index';
@@ -100,6 +101,22 @@ export type {
 	GroupGeometry,
 	GroupInteractionCallbacks,
 } from '@/graph/renderers/sigma/sigma-group-overlay';
+
+// Allocate the drawing buffer at its final size before getContext. Resizing
+// a live WebGL buffer from 300x150 can block on the GPU during the first frame.
+// Sigma still owns the viewport, picking textures, and all subsequent resizes.
+class SizedSigma extends Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes> {
+	override createCanvas(id: string, options?: Parameters<Sigma['createCanvas']>[1]) {
+		const canvas = super.createCanvas(id, options);
+		if (id === 'edges' || id === 'nodes' || id === 'hoverNodes') {
+			const host = this.getContainer();
+			const ratio = getPixelRatio();
+			canvas.width = Math.max(1, host.offsetWidth) * ratio;
+			canvas.height = Math.max(1, host.offsetHeight) * ratio;
+		}
+		return canvas;
+	}
+}
 
 export class SigmaRenderer {
 	readonly instance: Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>;
@@ -313,7 +330,7 @@ export class SigmaRenderer {
 				DashDotChevronArrowEdgeProgram,
 			),
 		};
-		this.instance = new Sigma<RuntimeNodeAttributes, RuntimeEdgeAttributes>(
+		this.instance = new SizedSigma(
 			graph,
 			container,
 			{

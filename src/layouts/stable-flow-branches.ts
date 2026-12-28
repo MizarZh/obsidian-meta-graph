@@ -6,6 +6,8 @@ interface Branch {
 	cells: FlowCell[];
 	volume: number;
 	neighbors: Map<Branch, number>;
+	gain: number;
+	partner?: Branch;
 }
 
 function add(a: Branch, b: Branch, weight: number) {
@@ -34,6 +36,7 @@ function communities(graph: RuntimeGraph, cells: Map<string, FlowCell>) {
 		cells: [cells.get(name)!],
 		volume: 0,
 		neighbors: new Map(),
+		gain: -1,
 	}));
 	const byNode = new Map(branches.map((b) => [b.cells[0]!.id, b]));
 	let total = 0;
@@ -52,42 +55,54 @@ function communities(graph: RuntimeGraph, cells: Map<string, FlowCell>) {
 	// Exact single merges on ordinary flows. Once the scan budget is spent,
 	// batch disjoint positive-gain merges to avoid quadratic scans on large graphs.
 	let budget = 500000;
-	while (active.length > 1) {
-		const batch = budget <= 0;
+	// Cache each row's winning higher-id neighbor. Charge the original
+	// undirected scan cost even on cache hits to keep the batch boundary fixed.
+	while (budget > 0) {
+		let best: Branch | undefined;
+		for (const a of active) {
+			if (!a.cells.length) continue;
+			budget -= a.neighbors.size / 2;
+			if (a.gain < 0) {
+				a.gain = 0;
+				a.neighbors.forEach((weight, b) => {
+					if (a.id >= b.id) return;
+					const gain = total * weight - a.volume * b.volume;
+					if (gain > 0 && gain >= a.gain) {
+						if (gain === a.gain && b.id < a.partner!.id) return;
+						a.partner = b;
+						a.gain = gain;
+					}
+				});
+			}
+			// Active rows are in ascending id order. Later rows win ties.
+			if (a.gain > 0 && (!best || a.gain >= best.gain)) best = a;
+		}
+		if (!best) break;
+		merge(best, best.partner!);
+		best.gain = -1;
+		for (const neighbor of best.neighbors.keys()) neighbor.gain = -1;
+	}
+	active = active.filter((b) => b.cells.length);
+	while (budget <= 0 && active.length > 1) {
 		const pairs: { a: Branch; b: Branch; gain: number }[] = [];
-		let best = 0;
 		for (const a of active) {
 			for (const [b, w] of a.neighbors) {
 				if (a.id >= b.id) continue;
-				budget--;
 				const gain = total * w - a.volume * b.volume;
-				if (gain <= 0) continue;
-				if (batch) pairs.push({ a, b, gain });
-				else if (
-					gain > best ||
-					(gain === best &&
-						(a.id > pairs[0]!.a.id ||
-							(a === pairs[0]!.a && b.id > pairs[0]!.b.id)))
-				) {
-					pairs[0] = { a, b, gain };
-					best = gain;
-				}
+				if (gain > 0) pairs.push({ a, b, gain });
 			}
 		}
-		if (!pairs.length) break;
-		if (batch) {
-			pairs.sort(
-				(x, y) => y.gain - x.gain || y.a.id - x.a.id || y.b.id - x.b.id,
-			);
-			const used = new Set<Branch>();
-			for (const { a, b } of pairs) {
-				if (used.has(a) || used.has(b)) continue;
-				merge(a, b);
-				used.add(a);
-				used.add(b);
-			}
-			if (used.size < active.length / 16) break;
-		} else merge(pairs[0]!.a, pairs[0]!.b);
+		pairs.sort(
+			(x, y) => y.gain - x.gain || y.a.id - x.a.id || y.b.id - x.b.id,
+		);
+		const used = new Set<Branch>();
+		for (const { a, b } of pairs) {
+			if (used.has(a) || used.has(b)) continue;
+			merge(a, b);
+			used.add(a);
+			used.add(b);
+		}
+		if (used.size < active.length / 16) break;
 		active = active.filter((b) => b.cells.length);
 	}
 	return { active: active.filter((b) => b.cells.length), isolated };
