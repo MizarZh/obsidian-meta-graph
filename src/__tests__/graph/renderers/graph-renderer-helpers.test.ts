@@ -141,6 +141,35 @@ describe('graph renderer helpers', () => {
 		});
 	});
 
+	it('applies the same Force 3D attributes on refresh and creation without resetting simulation coordinates', () => {
+		const graph = createRuntimeGraph();
+		graph.mergeNodeAttributes('A.md', { opacity: 0.4 });
+		const data = toForce3DData(graph);
+		const node = data.nodes[0]!;
+		expect(node.opacity).toBe(0.4);
+		Object.assign(node, { x: 30, y: 40, z: 50, vx: 0.1 });
+		graph.mergeNodeAttributes('A.md', {
+			label: 'New name',
+			path: 'New name.md',
+			type: 'diamond',
+			opacity: 1,
+			isPrimary: false,
+			isContext: true,
+			color: '#abcdef',
+			size: 9,
+		});
+		const result = syncForce3DDataStyles(graph, data);
+		expect(result.nodeLabelIds).toEqual(new Set(['A.md']));
+		expect(node).not.toHaveProperty('opacity');
+		expect(node).toEqual({
+			...toForce3DData(graph).nodes[0],
+			x: 30,
+			y: 40,
+			z: 50,
+			vx: 0.1,
+		});
+	});
+
 	it('syncs Force 3D style fields without replacing graph data', () => {
 		const graph = createRuntimeGraph();
 		const data = toForce3DData(graph);

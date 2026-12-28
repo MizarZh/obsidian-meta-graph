@@ -66,6 +66,8 @@ interface CubeNodeObject {
 	fullLabel?: boolean;
 	id: string;
 	faceId: CubeFaceId;
+	x: number;
+	y: number;
 	color: string;
 	opacity: number;
 	mesh: Three.Sprite;
@@ -322,9 +324,9 @@ export class Cube3DRenderer {
 	}
 
 	setLabelPosition(labelPosition: LabelPosition): void {
+		if (this.labelPosition === labelPosition) return;
 		this.labelPosition = labelPosition;
-		this.rebuildGraphObjects();
-		this.scheduleRender();
+		this.updateNodeLabelPositions();
 	}
 
 	setLabelMaxWidth(value: number): void {
@@ -334,9 +336,9 @@ export class Cube3DRenderer {
 	}
 
 	setLabelOffset(labelOffset: number): void {
+		if (this.labelOffset === labelOffset) return;
 		this.labelOffset = labelOffset;
-		this.rebuildGraphObjects();
-		this.scheduleRender();
+		this.updateNodeLabelPositions();
 	}
 
 	setLabelTheme(labelTheme: LabelThemeConfig): void {
@@ -717,8 +719,9 @@ export class Cube3DRenderer {
 		};
 		this.graph.mergeNodeAttributes(nodeId, { x, y, fixed: true });
 		node.mesh.position.copy(this.localPosition(face, x, y, 8));
-		const radius = node.mesh.scale.x * 0.5;
-		node.label?.position.copy(this.localLabelPosition(face, x, y, radius));
+		node.x = x;
+		node.y = y;
+		this.positionNodeLabel(node, face);
 		this.rebuildEdges();
 		this.scheduleRender();
 		return { x, y };
@@ -876,19 +879,9 @@ export class Cube3DRenderer {
 							nodeId === this.pinnedNodeId,
 					)
 				: undefined;
-			if (label) {
-				label.position.copy(
-					this.localLabelPosition(
-						face,
-						position.x,
-						position.y,
-						nodeSize,
-					),
-				);
-				label.renderOrder = 4;
-				this.labelGroup.add(label);
-			}
-			this.nodeObjects.set(nodeId, {
+			const node = {
+				x: position.x,
+				y: position.y,
 				fullLabel:
 					this.hoveredNeighborhood.has(nodeId) ||
 					nodeId === this.hoveredNodeId ||
@@ -899,7 +892,13 @@ export class Cube3DRenderer {
 				opacity: attributes.opacity ?? 1,
 				mesh,
 				label,
-			});
+			};
+			if (label) {
+				this.positionNodeLabel(node, face);
+				label.renderOrder = 4;
+				this.labelGroup.add(label);
+			}
+			this.nodeObjects.set(nodeId, node);
 		}
 		this.rebuildEdges();
 		this.refreshNodeColors();
@@ -1156,6 +1155,26 @@ export class Cube3DRenderer {
 		offset = 6,
 	): Three.Vector3 {
 		return getCubeLocalPosition(face, this.cubeSize, x, y, offset);
+	}
+
+	private updateNodeLabelPositions(): void {
+		const faces = this.getFaces();
+		for (const node of this.nodeObjects.values()) {
+			if (node.label)
+				this.positionNodeLabel(node, getCubeFace(faces, node.faceId));
+		}
+		this.scheduleRender();
+	}
+
+	private positionNodeLabel(node: CubeNodeObject, face: CubeFace): void {
+		node.label?.position.copy(
+			this.localLabelPosition(
+				face,
+				node.x,
+				node.y,
+				node.mesh.scale.x * 0.5,
+			),
+		);
 	}
 
 	private localLabelPosition(
