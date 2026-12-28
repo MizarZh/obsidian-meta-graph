@@ -4,96 +4,39 @@ All notable changes to Meta Graph are documented here.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-28
+
+### Before you upgrade
+
+- All 2D charts now use Sigma. Charts saved with G6 still open and retain their saved renderer preference, but the renderer selector is gone.
+- Vertical ELK Flowcharts now follow the direction arrow, including when you add a note. Existing charts may flip vertically the next time the layout runs.
+- Network now draws parallel links as curves unless the chart has a saved preference. Earlier versions sometimes omitted **Straight** when saving. To restore it, select **Layout → Links → Parallel edges → Straight** once.
+
 ### Added
 
-- Choose **Stable layered** in Flowchart layout settings to keep branch positions consistent when you reopen the same graph or add notes.
-- In Stable layered, turn on **Fade cross-branch links** to soften longer connections without moving notes or changing relation colors.
-- Turn on **Simplify links** per Flowchart to hide shortcuts along the same relation. Hover over a note to see its direct links.
-
-### Development
-
-- Run `pnpm test:gpu` on Linux for hardware-backed Sigma motion and wheel regression checks with 1,000 and 5,000 notes.
-
-- Run Linux UI tests on a private Wayland display to keep test windows and dialogs off the active desktop.
-- Support working outside the vault and syncing the three runtime files to a configured development vault.
+- **Stable layered** groups closely linked notes into branches and keeps the same arrangement when you reopen an unchanged Flowchart. Adding a note can still shift nearby branches. Enable **Fade cross-branch links** to soften long connections while keeping their colors.
+- **Simplify links** hides redundant shortcuts in any Flowchart. If A leads to B and B leads to C through the same field, you can hide A → C and reveal it by hovering over either end. The underlying links stay intact.
+- **ELK fast** reduces layout time at the cost of potentially more crossings. Standard ELK remains the default.
+- **Interactive forces** let you pull nearby notes along as you drag in Network. Tune **Drag response** and **Spring back** without disturbing a settled graph.
+- **Merge reciprocal links** in Network and Canvas combines matching `related` links and reverse `next`/`prerequisite` pairs that share a style.
 
 ### Changed
 
-- Find query limits in Filters, link visibility in Links, and node badges in Notes. Showing or moving a visible panel activates its tab. Click an active tab to collapse its group.
-- In Sigma, local hover and pinned focus keep all highlighted note names visible at low label density and when zoomed out.
-- Stable layered brings related notes together using links and shared neighbors. On wider Flowcharts, short branches can start closer to where they join the main chain, reducing crowding in the first layer. Related branches have room between them, and long links look for open lanes across intermediate layers.
-
-- Sigma applies wheel zoom in the next drawing frame to reduce input delay.
-
-- Sigma reuses node and link picking textures while panning and zooming to reduce graphics memory allocations, especially in large windows.
-- Stable layered Flowcharts spread crowded turns apart. Bundled links can share longer paths across layers. Small gaps distinguish crossings from joins on solid orthogonal and bundled links.
-- Stable layered Flowcharts reuse branch scores and route buffers on first open. Curved links between branches stay closer to open lanes. Zooming and panning reuse label colors and only prepare link hit testing near the pointer.
-- Flowcharts count link crossings more efficiently during layout. Recalculating spline routes releases data from earlier layouts.
-- Flowcharts prepare layout when you open the view picker or open a large chart directly. Matching layouts can be reused across tabs in the same plugin session. **Recalculate layout** requests a fresh result.
-- Flowchart, Arc and HEB now draw each routed relationship as one selectable link. Switching between planar charts keeps the previous chart visible while the next layout loads.
-- All planar views now use Sigma, including charts with a saved G6 preference. The plugin keeps that preference when saving. The G6 implementation and tests remain available as legacy source, outside the runtime bundle.
-- The view picker identifies chart types. Network and Flowchart appear first when creating a chart. Switch settings panels directly, or press Escape to return to the toolbar.
-- Layout settings group related controls into collapsible sections. Labels now includes density, fade distance, overlap avoidance and color profiles. Global settings group graph interaction, notes, performance and diagnostics.
-- Sigma, 3D network and Cube share label padding, corner radius and light or dark theme colors. Cube outlines use the current theme.
-
-### Added
-
-- Choose **Layout -> Algorithm -> ELK fast** to reduce layout work on Flowcharts. This can introduce more link crossings. **ELK** remains the default.
-- Toggle interactive forces directly from the Network toolbar. Adjust **Drag response** and **Spring back** without restarting a settled layout.
-- Change Flowchart direction from the toolbar. The **Text box nodes** switch sits next to the direction controls. Layout sliders preview their values and apply the change on release.
-
-- Interactive Network views unfold on first open and respect reduced motion. Large ForceAtlas2 layouts run all iterations in one worker request.
-
-- With interactive forces enabled, Network settles after opening and responds locally to dragging and link changes. Stable and Multilevel stress retain their initial placement. Large networks can compute repulsion in a worker.
-
-- Sigma draws parallel links as smooth quadratic curves with tangent arrows and full-width antialiased strokes. With automatic label avoidance enabled, labels try another side before covering nearby nodes.
-
-- Sigma Network charts now default to curves for parallel relationships. Opposite directions remain independently selectable. Choose Straight to restore the earlier appearance.
-
-- Style editors highlight the active card and connect it to the editor with an accent arrow. Headers identify node, link, or group settings and explain their scope; node context-menu edits also show the originating note.
+- Toggle forces in Network or change Flowchart direction from the toolbar. Layout controls are grouped into collapsible sections, and layout sliders apply changes on release.
+- **Avoid label overlap** tries alternate positions for crowded labels. Local hover and pinned focus show all highlighted note names in view, even when zoomed out.
+- Flowchart, Arc and HEB links are selectable along their entire path. In Stable layered, long links follow open lanes and solid orthogonal and bundled lines use gaps to distinguish crossings from joins.
 
 ### Performance
 
-- Cube reuses labels when you change their position or offset. The plugin bundle skips unused WebGPU code.
-
-- Opening a chart starts the index read on the first frame. Edits keep their debounce. Sigma creates WebGL programs only when a shape or link style is used.
-- Returning to an unchanged ForceAtlas2 Network or standard ELK Flowchart reuses its last layout in the open workspace. Recalculate layout still requests a fresh solve.
-- Graph preparation skips the neighbor index when all positions are known or all are new. A single visible edge between two notes takes its lane directly, with sorting and merging reserved for parallel edges.
-
-- Network dragging now uses elapsed time for spring motion. Fast pointer moves pull neighbors less, and released nodes recover more quickly.
-
-- Sigma skips invisible labels and clips offscreen labels after positioning.
-- Stable Network layouts reuse the last matching automatic solution in the current workspace. Explicit relayout still recomputes it.
-- Index updates skip unchanged metadata work. Refreshing transient index results no longer schedules a document save.
-
-- Network and Canvas reuse unchanged link styles and parallel lanes. Node color and opacity edits use incremental updates in Sigma.
-- Local ForceAtlas2 layouts with at least 200 nodes periodically yield to the UI, including Stable layouts. Multilevel stress uses less matrix storage and checks for cancellation during both triangular solves.
-- Reuse the minimap image while panning and zooming, and skip redraws while idle.
-- Reuse the same locale comparator when sorting note properties, links and embeds during indexing.
+- Large Network and Flowchart layouts move more work off the main thread. Reopening an unchanged chart can reuse a previous layout. **Recalculate layout** still requests a fresh result.
+- Improved wheel zoom, panning and link picking in large 2D charts. Switching charts keeps the previous view visible while the next layout loads.
 
 ### Fixed
 
-- ELK Flowcharts now follow the selected top-to-bottom or bottom-to-top direction, including when placing a new note. Existing vertical ELK charts flip on a fresh layout.
-
-- Long labels in 3D Network collapse again when the pointer leaves a node while another node is pinned.
-
-- Settings sliders follow the Obsidian theme and keep the handle centered on the track. Refreshing the graph during a drag no longer resets the pending layout value.
-- Saving a Flowchart no longer triggers another layout for an unchanged group configuration. Flowchart routing finishes before the first frame, and hovering between segments keeps the logical relationship highlighted.
-- Switching views restores the current chart's parallel link style. A centered camera no longer starts a redundant fit animation.
-- Cube frames and nodes fit within narrow and wide views. Label colors now recognize short hex background colors.
-- The toolbar, zoom controls and settings panels adapt to narrow panes. The active flow direction is available to screen readers.
-
-- Large Network views wait for initial placement before drawing, so the seed circle and intermediate layout jumps stay off screen.
-
-- Fixed detached node badges in large Sigma flowcharts when the layout replaces preview links with routed segments.
-
-- A newer edit queued during a slow, failed save gets another automatic save attempt after its debounce expires.
-
-- Hidden relationships no longer reserve parallel-edge lanes. Visible edges recenter immediately after style or visibility changes, and restoring hidden edges restores their separation without relayout.
-
-- Corrected upside-down Sigma star and triangle nodes so their orientation matches style previews, including their picking regions.
-
-- Floating style editors size to their contents and move upward near the workspace bottom instead of compressing to align with the selected card. Content scrolls only when it exceeds the available workspace height.
+- Large Network charts no longer flash a circle of nodes before settling. Flowchart badges stay attached to their notes.
+- Hidden links no longer leave empty lanes between visible links. Star and triangle nodes now match their style previews.
+- Corrected SVG link lanes and wrapped labels, PNG framing for routed charts, and Cube framing in narrow panes.
+- An edit made during a failed save now gets another automatic save attempt.
 
 ## [1.9.2] - 2026-09-19
 
