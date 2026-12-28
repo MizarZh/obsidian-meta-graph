@@ -67,6 +67,7 @@ export function createStableFlowGrid(
 		graph,
 		options.flowRelationRules ?? [],
 		(id) => band(id) * 4,
+		!groups.length,
 	);
 	const aligned = !groups.length && alignFlowNeighbors(graph, nodes);
 	const horizontal =
@@ -81,7 +82,16 @@ export function createStableFlowGrid(
 	const sizes: number[] = [];
 	const cells = new Map<string, FlowCell>();
 	const bands = new Map<number, Map<number, FlowCell[]>>();
+	// Give disconnected notes a small side block on deep flows. This keeps
+	// their insertion independent of the width and order of the main ranks.
+	const blockHeight = Math.min(4, (nodes.at(-1)?.layer ?? 0) + 1);
+	let isolated = 0;
 	for (const node of nodes) {
+		const side = aligned && blockHeight >= 3 && node.ideal === -Infinity;
+		if (side) {
+			node.layer = isolated++ % blockHeight;
+			node.ideal = 0;
+		}
 		const footprint: FlowNodeFootprint | undefined =
 			options.flowNodeFootprints?.get(node.id);
 		const diameter = graph.getNodeAttribute(node.id, 'size') * 2 + 8;
@@ -97,7 +107,7 @@ export function createStableFlowGrid(
 		);
 		const cell = { ...node, width, height, span, primary: 0, cross: 0 };
 		cells.set(node.id, cell);
-		const index = band(node.id);
+		const index = side ? 1 : band(node.id);
 		let columns = bands.get(index);
 		if (!columns)
 			bands.set(index, (columns = new Map<number, FlowCell[]>()));

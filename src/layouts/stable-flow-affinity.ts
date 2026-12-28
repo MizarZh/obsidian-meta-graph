@@ -44,15 +44,29 @@ export function alignFlowNeighbors(
 	const weights = neighbors.map(
 		(list) => 1 / Math.sqrt(Math.max(1, list.length)),
 	);
+	// Links supported by common neighbors carry more local information.
+	// Bound intersection work per edge even for dense hubs.
+	const support = neighbors.map((list, i) =>
+		list.map((j) => {
+			const a = links[i]!,
+				b = links[j]!;
+			const small = a.size < b.size ? a : b,
+				large = a.size < b.size ? b : a;
+			let count = 0;
+			if (small.size <= 64)
+				for (const k of small) if (large.has(k)) count++;
+			return weights[j]! * (1 + count);
+		}),
+	);
 	let values = Float64Array.from(names, (name) => 2 * hashString(name) - 1);
 	let next = new Float64Array(nodes.length);
-	for (let pass = 0; pass < 10; pass++) {
+	for (let pass = 0; pass < 16; pass++) {
 		for (const [i, list] of neighbors.entries()) {
 			let sum = 0,
 				total = 0;
-			for (const j of list) {
-				sum += values[j]! * weights[j]!;
-				total += weights[j]!;
+			for (const [k, j] of list.entries()) {
+				sum += values[j]! * support[i]![k]!;
+				total += support[i]![k]!;
 			}
 			next[i] = total ? 0.38 * values[i]! + (0.62 * sum) / total : 0;
 		}

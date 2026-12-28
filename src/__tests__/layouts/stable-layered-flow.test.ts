@@ -139,6 +139,48 @@ describe('Stable layered flow', () => {
 		for (const name of names)
 			expect(next.positions[name]).toEqual(base.positions[name]);
 	});
+	it('shortens loose branches and aligns unconstrained neighbors without reversing hard edges', async () => {
+		const notes = Array.from('abcdefghij');
+		const links: Connection[] = [
+			['a', 'b'],
+			['b', 'c'],
+			['c', 'd'],
+			['d', 'e'],
+			['f', 'g'],
+			['g', 'e'],
+			['h', 'e'],
+			['i', 'c', 'related'],
+			['j', 'h', 'parallel'],
+		];
+		const settings = {
+			flowRelationRules: [
+				{
+					id: 'same',
+					field: 'parallel',
+					placement: 'parallel' as const,
+				},
+			],
+		};
+		const result = await place(notes, links, settings);
+		const p = result.positions;
+		expect(p.f!.x).toBe(p.c!.x);
+		expect(p.g!.x).toBe(p.d!.x);
+		expect(p.h!.x).toBe(p.j!.x);
+		expect(p.i!.x).toBe(p.c!.x);
+		for (const [a, b, field] of links)
+			if (!field) expect(p[a]!.x).toBeLessThan(p[b]!.x);
+		expect(
+			(await place([...notes].reverse(), [...links].reverse(), settings))
+				.positions,
+		).toEqual(p);
+		const extra = await place([...notes, 'x', 'y', 'z'], links, settings);
+		for (const id of notes) expect(extra.positions[id]).toEqual(p[id]);
+		expect(
+			new Set(
+				Object.values(extra.positions).map((v) => JSON.stringify(v)),
+			).size,
+		).toBe(notes.length + 3);
+	});
 	it.each<FlowEdgeStyle>([
 		'orthogonal',
 		'curve',

@@ -20,7 +20,7 @@ All notable changes to Meta Graph are documented here.
 
 - Find query limits in Filters, link visibility in Links, and node badges in Notes. Showing or moving a visible panel activates its tab. Click an active tab to collapse its group.
 - In Sigma, local hover and pinned focus keep all highlighted note names visible at low label density and when zoomed out.
-- Stable layered uses links and shared neighbors to bring related notes together and leave space between branches on wider Flowcharts.
+- Stable layered brings related notes together using links and shared neighbors. On wider Flowcharts, short branches can start closer to where they join the main chain, reducing crowding in the first layer.
 
 - Sigma applies wheel zoom in the next drawing frame to reduce input delay.
 

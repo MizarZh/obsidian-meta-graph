@@ -206,7 +206,9 @@ Other directed fields follow the link direction. Use **Layout -> Links ->
 Relation placement** to override a field. Cyclic dependencies share a layer.
 Explicit groups occupy separate bands in chart order. On wider charts without
 groups, linked notes and notes with common neighbors tend to align across
-layers. Sparse layers can leave space between branches. Folder colors and
+layers. Short branches can start closer to where they join a longer chain.
+Notes without a required order can follow their linked neighbors, and
+isolated notes form a small block beside deeper charts. Folder colors and
 categories do not determine placement. Dense layers use smaller dots at fit zoom
 without changing your style settings. The same note IDs, sizes, relationships,
 group assignments and layout settings give the same positions

@@ -30,6 +30,7 @@ export function orderStableFlow(
 	graph: RuntimeGraph,
 	rules: readonly FlowRelationRule[],
 	anchor: (id: string) => number,
+	spreadBranches = false,
 ): { nodes: FlowLayerNode[]; conflictCount: number } {
 	const placements = new Map(
 		rules.map((rule) => [rule.field.trim().toLowerCase(), rule.placement]),
@@ -94,6 +95,20 @@ export function orderStableFlow(
 			c.layer = Math.max(c.layer, parent.layer + 1);
 		(layers[c.layer] ??= []).push(c);
 	}
+	if (
+		spreadBranches &&
+		layers.length > 2 &&
+		layers.some(
+			(layer) =>
+				layer.filter((c) => c.nodes.some((n) => graph.degree(n.id) > 0))
+					.length > 3,
+		)
+	) {
+		shortenBranches(components, vertices, graph);
+		// At least one longest path remains fixed, so every layer stays occupied.
+		for (const layer of layers) layer.length = 0;
+		for (const c of components) layers[c.layer]!.push(c);
+	}
 	const result: FlowLayerNode[] = [];
 	for (const layer of layers) {
 		for (const c of layer) {
@@ -117,7 +132,7 @@ export function orderStableFlow(
 			c.ideal /= total;
 			// The ordinal is only a tie-breaker. Inserting an unrelated sibling
 			// preserves the relative order of all old parents (including medians).
-			c.order = previous[(previous.length - 1) >> 1]!;
+			c.order = previous[(previous.length - 1) >> 1] ?? parents[0]!.order;
 		}
 		layer.sort(
 			(a, b) =>
@@ -137,6 +152,53 @@ export function orderStableFlow(
 		}
 	}
 	return { nodes: result, conflictCount };
+}
+
+/** Move short branches toward their first use. Moving a component
+ * cannot increase the total span of distinct precedence edges. Synchronous
+ * passes bound how far a change can propagate back up a chain. */
+function shortenBranches(
+	components: Component[],
+	vertices: Map<string, Vertex>,
+	graph: RuntimeGraph,
+) {
+	const children = new Map<Component, Set<Component>>();
+	for (const c of components) {
+		for (const parent of c.parents) {
+			let set = children.get(parent);
+			if (!set) children.set(parent, (set = new Set()));
+			set.add(c);
+		}
+	}
+	const moves = new Map<Component, number>();
+	for (let pass = 0; pass < 5; pass++) {
+		for (const [c, targets] of children) {
+			if (targets.size < c.parents.size) continue;
+			let limit = Infinity;
+			for (const t of targets) limit = Math.min(limit, t.layer - 1);
+			if (limit > c.layer) moves.set(c, limit);
+		}
+		if (!moves.size) break;
+		for (const [c, layer] of moves) c.layer = layer;
+		moves.clear();
+	}
+	// Notes without a precedence constraint follow nearby anchored notes.
+	// Never give an ordinary link a mandatory direction.
+	for (const c of components) {
+		if (c.parents.size || children.has(c)) continue;
+		const ranks: number[] = [];
+		for (const node of c.nodes) {
+			for (const id of graph.neighbors(node.id)) {
+				const other = vertices.get(id)?.component;
+				if (other && (other.parents.size || children.has(other)))
+					ranks.push(other.layer);
+			}
+		}
+		if (ranks.length) {
+			ranks.sort((a, b) => a - b);
+			c.layer = ranks[(ranks.length - 1) >> 1]!;
+		}
+	}
 }
 
 /** Iterative passes keep deep chains and large cycles off the JS call stack. */
