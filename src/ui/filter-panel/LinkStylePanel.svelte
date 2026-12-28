@@ -1,18 +1,14 @@
 <script lang="ts">
 	import ToggleSetting from '@/ui/settings/fields/ToggleSetting.svelte';
-	import { tick } from 'svelte';
 	import type { App } from 'obsidian';
 	import SettingsSection from '@/ui/settings/SettingsSection.svelte';
 	import StyleRuleCard from '@/ui/filter-panel/StyleRuleCard.svelte';
-	import TextSetting from '@/ui/settings/fields/TextSetting.svelte';
+	import StyleRuleSections from '@/ui/filter-panel/StyleRuleSections.svelte';
 	import {
-		styleRuleCondition,
-		styleRuleCaption,
-	} from '@/ui/filter/style-rule-caption';
-	import {
-		planStyleRuleDrop,
-		styleRuleDropZone,
-	} from '@/ui/filter/style-rule-drop';
+		createStyleRuleEditor,
+		initialStyleEditorState,
+	} from '@/ui/filter/style-rule-editor';
+	import { styleRuleCondition } from '@/ui/filter/style-rule-caption';
 	import LinkVisualSettings, {
 		type LinkVisualValue,
 	} from '@/ui/settings/style/LinkVisualSettings.svelte';
@@ -32,17 +28,12 @@
 		LinkStyleRule,
 		NodeFilterOperator,
 	} from '@/core/types';
-	import { createRuleId } from '@/core/rule-id';
 	import {
 		activeLinkLineStyle as resolveActiveLinkLineStyle,
 		activeLinkArrowStyle as resolveActiveLinkArrowStyle,
 		activeLinkStyleValue as resolveActiveLinkStyleValue,
-		canMoveRule,
 		createLinkStyleRule,
 		hasStyleOverride,
-		moveRule,
-		patchRule,
-		removeRule,
 		type StyleRuleScope,
 	} from '@/ui/filter/filter-style-rules';
 	import { TEXT_FILTER_OPERATOR_OPTIONS } from '@/ui/filter-config';
@@ -63,11 +54,6 @@
 		value: NodeFilterOperator;
 		label: string;
 	}>;
-	const LINK_STYLE_SECTIONS = [
-		{ scope: 'global', title: 'Global link rules' },
-		{ scope: 'current', title: 'Chart link rules' },
-	] as const;
-
 	let {
 		app,
 		styleEditorRequest,
@@ -113,71 +99,34 @@
 		onMoveLinkStyleRule: (id: string, targetScope: StyleRuleScope) => void;
 	} = $props();
 
-	let editingRule = $state('');
-	let workspaceDefaultOpen = $state(true);
-	const hasChartOverride = $derived(hasLinkOverride());
-	$effect(() => {
-		workspaceDefaultOpen = !hasChartOverride;
+	const editorState = $state(initialStyleEditorState());
+	const editor = createStyleRuleEditor<LinkStyleRule>(editorState, {
+		read: (scope) =>
+			scope === 'global' ? globalLinkStyleRules : linkStyleRules,
+		write: (scope, rules) =>
+			scope === 'global'
+				? onGlobalLinkStyleRulesChange(rules)
+				: onLinkStyleRulesChange(rules),
+		transfer: (id, scope) => onMoveLinkStyleRule(id, scope),
+		create: createLinkStyleRule,
 	});
 	let styleHeader: HTMLElement;
-	let handledRequest: typeof styleEditorRequest;
-	$effect(() => {
-		const request = styleEditorRequest;
-		if (!request || request === handledRequest) return;
-		handledRequest = request;
-		editingRule =
-			request.key === 'Chart overrides' ? 'chart-override' : request.key;
-		if (request.key === 'workspace-default') workspaceDefaultOpen = true;
-		chartOverridesOpen = true;
-		ruleSectionsOpen = { global: true, current: true };
-		unresolvedLinksOpen = true;
-		plainLinksOpen = true;
-		let cancelled = false;
-		void tick().then(() => {
-			if (cancelled) return;
-			const root = styleHeader?.parentElement;
-			const target =
-				root?.querySelector(
-					'.knowledge-workspace-style-rule-card.active',
-				) ??
-				Array.from(root?.querySelectorAll('h4') ?? [])
-					.find((heading) => heading.textContent === request.key)
-					?.closest('section');
-			target?.scrollIntoView({ block: 'nearest' });
-		});
-		return () => {
-			cancelled = true;
-		};
-	});
-	const dragScopePrefix = createRuleId();
-	function dropStyleRule(
-		payload: string,
-		scope: StyleRuleScope,
-		targetId?: string,
-		after = true,
-	) {
-		const plan = planStyleRuleDrop(
-			getLinkRules('global'),
-			getLinkRules('current'),
-			payload,
-			scope,
-			targetId,
-			after,
-		);
-		if (!plan) return;
-		if (plan.transferred) onMoveLinkStyleRule(plan.id, scope);
-		updateLinkRules(scope, plan.rules);
-		ruleSectionsOpen[scope] = true;
-		if (editingRule === `${plan.sourceScope}:${plan.id}`)
-			editingRule = `${scope}:${plan.id}`;
-	}
-	let chartOverridesOpen = $state(true);
-	let plainLinksOpen = $state(true);
 	let unresolvedLinksOpen = $state(true);
-	let ruleSectionsOpen = $state<Record<StyleRuleScope, boolean>>({
-		global: true,
-		current: true,
+	let plainLinksOpen = $state(true);
+	const hasChartOverride = $derived(hasLinkOverride());
+	$effect(() => {
+		editorState.workspaceDefaultOpen = !hasChartOverride;
 	});
+	$effect(() =>
+		editor.handleRequest(
+			styleEditorRequest,
+			() => styleHeader,
+			() => {
+				unresolvedLinksOpen = true;
+				plainLinksOpen = true;
+			},
+		),
+	);
 	const metadataFieldOptions = $derived(
 		metadataFieldSuggestions.map((field) => ({
 			value: field,
@@ -186,58 +135,16 @@
 		})),
 	);
 
-	function addLinkRule(scope: 'global' | 'current'): void {
-		const rule = createLinkStyleRule(createRuleId());
-		updateLinkRules(scope, [...getLinkRules(scope), rule]);
-		ruleSectionsOpen[scope] = true;
-		editingRule = `${scope}:${rule.id}`;
-	}
-
-	function updateLinkRule(
-		scope: 'global' | 'current',
-		id: string,
-		patch: Partial<LinkStyleRule>,
-	): void {
-		updateLinkRules(scope, patchRule(getLinkRules(scope), id, patch));
-	}
-
 	function updateLinkRuleField(
 		scope: 'global' | 'current',
 		id: string,
 		field: LinkStyleField,
 	): void {
-		updateLinkRule(scope, id, {
+		editor.patch(scope, id, {
 			field,
 			operator: 'is',
 			value: '',
 		});
-	}
-
-	function updateLinkRules(
-		scope: 'global' | 'current',
-		rules: LinkStyleRule[],
-	): void {
-		if (scope === 'global') {
-			onGlobalLinkStyleRulesChange(rules);
-		} else {
-			onLinkStyleRulesChange(rules);
-		}
-	}
-
-	function getLinkRules(scope: 'global' | 'current'): LinkStyleRule[] {
-		return scope === 'global' ? globalLinkStyleRules : linkStyleRules;
-	}
-
-	function moveLinkRule(
-		scope: StyleRuleScope,
-		id: string,
-		direction: -1 | 1,
-	): void {
-		updateLinkRules(scope, moveRule(getLinkRules(scope), id, direction));
-	}
-
-	function moveLinkRuleToScope(scope: StyleRuleScope, id: string): void {
-		onMoveLinkStyleRule(id, scope === 'global' ? 'current' : 'global');
 	}
 
 	function updateDefaultLinkStyle(patch: Partial<DefaultLinkStyle>): void {
@@ -262,14 +169,14 @@
 	}
 
 	function addLinkOverride(): void {
-		chartOverridesOpen = true;
-		workspaceDefaultOpen = false;
-		editingRule = 'chart-override';
+		editorState.chartOverridesOpen = true;
+		editorState.workspaceDefaultOpen = false;
+		editor.open('chart-override');
 		onLinkStyleOverrides({ ...defaultLinkStyle });
 	}
 
 	function clearLinkOverride(): void {
-		if (editingRule === 'chart-override') editingRule = '';
+		if (editorState.key === 'chart-override') editorState.key = '';
 		onLinkStyleOverrides({});
 	}
 
@@ -386,10 +293,6 @@
 		return hasStyleOverride(unresolvedLinkStyleOverrides);
 	}
 
-	function removeLinkRule(scope: 'global' | 'current', id: string): void {
-		updateLinkRules(scope, removeRule(getLinkRules(scope), id));
-	}
-
 	function getLinkRuleOperator(rule: LinkStyleRule): NodeFilterOperator {
 		return rule.operator ?? 'is';
 	}
@@ -420,6 +323,17 @@
 		}
 		return metadataFieldOptions;
 	}
+	function describeRule(rule: LinkStyleRule) {
+		return rule.field === 'all'
+			? 'All links'
+			: styleRuleCondition(
+					rule.field === 'source-field' ? 'Source field' : 'Relation',
+					LINK_STYLE_OPERATOR_OPTIONS.find(
+						(option) => option.value === getLinkRuleOperator(rule),
+					)?.label ?? getLinkRuleOperator(rule),
+					rule.value,
+				);
+	}
 </script>
 
 <section bind:this={styleHeader}>
@@ -437,7 +351,10 @@
 		onChange={(value) => onVisibilityChange({ showUnresolvedLinks: value })}
 	/>
 </SettingsSection>
-<SettingsSection title="Workspace default" bind:open={workspaceDefaultOpen}>
+<SettingsSection
+	title="Workspace default"
+	bind:open={editorState.workspaceDefaultOpen}
+>
 	<StyleRuleCard
 		editorKind="Link style"
 		title="Workspace default"
@@ -445,9 +362,9 @@
 		summary={`${defaultLinkStyle.size}px · ${defaultLinkStyle.lineStyle}${defaultLinkStyle.hidden ? ' · Hidden' : ''}`}
 		color={defaultLinkStyle.color}
 		linePreview={defaultLinkStyle}
-		open={editingRule === 'workspace-default'}
-		onOpen={() => (editingRule = 'workspace-default')}
-		onClose={() => (editingRule = '')}
+		open={editorState.key === 'workspace-default'}
+		onOpen={() => editor.open('workspace-default')}
+		onClose={() => editor.open('')}
 	>
 		<div class="knowledge-workspace-rule">
 			<LinkVisualSettings
@@ -462,7 +379,10 @@
 		</div>
 	</StyleRuleCard>
 </SettingsSection>
-<SettingsSection title="Chart overrides" bind:open={chartOverridesOpen}>
+<SettingsSection
+	title="Chart overrides"
+	bind:open={editorState.chartOverridesOpen}
+>
 	{#snippet actions()}
 		{#if !hasLinkOverride()}
 			<ObsidianButton
@@ -482,9 +402,9 @@
 			summary={`${visual.size}px · ${visual.lineStyle}${activeLinkHidden() ? ' · Hidden' : ''}`}
 			linePreview={visual}
 			color={visual.color}
-			open={editingRule === 'chart-override'}
-			onOpen={() => (editingRule = 'chart-override')}
-			onClose={() => (editingRule = '')}
+			open={editorState.key === 'chart-override'}
+			onOpen={() => editor.open('chart-override')}
+			onClose={() => editor.open('')}
 		>
 			<div class="knowledge-workspace-rule">
 				<div class="knowledge-workspace-style-rule-header">
@@ -513,201 +433,83 @@
 		</StyleRuleCard>
 	{/if}
 </SettingsSection>
-{#each LINK_STYLE_SECTIONS as section}
-	<div
-		use:styleRuleDropZone={{
-			key: dragScopePrefix,
-			onDrop: (payload) => dropStyleRule(payload, section.scope),
-		}}
-	>
-		<SettingsSection
-			title={section.title}
-			bind:open={ruleSectionsOpen[section.scope]}
-		>
-			{#snippet actions()}
-				<ObsidianButton
-					class="knowledge-workspace-add-rule-button"
-					ariaLabel="Add link style rule"
-					icon="plus"
-					onClick={() => addLinkRule(section.scope)}
+<StyleRuleSections {editor} kind="link" describe={describeRule}>
+	{#snippet children(rule, scope)}
+		<div class="knowledge-workspace-rule-row style-condition">
+			<PropertyPicker
+				value={getVisibleLinkRuleField(rule)}
+				options={LINK_STYLE_FIELD_OPTIONS}
+				onSelect={(value) =>
+					updateLinkRuleField(
+						scope,
+						rule.id,
+						value as LinkStyleField,
+					)}
+			/>
+			<ObsidianDropdown
+				value={getLinkRuleOperator(rule)}
+				options={LINK_STYLE_OPERATOR_OPTIONS}
+				onChange={(value) =>
+					editor.patch(scope, rule.id, {
+						field: getVisibleLinkRuleField(rule),
+						operator: value as NodeFilterOperator,
+					})}
+			/>
+			{#if shouldShowLinkRuleValue(rule)}
+				<ObsidianSuggestInput
+					{app}
+					type="text"
+					placeholder="Value"
+					value={rule.value}
+					options={getMetadataValueOptions(rule)}
+					showOnEmpty={true}
+					onInput={(value) =>
+						editor.patch(scope, rule.id, {
+							field: getVisibleLinkRuleField(rule),
+							value,
+						})}
+					onSelect={(option) =>
+						editor.patch(scope, rule.id, {
+							field: getVisibleLinkRuleField(rule),
+							value: option.value,
+						})}
 				/>
-			{/snippet}
-			{#each getLinkRules(section.scope) as rule (rule.id)}
-				{@const condition =
-					rule.field === 'all'
-						? 'All links'
-						: styleRuleCondition(
-								rule.field === 'source-field'
-									? 'Source field'
-									: 'Relation',
-								LINK_STYLE_OPERATOR_OPTIONS.find(
-									(option) =>
-										option.value ===
-										getLinkRuleOperator(rule),
-								)?.label ?? getLinkRuleOperator(rule),
-								rule.value,
-							)}
-				{@const caption = styleRuleCaption(
-					rule.name,
-					condition,
-					`${rule.size}px · ${Math.round((rule.opacity ?? 1) * 100)}%${rule.hidden ? ' · Hidden' : ''}`,
-				)}
-				<StyleRuleCard
-					editorKind="Link style"
-					title={caption.title}
-					impact={section.scope === 'global'
-						? 'Shared rule for matching links across charts.'
-						: 'Shared rule for matching links in this chart.'}
-					summary={caption.summary}
-					color={rule.color}
-					linePreview={rule}
-					open={editingRule === `${section.scope}:${rule.id}`}
-					onOpen={() => (editingRule = `${section.scope}:${rule.id}`)}
-					onClose={() => (editingRule = '')}
-					ruleId={`${section.scope}:${rule.id}`}
-					dragScope={dragScopePrefix}
-					canMoveUp={canMoveRule(
-						getLinkRules(section.scope),
-						rule.id,
-						-1,
-					)}
-					canMoveDown={canMoveRule(
-						getLinkRules(section.scope),
-						rule.id,
-						1,
-					)}
-					onMoveUp={() => moveLinkRule(section.scope, rule.id, -1)}
-					onMoveDown={() => moveLinkRule(section.scope, rule.id, 1)}
-					onDropRule={(payload, after) =>
-						dropStyleRule(payload, section.scope, rule.id, after)}
-				>
-					<div class="knowledge-workspace-rule">
-						<div class="knowledge-workspace-style-rule-header">
-							<TextSetting
-								label="Name"
-								value={rule.name ?? ''}
-								placeholder={condition}
-								onChange={(name) =>
-									updateLinkRule(section.scope, rule.id, {
-										name: name.trim() || undefined,
-									})}
-							/>
-							<div class="knowledge-workspace-style-rule-actions">
-								<ObsidianButton
-									class="knowledge-workspace-move-rule-button"
-									ariaLabel={section.scope === 'global'
-										? 'Move to chart link rules'
-										: 'Move to global link rules'}
-									tooltip={section.scope === 'global'
-										? 'Move to chart link rules'
-										: 'Move to global link rules'}
-									icon={section.scope === 'global'
-										? 'layout-dashboard'
-										: 'globe'}
-									onClick={() =>
-										moveLinkRuleToScope(
-											section.scope,
-											rule.id,
-										)}
-								/>
-								<ObsidianButton
-									class="knowledge-workspace-remove-rule-button"
-									ariaLabel="Remove link style rule"
-									icon="trash-2"
-									onClick={() =>
-										removeLinkRule(section.scope, rule.id)}
-								/>
-							</div>
-						</div>
-						<div
-							class="knowledge-workspace-rule-row style-condition"
-						>
-							<PropertyPicker
-								value={getVisibleLinkRuleField(rule)}
-								options={LINK_STYLE_FIELD_OPTIONS}
-								onSelect={(value) =>
-									updateLinkRuleField(
-										section.scope,
-										rule.id,
-										value as LinkStyleField,
-									)}
-							/>
-							<ObsidianDropdown
-								value={getLinkRuleOperator(rule)}
-								options={LINK_STYLE_OPERATOR_OPTIONS}
-								onChange={(value) =>
-									updateLinkRule(section.scope, rule.id, {
-										field: getVisibleLinkRuleField(rule),
-										operator: value as NodeFilterOperator,
-									})}
-							/>
-							{#if shouldShowLinkRuleValue(rule)}
-								<ObsidianSuggestInput
-									{app}
-									type="text"
-									placeholder="Value"
-									value={rule.value}
-									options={getMetadataValueOptions(rule)}
-									showOnEmpty={true}
-									onInput={(value) =>
-										updateLinkRule(section.scope, rule.id, {
-											field: getVisibleLinkRuleField(
-												rule,
-											),
-											value,
-										})}
-									onSelect={(option) =>
-										updateLinkRule(section.scope, rule.id, {
-											field: getVisibleLinkRuleField(
-												rule,
-											),
-											value: option.value,
-										})}
-								/>
-							{:else}
-								<ObsidianTextInput
-									type="text"
-									placeholder=""
-									disabled={true}
-									value={rule.value}
-									onInput={(value) =>
-										updateLinkRule(section.scope, rule.id, {
-											field: getVisibleLinkRuleField(
-												rule,
-											),
-											value,
-										})}
-								/>
-							{/if}
-						</div>
-						<LinkVisualSettings
-							value={{
-								color: rule.color,
-								size: rule.size,
-								opacity: rule.opacity ?? 1,
-								lineStyle: rule.lineStyle,
-								arrowStyle: rule.arrowStyle ?? 'filled',
-								arrowSize: rule.arrowSize ?? 1,
-							}}
-							commitKey={`link:${section.scope}:${rule.id}`}
-							onPatch={(patch) =>
-								updateLinkRule(section.scope, rule.id, patch)}
-						/>
-						<LinkBehaviorSettings
-							value={{
-								label: rule.label,
-								showLabel: rule.showLabel,
-								hidden: rule.hidden,
-							}}
-							onPatch={(patch) =>
-								updateLinkRule(section.scope, rule.id, patch)}
-						/>
-					</div>
-				</StyleRuleCard>
-			{/each}
-		</SettingsSection>
-	</div>
-{/each}
+			{:else}
+				<ObsidianTextInput
+					type="text"
+					placeholder=""
+					disabled={true}
+					value={rule.value}
+					onInput={(value) =>
+						editor.patch(scope, rule.id, {
+							field: getVisibleLinkRuleField(rule),
+							value,
+						})}
+				/>
+			{/if}
+		</div>
+		<LinkVisualSettings
+			value={{
+				color: rule.color,
+				size: rule.size,
+				opacity: rule.opacity ?? 1,
+				lineStyle: rule.lineStyle,
+				arrowStyle: rule.arrowStyle ?? 'filled',
+				arrowSize: rule.arrowSize ?? 1,
+			}}
+			commitKey={`link:${scope}:${rule.id}`}
+			onPatch={(patch) => editor.patch(scope, rule.id, patch)}
+		/>
+		<LinkBehaviorSettings
+			value={{
+				label: rule.label,
+				showLabel: rule.showLabel,
+				hidden: rule.hidden,
+			}}
+			onPatch={(patch) => editor.patch(scope, rule.id, patch)}
+		/>
+	{/snippet}
+</StyleRuleSections>
 {#if showUnresolvedLinks}
 	<SettingsSection title="Unresolved links" bind:open={unresolvedLinksOpen}>
 		{#snippet actions()}

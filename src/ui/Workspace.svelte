@@ -12,9 +12,7 @@
 	} from '@/ui/workspace/commands';
 	import { ViewConfigurationModal } from '@/ui/ViewConfigurationModal';
 	import {
-		CORNER_POSITIONS,
 		COLLAPSED_SIDE_WIDTH,
-		activeOverlayTab,
 		initialSidePanels,
 		sidePanelsAt,
 	} from '@/workspace/meta-graph/overlay-layout';
@@ -24,6 +22,7 @@
 		OverlayLayout,
 	} from '@/core/types/overlay';
 	import type { GraphTraceRequest } from '@/core/types';
+	import OverlayCornerGroups from '@/ui/workspace/OverlayCornerGroups.svelte';
 	import TraceBar from '@/ui/workspace/TraceBar.svelte';
 	import { traceVisibleGraph } from '@/ui/workspace/graph-trace';
 	import { Notice, type App } from 'obsidian';
@@ -231,16 +230,18 @@
 		preferredCornerTabs[position] = id;
 		collapsedCorners[position] = false;
 	}
-	const cornerPanels = $derived([
-		...(tracePanelVisible ? [{ id: 'trace', label: 'Trace' }] : []),
-		...(workspaceState.showMinimap &&
-		supportsPlanarRenderer(workspaceState.mode)
-			? [{ id: 'minimap', label: 'Minimap' }]
-			: []),
-		...(workspaceState.showLegend
-			? [{ id: 'legend', label: 'Legend' }]
-			: []),
-	]);
+	function selectCornerTab(position: CornerPosition, id: CornerPanelId) {
+		preferCorner(id);
+		if (!readOnly)
+			controller.setOverlayLayout({
+				...workspaceState.overlayLayout,
+				activeTabs: {
+					...workspaceState.overlayLayout.activeTabs,
+					[position]: id,
+				},
+			});
+		tracePicking = undefined;
+	}
 
 	function applyViewState(
 		state: WorkspaceState,
@@ -1656,154 +1657,62 @@
 					</div>
 				</div>
 			{/if}
-			{#each CORNER_POSITIONS as position}
-				{@const panels = cornerPanels.filter(
-					(panel) =>
-						workspaceState.overlayLayout.positions[
-							panel.id as CornerPanelId
-						] === position,
-				)}
-				{@const preferred = preferredCornerTabs[position]}
-				{@const activeCornerPanel =
-					panels.find((panel) => panel.id === preferred)?.id ??
-					activeOverlayTab(
-						workspaceState.overlayLayout,
-						position,
-						panels.map((panel) => panel.id as CornerPanelId),
-					)}
-				{@const cornerCollapsed = collapsedCorners[position] ?? false}
-				{@const top = position.startsWith('top')}
-				{#if panels.length && !graphLoading}
-					<aside
-						class="knowledge-workspace-corner-panels"
-						data-position={position}
-						style:--corner-rows={cornerPanels.some((panel) => {
-							const other =
-								workspaceState.overlayLayout.positions[
-									panel.id as CornerPanelId
-								];
-							return (
-								other !== position &&
-								other.endsWith(
-									position.endsWith('left')
-										? 'left'
-										: 'right',
-								)
-							);
-						})
-							? 2
-							: 1}
-						class:trace-active={activeCornerPanel === 'trace'}
-						aria-label="Graph overlays"
-					>
-						{#if !cornerCollapsed}
-							{#if activeCornerPanel === 'trace'}
-								<TraceBar
-									{app}
-									picking={tracePicking}
-									onPick={pickTraceEndpoint}
-									request={traceRequest ?? emptyTrace}
-									projection={workspaceState.projection}
-									result={traceRequest &&
-									rendererLifecycle.renderer &&
-									workspaceState.projection
-										? traceVisibleGraph(
-												rendererLifecycle.renderer
-													.runtimeGraph,
-												workspaceState.projection,
-												traceRequest,
-											)
-										: undefined}
-									onChange={(request) =>
-										setTrace(request, false)}
-								/>
-							{/if}
-							{#if activeCornerPanel === 'minimap'}
-								<GraphMinimap
-									embedded
-									readRenderer={() =>
-										rendererLifecycle.renderer}
-									readCanvas={() => canvas}
-								/>
-							{/if}
-							{#if activeCornerPanel === 'legend'}
-								<GraphLegend
-									embedded
-									state={workspaceState}
-									metadataFields={metadataFieldSuggestions}
-									metadataTypes={metadataFieldTypes}
-								/>
-							{/if}
-						{/if}
-						<div class="knowledge-workspace-corner-heading">
-							<ObsidianButton
-								showLabelWithIcon
-								text={panels.find(
-									(panel) => panel.id === activeCornerPanel,
-								)?.label ?? ''}
-								icon={cornerCollapsed !== top
-									? 'chevron-up'
-									: 'chevron-down'}
-								ariaLabel={`${cornerCollapsed ? 'Expand' : 'Collapse'} ${activeCornerPanel}`}
-								ariaExpanded={!cornerCollapsed}
-								onClick={() => {
-									collapsedCorners[position] =
-										!cornerCollapsed;
-									tracePicking = undefined;
-								}}
+			{#if !graphLoading}
+				<OverlayCornerGroups
+					layout={workspaceState.overlayLayout}
+					preferred={preferredCornerTabs}
+					collapsed={collapsedCorners}
+					showTrace={tracePanelVisible}
+					showMinimap={workspaceState.showMinimap &&
+						supportsPlanarRenderer(workspaceState.mode)}
+					showLegend={workspaceState.showLegend}
+					hasTraceSource={Boolean(traceRequest?.source)}
+					onSelect={selectCornerTab}
+					onToggle={(position) => {
+						collapsedCorners[position] =
+							!collapsedCorners[position];
+						tracePicking = undefined;
+					}}
+				>
+					{#snippet children(activeCornerPanel)}
+						{#if activeCornerPanel === 'trace'}
+							<TraceBar
+								{app}
+								picking={tracePicking}
+								onPick={pickTraceEndpoint}
+								request={traceRequest ?? emptyTrace}
+								projection={workspaceState.projection}
+								result={traceRequest &&
+								rendererLifecycle.renderer &&
+								workspaceState.projection
+									? traceVisibleGraph(
+											rendererLifecycle.renderer
+												.runtimeGraph,
+											workspaceState.projection,
+											traceRequest,
+										)
+									: undefined}
+								onChange={(request) => setTrace(request, false)}
 							/>
-						</div>
-						{#if panels.length > 1}
-							<div
-								class="knowledge-workspace-corner-tabs knowledge-workspace-segmented knowledge-workspace-setting-segmented"
-								role="group"
-								aria-label="Choose overlay"
-							>
-								{#each panels as panel (panel.id)}
-									<ObsidianButton
-										text={panel.label +
-											(panel.id === 'trace' &&
-											traceRequest?.source
-												? ' ·'
-												: '')}
-										active={activeCornerPanel === panel.id}
-										ariaPressed={activeCornerPanel ===
-											panel.id}
-										tooltip={activeCornerPanel === panel.id
-											? `${cornerCollapsed ? 'Expand' : 'Collapse'} ${panel.label}`
-											: panel.label}
-										onClick={() => {
-											if (
-												activeCornerPanel === panel.id
-											) {
-												collapsedCorners[position] =
-													!cornerCollapsed;
-												tracePicking = undefined;
-												return;
-											}
-											preferCorner(
-												panel.id as CornerPanelId,
-											);
-											if (!readOnly)
-												controller.setOverlayLayout({
-													...workspaceState.overlayLayout,
-													activeTabs: {
-														...workspaceState
-															.overlayLayout
-															.activeTabs,
-														[position]:
-															panel.id as CornerPanelId,
-													},
-												});
-											tracePicking = undefined;
-										}}
-									/>
-								{/each}
-							</div>
 						{/if}
-					</aside>
-				{/if}
-			{/each}
+						{#if activeCornerPanel === 'minimap'}
+							<GraphMinimap
+								embedded
+								readRenderer={() => rendererLifecycle.renderer}
+								readCanvas={() => canvas}
+							/>
+						{/if}
+						{#if activeCornerPanel === 'legend'}
+							<GraphLegend
+								embedded
+								state={workspaceState}
+								metadataFields={metadataFieldSuggestions}
+								metadataTypes={metadataFieldTypes}
+							/>
+						{/if}
+					{/snippet}
+				</OverlayCornerGroups>
+			{/if}
 
 			{#if !graphLoading && nodeBadgeIds.size}
 				<ContextBadges
